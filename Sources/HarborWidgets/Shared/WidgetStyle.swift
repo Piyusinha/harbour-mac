@@ -202,6 +202,8 @@ struct WidgetIconButton: View {
     }
 }
 
+// Main actor: `configuration(_:)` reads the main-actor `ExtensionContext`.
+@MainActor
 extension WidgetContext {
     func string(_ key: String) -> String? { configuration(key)?.stringValue }
     func bool(_ key: String) -> Bool? { configuration(key)?.boolValue }

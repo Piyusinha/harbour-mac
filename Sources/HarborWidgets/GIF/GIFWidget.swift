@@ -6,7 +6,8 @@ import HarborCore
 import HarborSDK
 
 /// Decoded animation frames with per-frame delays (from CGImageSource).
-struct DecodedAnimation {
+/// Immutable once decoded, so it can cross from the decoding task to the main actor.
+struct DecodedAnimation: @unchecked Sendable {
     var frames: [CGImage]
     var delays: [TimeInterval]
     var totalDuration: TimeInterval { delays.reduce(0, +) }
@@ -106,7 +107,9 @@ struct GIFWidget: View {
     @StateObject private var model: GIFModel
     @Environment(\.harborWidget) private var info
 
-    init(context: WidgetContext) {
+    // GIFModel and ExtensionContext are main-actor isolated (explicit for pre-Xcode 16 SDKs,
+    // where only `View.body` is main-actor).
+    @MainActor init(context: WidgetContext) {
         _model = StateObject(wrappedValue: GIFModel(instanceID: context.instanceID,
                                                     configuredPath: context.string("gifPath"),
                                                     storage: context.extensionContext.storage))
