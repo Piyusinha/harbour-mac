@@ -258,7 +258,7 @@ public struct DockRootView: View {
                           layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
         let isDragged = model.dragging == entry.id
         let dragOffset = dragTranslation(for: entry, rect: rect)
-        tileContent(entry: entry, rect: rect, scale: scale, style: style)
+        let tile = tileContent(entry: entry, rect: rect, scale: scale, style: style)
             .frame(width: CGFloat(rect.width), height: CGFloat(rect.height))
             .modifier(Wiggle(isOn: store.isEditing && !isDragged, phase: index, reduceMotion: reduceMotion))
             .overlay(alignment: .topLeading) {
@@ -276,6 +276,13 @@ public struct DockRootView: View {
             .shadow(color: .black.opacity(isDragged ? 0.3 : 0), radius: 10, y: 6)
             .position(x: CGFloat(rect.midX) + dragOffset.width, y: CGFloat(rect.midY) + dragOffset.height)
             .zIndex(isDragged ? 10 : 0)
+        // Split in two expressions to keep type-checking fast.
+        interactions(tile, entry: entry, row: row, index: index, layout: layout, rows: rows)
+    }
+
+    private func interactions<V: View>(_ tile: V, entry: DockEntry, row: Int, index: Int,
+                                       layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
+        tile
             .contentShape(Rectangle())
             .onTapGesture { activate(entry) }
             .gesture(reorderGesture(entry: entry, row: row, index: index, layout: layout, rows: rows))
