@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices   // CGDisplayCreateUUIDFromDisplayID (ColorSync)
 import HarborCore
 
 /// Connected displays with stable identifiers, republished whenever the screen
