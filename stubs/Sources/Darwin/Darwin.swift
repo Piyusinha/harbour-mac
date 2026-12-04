@@ -95,3 +95,5 @@ public struct host_cpu_load_info { public var cpu_ticks: (natural_t, natural_t, 
 public func proc_pidpath(_ pid: Int32, _ buffer: UnsafeMutableRawPointer!, _ buffersize: UInt32) -> Int32 { 0 }
 public var PROC_PIDPATHINFO_MAXSIZE: Int32 { 4096 }
 public var SO_NOSIGPIPE: Int32 { 0x1022 }
+/// BSD `getpeereid(2)`: the effective user and group id of a Unix-domain socket's peer (not in Glibc).
+public func getpeereid(_ socket: Int32, _ euid: UnsafeMutablePointer<uid_t>!, _ egid: UnsafeMutablePointer<gid_t>!) -> Int32 { -1 }
