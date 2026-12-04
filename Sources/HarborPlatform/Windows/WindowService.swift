@@ -118,24 +118,29 @@ public final class WindowService: WindowProviding {
         if let cached = thumbnails.value(for: window.windowID) { return cached }
         guard CGPreflightScreenCaptureAccess() else { return nil }
         let timeout = captureTimeout
-        let data: Data? = await withTaskGroup(of: Data?.self) { group in
-            group.addTask { [weak self] in await self?.capture(window: window, maxSize: maxSize) }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                return nil
+        // Race the capture against a timer. A task group would wait for the
+        // (non-cancellable) ScreenCaptureKit call before returning, so the
+        // timeout is enforced with a resume-once continuation instead.
+        let data: Data? = await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
+            let once = ResumeOnce()
+            Task { [weak self] in
+                let d = await self?.capture(window: window, maxSize: maxSize)
+                if once.claim() { cont.resume(returning: d) }
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                if once.claim() { cont.resume(returning: nil) }
+            }
         }
         if let data { thumbnails.set(data, for: window.windowID) }
         return data
     }
 
     private func shareableContent() async -> SCShareableContent? {
-        if let c = shareableCache, Date().timeIntervalSince(c.at) < 1 { return c.content }
+        lock.lock(); let cached = shareableCache; lock.unlock()
+        if let c = cached, Date().timeIntervalSince(c.at) < 1 { return c.content }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return nil }
-        shareableCache = (content, Date())
+        lock.lock(); shareableCache = (content, Date()); lock.unlock()
         return content
     }
 
@@ -153,5 +158,17 @@ public final class WindowService: WindowProviding {
         config.ignoreShadowsSingleWindow = true
         guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return nil }
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+}
+
+/// Thread-safe "first caller wins" flag for racing continuations.
+final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if claimed { return false }
+        claimed = true
+        return true
     }
 }

@@ -45,17 +45,19 @@ enum ScriptRunner {
                     return
                 }
 
-                var timedOut = false
+                // Boxes: these values are written from other queues (Dispatch
+                // closures are @Sendable, so captured vars can't be mutated).
+                let timedOut = LockedValue(false)
+                let errData = LockedValue(Data())
                 let killer = DispatchWorkItem {
-                    if process.isRunning { timedOut = true; process.terminate() }
+                    if process.isRunning { timedOut.set(true); process.terminate() }
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
 
-                var errData = Data()
                 let group = DispatchGroup()
                 group.enter()
                 DispatchQueue.global(qos: .utility).async {
-                    errData = err.fileHandleForReading.readDataToEndOfFile()
+                    errData.set(err.fileHandleForReading.readDataToEndOfFile())
                     group.leave()
                 }
                 let outData = out.fileHandleForReading.readDataToEndOfFile()
@@ -63,14 +65,23 @@ enum ScriptRunner {
                 group.wait()
                 killer.cancel()
 
-                if timedOut {
+                if timedOut.value {
                     continuation.resume(throwing: Failure.timedOut(timeout))
                 } else if process.terminationStatus != 0 && outData.isEmpty {
-                    continuation.resume(throwing: Failure.exit(process.terminationStatus, String(data: errData, encoding: .utf8) ?? ""))
+                    continuation.resume(throwing: Failure.exit(process.terminationStatus, String(data: errData.value, encoding: .utf8) ?? ""))
                 } else {
                     continuation.resume(returning: outData)
                 }
             }
         }
     }
+}
+
+/// A tiny lock-protected value for sharing results between Dispatch closures.
+final class LockedValue<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T
+    init(_ value: T) { stored = value }
+    var value: T { lock.lock(); defer { lock.unlock() }; return stored }
+    func set(_ newValue: T) { lock.lock(); stored = newValue; lock.unlock() }
 }

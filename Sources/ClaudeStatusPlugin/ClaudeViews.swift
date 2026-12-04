@@ -226,7 +226,10 @@ public enum ClaudeHookSetup {
     }
 
     public static func settingsJSON(scriptPath: String) -> String {
-        let handler: [String: Any] = ["type": "command", "command": scriptPath, "timeout": 5]
+        // Quote the path: it usually contains "Application Support" (a space) and
+        // Claude Code runs hook commands through a shell.
+        let quoted = "'" + scriptPath.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let handler: [String: Any] = ["type": "command", "command": quoted, "timeout": 5]
         var hooks: [String: Any] = [:]
         for e in events { hooks[e] = [["hooks": [handler]]] }
         let root: [String: Any] = ["hooks": hooks]

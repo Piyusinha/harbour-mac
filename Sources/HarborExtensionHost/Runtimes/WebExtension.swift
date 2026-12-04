@@ -229,15 +229,19 @@ struct WebWidgetRepresentable: NSViewRepresentable {
             DispatchQueue.main.async { self.onMessage(parsed) }
         }
 
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-            if url.isFileURL, ExtensionPaths.isInside(url, folder: folder) { decisionHandler(.allow); return }
-            if url.absoluteString == "about:blank" { decisionHandler(.allow); return }
+        // The async form avoids closure-attribute mismatches (@MainActor @Sendable
+        // decision handlers) between SDK versions; WebKit bridges it to the
+        // completion-handler requirement.
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = navigationAction.request.url else { return .cancel }
+            if url.isFileURL, ExtensionPaths.isInside(url, folder: folder) { return .allow }
+            if url.absoluteString == "about:blank" { return .allow }
             if navigationAction.navigationType == .linkActivated, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
-                // Ask the page to open links through the bridge; plain links go to the browser.
-                DispatchQueue.main.async { self.onMessage(.openURL(url.absoluteString)) }
+                // Plain links open in the user's browser through the bridge.
+                let message = WebBridgeMessage.openURL(url.absoluteString)
+                DispatchQueue.main.async { self.onMessage(message) }
             }
-            decisionHandler(.cancel)
+            return .cancel
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
