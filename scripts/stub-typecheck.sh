@@ -44,6 +44,7 @@ STUB_DEPS=(
   "ServiceManagement:DarwinFoundationShim"
   "Carbon:ApplicationServices,CoreServices"
   "UserNotifications:DarwinFoundationShim"
+  "Security:DarwinFoundationShim"
 )
 ALL_STUBS=$(printf '"%s",' "${STUB_DEPS[@]%%:*}")
 

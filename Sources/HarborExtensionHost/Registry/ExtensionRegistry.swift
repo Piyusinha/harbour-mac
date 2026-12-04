@@ -63,6 +63,10 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     private let logger: HarborLogger
     private let stateProvider: (String) -> ExtensionUserState
     private let stateWriter: (String, ExtensionUserState) -> Void
+    /// Settings of type `secret` live here (the Keychain), never in settings.json.
+    private let secretStore: SecretStoring
+    /// Secrets read so far, per extension (avoids a Keychain query per refresh).
+    private var secretCache: [String: [String: String]] = [:]
     private let fileManager = FileManager.default
     private var validator: ManifestValidator { ManifestValidator(hostVersion: hostVersion) }
     private var resolver: ExtensionStatusResolver { ExtensionStatusResolver(validator: validator) }
@@ -97,8 +101,10 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
 
     public init(services: ExtensionServices, logger: HarborLogger, supportDirectory: URL, hostVersion: SemanticVersion,
                 stateProvider: @escaping (String) -> ExtensionUserState,
-                stateWriter: @escaping (String, ExtensionUserState) -> Void) {
+                stateWriter: @escaping (String, ExtensionUserState) -> Void,
+                secretStore: SecretStoring = KeychainSecretStore()) {
         self.services = services
+        self.secretStore = secretStore
         self.logger = logger
         self.supportDirectory = supportDirectory
         self.hostVersion = hostVersion
@@ -186,12 +192,51 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     }
 
     /// Saves extension settings (from the generated form) and tells the running extension.
+    /// Fields of type `secret` go to the Keychain; only the other fields are persisted.
     public func updateSettings(_ id: String, _ settings: [String: JSONValue]) {
+        guard let entry = entries[id] else { return }
+        let split = ExtensionSecrets.split(settings, secretKeys: ExtensionSecrets.secretKeys(entry.manifest))
+        var secrets = self.secrets(id)
+        for (key, value) in split.store where secrets[key] != value {
+            do { try secretStore.setSecret(value, extensionID: id, key: key); secrets[key] = value }
+            catch { logger.error("Couldn't save secret setting \(key) of \(id): \(error.localizedDescription)", category: "extensions") }
+        }
+        for key in split.delete where secrets[key] != nil {
+            do { try secretStore.setSecret(nil, extensionID: id, key: key); secrets[key] = nil }
+            catch { logger.error("Couldn't delete secret setting \(key) of \(id): \(error.localizedDescription)", category: "extensions") }
+        }
+        secretCache[id] = secrets
         var s = effectiveState(id)
-        s.settings = settings
+        s.settings = split.plain
         stateWriter(id, s)
-        active[id]?.context.updateSettings(settings)
+        active[id]?.context.updateSettings(ExtensionSecrets.merged(split.plain, secrets: secrets))
         refreshRecords()
+    }
+
+    /// Stored secrets of an extension. The first call also moves secrets that an older
+    /// Harbor (or a hand-edited settings file) kept in plain JSON into the Keychain.
+    private func secrets(_ id: String) -> [String: String] {
+        if let cached = secretCache[id] { return cached }
+        guard let entry = entries[id] else { return [:] }
+        let keys = ExtensionSecrets.secretKeys(entry.manifest)
+        var out: [String: String] = [:]
+        guard !keys.isEmpty else { secretCache[id] = out; return out }
+        for key in keys { if let v = secretStore.secret(extensionID: id, key: key) { out[key] = v } }
+        var state = stateProvider(id)
+        let legacy = ExtensionSecrets.split(state.settings.filter { keys.contains($0.key) }, secretKeys: keys)
+        if !legacy.store.isEmpty || !legacy.delete.isEmpty {
+            var migrated = true
+            for (key, value) in legacy.store {
+                do { try secretStore.setSecret(value, extensionID: id, key: key); out[key] = value }
+                catch { migrated = false; logger.error("Couldn't move secret setting \(key) of \(id) to the Keychain: \(error.localizedDescription)", category: "extensions") }
+            }
+            if migrated {
+                for key in keys { state.settings[key] = nil }
+                stateWriter(id, state)
+            }
+        }
+        secretCache[id] = out
+        return out
     }
 
     /// Copies an extension folder into the Extensions directory (replacing an
@@ -207,12 +252,22 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         }
         if entries[manifest.id]?.source.isBuiltin == true { throw ExtensionRegistryError.idConflict(manifest.id) }
 
-        let destination = extensionsDirectory.appendingPathComponent(ExtensionPaths.folderName(for: manifest.id), isDirectory: true)
+        let destination = extensionsDirectory.appendingPathComponent(ExtensionPaths.safeFolderName(for: manifest.id), isDirectory: true)
+        guard ExtensionPaths.isDirectChild(destination, of: extensionsDirectory) else {
+            throw ExtensionRegistryError.invalidExtension("can't install \(manifest.id) outside the Extensions folder")
+        }
         if folderURL.standardizedFileURL != destination.standardizedFileURL {
             deactivateNow(manifest.id)
             if fileManager.fileExists(atPath: destination.path) { try fileManager.removeItem(at: destination) }
             try fileManager.createDirectory(at: extensionsDirectory, withIntermediateDirectories: true)
+            // copyItem copies symbolic links as links; the scanner already refused links that
+            // leave the folder, and the copy is checked again in case the source changed meanwhile.
             try fileManager.copyItem(at: folderURL, to: destination)
+            let escaping = ExtensionPaths.escapingSymlinks(in: destination)
+            if !escaping.isEmpty {
+                try? fileManager.removeItem(at: destination)
+                throw ExtensionRegistryError.invalidExtension("'\(escaping[0])' is a symbolic link to outside the extension folder")
+            }
         }
         logger.info("Installed extension \(manifest.id) \(manifest.version)", category: "extensions")
         Task { await self.discover() }
@@ -223,13 +278,37 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     public func uninstall(_ id: String) throws {
         guard let e = entries[id] else { throw ExtensionRegistryError.notFound(id) }
         guard let folder = e.source.folderURL else { throw ExtensionRegistryError.cannotUninstallBuiltin }
+        // Only ever delete a direct child of the Extensions folder (a symlinked
+        // extension folder loses its link, never the target).
+        guard ExtensionPaths.isDirectChild(folder, of: extensionsDirectory) else {
+            throw ExtensionRegistryError.invalidExtension("\(folder.path) is not in the Extensions folder")
+        }
         deactivateNow(id)
         do { try fileManager.trashItem(at: folder, resultingItemURL: nil) }
         catch { try fileManager.removeItem(at: folder) }
         entries[id] = nil
         order.removeAll { $0 == id }
         stateWriter(id, ExtensionUserState())
+        for key in Array((secretCache[id] ?? [:]).keys) { try? secretStore.setSecret(nil, extensionID: id, key: key) }
+        secretCache[id] = nil
         refreshRecords()
+    }
+
+    /// Lets a native extension that was downloaded from the internet load: removes the
+    /// quarantine attribute from its folder. Call only after the user confirmed, in a
+    /// dialog that says native extensions run with full access to their Mac.
+    public func allowDownloadedBundle(_ id: String) async throws {
+        guard let e = entries[id], let folder = e.source.folderURL else { throw ExtensionRegistryError.notFound(id) }
+        try BundleTrust.removeQuarantine(in: folder)
+        logger.info("User allowed downloaded native bundle \(id)", category: "extensions")
+        await reload(id)
+    }
+
+    /// True if a native extension is blocked only because it is quarantined.
+    public func needsDownloadApproval(_ id: String) -> Bool {
+        guard let e = entries[id], e.manifest.runtime == .native, let folder = e.source.folderURL,
+              let url = ExtensionPaths.entryURL(folder: folder, entry: e.manifest.entry) else { return false }
+        return BundleTrust.isQuarantined(url)
     }
 
     /// Stops and restarts an extension, re-reading its folder.
@@ -382,7 +461,11 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     }
 
     public func postNotification(title: String, body: String, extensionID: String) {
-        guard entries[extensionID].map({ $0.source.isBuiltin || effectiveState(extensionID).grantedPermissions.contains(ExtensionPermission.notifications.key) }) == true else {
+        // Only trusted built-ins, or extensions that declared notifications and were granted them.
+        guard let entry = entries[extensionID],
+              (entry.source.isBuiltin && entry.enabledByDefault)
+                || (entry.manifest.permissions.contains(.notifications)
+                    && effectiveState(extensionID).grantedPermissions.contains(ExtensionPermission.notifications.key)) else {
             logger.warning("\(extensionID) tried to post a notification without the notifications permission", category: "extensions")
             return
         }
@@ -506,12 +589,16 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
             calendar: grants.calendar ? services.calendar : nil,
             runningApps: grants.runningApps ? services.runningApps : nil,
             appControl: grants.appControl ? services.appControl : nil)
-        let support = dataDirectory.appendingPathComponent(ExtensionPaths.folderName(for: id), isDirectory: true)
+        let support = dataDirectory.appendingPathComponent(ExtensionPaths.safeFolderName(for: id), isDirectory: true)
         try? fileManager.createDirectory(at: support, withIntermediateDirectories: true)
         let storage = FileKeyValueStore(fileURL: support.appendingPathComponent("storage.json"))
         return ExtensionContext(manifest: entry.manifest, logger: ScopedLogger(base: logger, extensionID: id, tap: logTap), storage: storage, services: gated,
-                                supportDirectory: support, bundleDirectory: entry.source.folderURL, settings: state.settings,
-                                grantedPermissions: state.grantedPermissions, host: self)
+                                supportDirectory: support, bundleDirectory: entry.source.folderURL,
+                                settings: ExtensionSecrets.merged(state.settings, secrets: secrets(id)),
+                                // Only permissions this manifest declares count (a grant left over
+                                // from an older version doesn't).
+                                grantedPermissions: ExtensionPolicy.declaredGrants(manifest: entry.manifest, granted: state.grantedPermissions),
+                                host: self)
     }
 
     // MARK: - Health: failures, Safe Mode, reload toasts
@@ -597,9 +684,11 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         records = order.compactMap { id in
             guard let e = entries[id] else { return nil }
             let state = effectiveState(id)
+            var shown = state
+            shown.settings = ExtensionSecrets.merged(state.settings, secrets: secrets(id))
             var record = ExtensionRecord(manifest: e.manifest, status: status(id), source: e.source, lastError: loadErrors[id],
                                          issues: e.issues.filter { $0.severity == .warning }, isActive: active[id] != nil,
-                                         missingPermissions: resolver.missingPermissions(e.manifest, state: state), userState: state)
+                                         missingPermissions: resolver.missingPermissions(e.manifest, state: state), userState: shown)
             record.isTrustedBuiltin = e.source.isBuiltin && e.enabledByDefault
             record.isPausedBySafeMode = isPausedBySafeMode(id)
             return record
@@ -644,7 +733,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         var structural = false
         for p in paths {
             let resolved = URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path
-            guard resolved.hasPrefix(root) else { continue }
+            guard resolved == root || resolved.hasPrefix(root.hasSuffix("/") ? root : root + "/") else { continue }
             let rel = resolved.dropFirst(root.count).split(separator: "/")
             if rel.count <= 1 || rel.last == "manifest.json" { structural = true }
             if let first = rel.first {
