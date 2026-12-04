@@ -25,7 +25,23 @@ public struct AppFolder: Codable, Hashable, Sendable {
     }
 }
 
-public enum StackSort: String, Codable, CaseIterable, Hashable, Sendable { case dateAdded, dateModified, name, kind, size }
+/// Order of the files shown in a stack pop-up.
+public enum StackSort: String, Codable, CaseIterable, Hashable, Sendable {
+    case dateAdded, dateModified, name, kind, size
+
+    /// Menu title, as in the system Dock's "Sort By" menu.
+    public var title: String {
+        switch self {
+        case .dateAdded: return "Date Added"
+        case .dateModified: return "Date Modified"
+        case .name: return "Name"
+        case .kind: return "Kind"
+        case .size: return "Size"
+        }
+    }
+}
+
+/// How a stack pop-up lays out its files (`automatic` picks fan or grid by count).
 public enum StackDisplay: String, Codable, CaseIterable, Hashable, Sendable { case automatic, fan, grid, list }
 
 /// A file-system stack (e.g. Downloads).
@@ -96,6 +112,13 @@ public enum DockItemContent: Codable, Hashable, Sendable {
     public var isTrash: Bool { if case .trash = self { return true }; return false }
     public var isDivider: Bool { if case .divider = self { return true }; return false }
     public var isMinimizedWindow: Bool { if case .minimizedWindow = self { return true }; return false }
+    /// Whether the tile grows under the pointer. Widgets, dividers and spacers keep their size.
+    public var isMagnifiable: Bool {
+        switch self {
+        case .app, .folder, .stack, .trash, .extensionItem, .minimizedWindow: return true
+        case .divider, .spacer, .widget: return false
+        }
+    }
     /// Things that are "fixed furniture" and cannot be removed in edit mode.
     public var isRemovable: Bool { !isTrash && !isMinimizedWindow }
 }

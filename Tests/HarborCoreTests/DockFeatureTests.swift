@@ -244,3 +244,21 @@ final class DockSceneLayoutTests: XCTestCase {
         XCTAssertEqual(l.insertionIndex(row: 0, excluding: 2, pointer: (frames[0].minX + 1, 0), position: .bottom), 0)
     }
 }
+
+final class DockItemContentPresentationTests: XCTestCase {
+    func testMagnifiableContent() {
+        let app = AppReference(bundleIdentifier: "com.apple.Safari", displayName: "Safari")
+        XCTAssertTrue(DockItemContent.app(app).isMagnifiable)
+        XCTAssertTrue(DockItemContent.trash.isMagnifiable)
+        XCTAssertTrue(DockItemContent.stack(FileStack(name: "Downloads", path: "/tmp")).isMagnifiable)
+        XCTAssertFalse(DockItemContent.divider.isMagnifiable)
+        XCTAssertFalse(DockItemContent.spacer.isMagnifiable)
+    }
+
+    func testStackSortTitlesAreDistinctAndNonEmpty() {
+        let titles = StackSort.allCases.map(\.title)
+        XCTAssertEqual(Set(titles).count, StackSort.allCases.count)
+        XCTAssertFalse(titles.contains(where: \.isEmpty))
+        XCTAssertEqual(StackSort.dateAdded.title, "Date Added")
+    }
+}

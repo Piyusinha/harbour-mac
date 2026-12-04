@@ -3,7 +3,6 @@ import AppKit
 import HarborCore
 import HarborSDK
 import HarborDesign
-import HarborPlatform
 import HarborExtensionHost
 
 /// The dock: a Liquid Glass slab with app icons, folders, stacks, Trash and
@@ -88,7 +87,7 @@ public struct DockRootView: View {
             row.map { e in
                 DockSceneLayout.Item(mainExtent: mainExtent(e.item.content, metrics: metrics),
                                      crossExtent: crossExtent(e.item.content, metrics: metrics),
-                                     magnifiable: Self.isMagnifiable(e.item.content))
+                                     magnifiable: e.item.content.isMagnifiable)
             }
         }
         let depth = metrics.bodyDepth(rows.map { $0.map(\.item.content) })
@@ -100,10 +99,6 @@ public struct DockRootView: View {
                                      iconSize: metrics.iconSize, amplitude: magnifying ? appearance.magnification.amplitude : 0,
                                      gap: metrics.itemGap, padding: metrics.padding, rowGap: metrics.rowGap,
                                      edgeOffset: behaviour.edgeOffset, pointer: pointer, hiddenOffset: hidden))
-    }
-
-    static func isMagnifiable(_ content: DockItemContent) -> Bool {
-        switch content { case .app, .folder, .stack, .trash, .extensionItem, .minimizedWindow: return true; default: return false }
     }
 
     // MARK: Body
@@ -378,7 +373,7 @@ public struct DockRootView: View {
         if appearance.showLabelsOnHover, !store.isEditing, model.popup == nil, model.dragging == nil,
            let hit = layout.hoveredItem, rows.indices.contains(hit.row), rows[hit.row].indices.contains(hit.index) {
             let entry = rows[hit.row][hit.index]
-            if Self.isMagnifiable(entry.item.content) {
+            if entry.item.content.isMagnifiable {
                 let rect = layout.items[hit.row][hit.index]
                 anchored(at: farPoint(of: rect, gap: DockIconDecorationMetrics.tooltipGap), alignment: farAlignment) {
                     HarborTooltip(entry.item.displayName, material: appearance.material)
@@ -689,7 +684,7 @@ public struct DockRootView: View {
             Menu("Sort by") {
                 ForEach(StackSort.allCases, id: \.self) { s in
                     Button { updateStack(entry.id) { $0.sort = s } } label: {
-                        if stack.sort == s { Label(Self.title(for: s), systemImage: "checkmark") } else { Text(Self.title(for: s)) }
+                        if stack.sort == s { Label(s.title, systemImage: "checkmark") } else { Text(s.title) }
                     }
                 }
             }
@@ -784,16 +779,6 @@ public struct DockRootView: View {
             try editor.update(id: id) { item in
                 if case .stack(var s) = item.content { body(&s); item.content = .stack(s) }
             }
-        }
-    }
-
-    private static func title(for sort: StackSort) -> String {
-        switch sort {
-        case .dateAdded: return "Date Added"
-        case .dateModified: return "Date Modified"
-        case .name: return "Name"
-        case .kind: return "Kind"
-        case .size: return "Size"
         }
     }
 
