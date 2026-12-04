@@ -82,3 +82,41 @@ Remaining risks (warnings expected, not errors, in Swift 5 mode):
   observers); `Task.detached` capturing `ExtensionScanner`.
 - `UnixSocketServer.onLine` / `ScriptWidgetModel` runner closures are formed on the main actor and inferred main-actor
   isolated but are only used to hop (`Task { @MainActor … }`) or awaited from the main actor.
+
+## Design fidelity (canvas boards 7 "Extensions" and 8 "Extension SDK" vs code)
+Differences found when comparing the approved canvas with the code, and what was done about each.
+
+Extensions board (gallery, installed list, permission sheet, row states):
+| # | Canvas | Code before | Status |
+|---|---|---|---|
+| E1 | Tabs in order Discover · Installed · Updates, Updates carries a red count badge | Installed · Discover · Updates segmented picker, "Updates (n)" text | fixed: custom segmented bar, red badge, Discover first |
+| E2 | Banner: "MAKE YOUR OWN" / "A folder, a manifest and one SwiftUI view" / "…Harbor reloads it live.", gold highlight, "Read the SDK" pill bottom-right, 150 pt tall | different copy, two bordered buttons, plain gradient | fixed (the folder button stays in the Installed footer) |
+| E3 | "Popular" grid of cards: 48 pt icon, name, two-line description, kind label (Widget / Stack / Tool), Get (blue) or Open (grey) capsule | list rows titled "Examples", runtime + widget count, "Installed" text | fixed: adaptive grid of cards; kind from new `ExtensionManifest.galleryKind` |
+| E4 | Permission sheet subtitle "author · version · kind" | "author · version · runtime" | fixed |
+| E5 | Each permission has its own icon colour (clipboard blue, accessibility indigo, files orange, screen pink, socket green, notifications red), no risk label | colour by risk + "Low risk/Personal data/Powerful" label | fixed: `ExtensionPermission.tint`; risk still orders rows (most powerful first) and is kept in the accessibility label |
+| E6 | Extension with no permissions shows a row "Nothing extra · Runs entirely offline." | plain sentence | fixed |
+| E7 | Buttons 32 pt tall "Don't Allow" / "Allow and Install" | regular-size buttons | fixed (`.controlSize(.large)`) |
+| E8 | Installed rows: pill "Installed / Update / Error / Disabled" (sentence case, 10.5 pt bold, radius 6) | "ON / OFF / UPDATE 1.3 …" upper-cased | fixed: `ExtensionStatus.pillTitle` + `pillTone` |
+| E9 | Row note per state: "author · version" / "Built in · summary" / "Version 1.2 → 1.3 · summary" / error text / "Turned off by you…" | summary · runtime · version for everything | fixed: `ExtensionRowNote` (pure, tested). Disabled copy says tiles show as off (the canvas says "hidden from every Space", which the dock doesn't do) |
+| E10 | One action button per row: Update (blue), Retry (red tint), Enable (grey), Open (grey); no switch | switch + chevron on every row | fixed: `ExtensionStatus.rowAction`; the switch moved to the detail page only; row tap opens details |
+| E11 | Disabled rows at 70 % opacity | 60 % | fixed |
+| E12 | Error note "Stopped responding 3 times, so Harbor turned it off" | no crash counting | left: the registry has no crash/timeout counter yet |
+
+SDK board (manifest, protocol, sizes, lifecycle, developer mode):
+| # | Canvas | Code before | Status |
+|---|---|---|---|
+| S1 | manifest `"kind": "stack"` | no field | fixed: optional `kind` (`widget`, `stack`, `tool`) |
+| S2 | manifest `"minHarbor": "0.3"` | only `minHarborVersion` | fixed: alias accepted when decoding |
+| S3 | top-level `"sizes"` and `"refresh": {"every": 2}` without a `widgets` array | `widgets[]` required | fixed: shorthand synthesises one widget `main` |
+| S4 | no `runtime` (inferred) | `runtime` required | fixed: inferred from `entry` (`.html` → web, `.sh/.py/.js/.rb/…` → script, else native) |
+| S5 | setting `"type": "int"` | only `number` | fixed: aliases `int`, `integer`, `double` → number, `bool`/`boolean` → toggle, `string` → text |
+| S6 | protocol `init(context:)`, `load() async throws -> TileState`, `tile(size:state:)` | `activate` + `makeWidgetView` + `.widgetPhase` | partly: kept the existing API (used by built-ins), added `TileSize`/`TileState` aliases and `WidgetLoader`, a view that runs an async load and reports placeholder → loading → ready/empty/error itself |
+| S7 | `onTap`, `onDrop(urls)` | dock items have `performDockItemAction`; no drop hook | left: drops are routed by the dock (outside this module) |
+| S8 | Sizes S/M/L = 1/2/3 cells, radius 25 % of height; "unsupported sizes fall back to the nearest one the manifest lists" | metrics match; no fallback helper | fixed: `WidgetContribution.nearestSupportedSize(to:)`, used when the registry builds a `WidgetContext` |
+| S9 | Placeholder = host-drawn skeleton (square + three bars) | redacted content + shimmer | fixed: skeleton for the `.placeholder` phase (gallery previews still use redaction) |
+| S10 | Loading = spinner + "Loading …" text, content hidden | content dimmed to 55 % + spinner | fixed |
+| S11 | Empty = grey icon left of the message | icon above message | fixed for M/L (S stays stacked: no room) |
+| S12 | Error = red triangle, "Couldn't load" + reason, Retry capsule on the right | orange icon, message, Retry below | fixed for M/L (S stacked) |
+| S13 | Developer mode label "Reload extensions when files change"; dev tiles carry a blue DEV tag | longer label, no tag | fixed (tag on folder extensions while developer mode is on) |
+| S14 | Reload toast "Reloaded X in 0.9 s", DEV tag opens a log panel, `harbor dev` CLI, keep last good build | none | left: needs dock overlay/CLI work outside this module; native bundles can't be swapped without restart |
+| S15 | Folder `~/Library/Harbor/Extensions/*.harborext` built with `swift build` | `~/Library/Application Support/Harbor/Extensions/<folder>`; native = prebuilt `.bundle` | left: documented the difference in EXTENSIONS.md |
