@@ -28,6 +28,9 @@ final class DockPanel: NSPanel {
         setAccessibilityLabel("Harbor Dock")
     }
 
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("DockPanel is created in code") }
+
     /// Same level as the system Dock, so menus and alerts appear above it.
     static var dockLevel: NSWindow.Level { NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow))) }
     /// Used when "Keep above full-screen apps" is on.

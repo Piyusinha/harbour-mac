@@ -52,3 +52,23 @@ Owner: worker 4. Paths: `Sources/HarborDesign`, `Sources/HarborUI/Dock`, `Source
 - Window previews need Screen Recording; without it the cards show a placeholder.
 - Ad-hoc signing changes every build, so Accessibility/Screen Recording grants reset; use a stable
   `SIGN_IDENTITY` or the XcodeGen project.
+
+## Review A (self-validation pass, app shell / dock / design)
+Read every file in HarborApp, HarborUI/Dock, HarborUI/State, HarborDesign and Features/Dock against the
+other modules' public APIs (all cross-module names, labels and access levels matched). Fixed:
+- **Click-through could get stuck**: once the panel accepted events, an inactive app receives neither
+  global nor local mouse-moved events, so leaving the dock never re-enabled click-through over the
+  full-width panel. The 10 Hz timer now re-checks the pointer (`updatePointer`), added in `.common` mode.
+- "Show previews" click action opened and immediately closed the preview pop-up.
+- `@State` inside `PopupItemButtonStyle` (unsupported in a ButtonStyle) moved into a View.
+- `.accessibilityAction(perform:)` does not exist → `.accessibilityAction(.default, _)`.
+- `DispatchQueue.main.async(After)` closures calling main-actor code → `Task { @MainActor … }`.
+- Explicit `@ViewBuilder` on ViewModifier bodies with branches; `static let` preference default.
+- `DockPanel` now declares the required `init?(coder:)`.
+- Onboarding finish now hides the system Dock when chosen (it was only applied on the next launch).
+- `build-app.sh` failed on macOS bash 3.2 with `set -u` and an empty `ARCH_FLAGS` array.
+
+Remaining risks: SwiftUI hover (`onContinuousHover`) inside a non-activating panel of an inactive
+app; `Glass` API spelling under Xcode 26; type-check time of `DockRootView.scene`; the crash
+watchdog only removes the 1000 s delay (autohide stays on until the next launch restores the
+snapshot); sheets/popovers from the borderless panel may not take keyboard focus.
