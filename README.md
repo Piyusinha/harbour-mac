@@ -6,7 +6,7 @@ presets, an edit mode with a widget gallery, and a plug-in system for new widget
 
 > **Status (morning of 2026-12-05): first complete draft, never compiled on a Mac.**
 > The code was written overnight in a Linux cloud container. `HarborCore` (the domain logic)
-> compiles and its **302 unit tests pass** on Linux with Swift 6.0.3. Every other file
+> compiles and its **323 unit tests pass** on Linux with Swift 6.0.3. Every other file
 > (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has been **syntax-checked**, reviewed by
 > hand in two passes (about 40 fixes), and **type-checked against hand-written SDK stand-ins**
 > (`scripts/stub-typecheck.sh`; the stubs are from memory, so this is not a macOS build).
