@@ -245,3 +245,32 @@ final class PopupKeyboardNavigationTests: XCTestCase {
         XCTAssertEqual(PopupKeyboardNavigation.target(from: 12, arrow: .left, count: 3, columns: 3), 0)
     }
 }
+
+final class StatusPillStyleTests: XCTestCase {
+    func testEveryPillIsLegibleInLightDarkAndIncreasedContrast() {
+        for style in StatusPillStyle.allCases {
+            for dark in [false, true] {
+                for more in [false, true] {
+                    let c = style.colors(dark: dark, increaseContrast: more)
+                    for surface in StatusPillStyle.surfaces(dark: dark) {
+                        XCTAssertGreaterThanOrEqual(ContrastMath.worstCaseRatio(text: c.text, layers: [surface, c.fill]), 4.5,
+                                                    "\(style) dark=\(dark) more=\(more)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testStatesDifferInShapeNotOnlyColour() {
+        XCTAssertEqual(Set(StatusPillStyle.allCases.map(\.symbolName)).count, StatusPillStyle.allCases.count)
+        XCTAssertEqual(ExtensionPillTone.error.pillStyle, .negative)
+        XCTAssertEqual(ExtensionPillTone.disabled.pillStyle, .neutral)
+    }
+
+    func testGreenTextIsDarkenedOnLightAndKeptBrightOnDark() {
+        let light = StatusPillStyle.positive.colors(dark: false).text
+        XCTAssertLessThan(light.luminance, RGBAColor.systemGreen.luminance)
+        let dark = StatusPillStyle.positive.colors(dark: true).text
+        XCTAssertGreaterThan(dark.luminance, light.luminance)
+    }
+}
