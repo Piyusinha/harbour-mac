@@ -14,6 +14,13 @@ final class WidgetSystemTests: XCTestCase {
         XCTAssertEqual(CPUUsageCalculator.usage(previous: [a], current: [a, b]).perCore, [])
     }
 
+    func testWrapping() {
+        XCTAssertEqual(CPUUsageCalculator.wrappingDelta(UInt32.max - 1, 3), 5)
+        XCTAssertEqual(CPUUsageCalculator.usage(delta: CPUTicks(user: 30, system: 10, idle: 60, nice: 0)), 0.4, accuracy: 1e-9)
+        XCTAssertEqual(CPUUsageCalculator.usage(delta: CPUTicks(user: 0, system: 0, idle: 0, nice: 0)), 0)
+        XCTAssertEqual(RateCalculator.rate32(previous: UInt32.max, current: 999, interval: 1), 1000)
+    }
+
     func testRate() {
         XCTAssertEqual(RateCalculator.rate(previous: 1000, current: 3000, interval: 2), 1000)
         XCTAssertEqual(RateCalculator.rate(previous: 3000, current: 1000, interval: 2), 0)

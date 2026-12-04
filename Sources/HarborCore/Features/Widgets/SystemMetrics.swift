@@ -26,6 +26,16 @@ public enum CPUUsageCalculator {
         return ((total - idle) / total).clamped(to: 0...1)
     }
 
+    /// Usage from already-subtracted tick deltas (the platform layer subtracts
+    /// raw 32-bit counters with wrapping arithmetic first).
+    public static func usage(delta: CPUTicks) -> Double {
+        guard delta.total > 0 else { return 0 }
+        return (Double(delta.total - delta.idle) / Double(delta.total)).clamped(to: 0...1)
+    }
+
+    /// Delta between two raw 32-bit counters, tolerating one wrap-around.
+    public static func wrappingDelta(_ previous: UInt32, _ current: UInt32) -> UInt64 { UInt64(current &- previous) }
+
     /// Per-core usage plus the average. Mismatched core counts (hot-plug) → empty.
     public static func usage(previous: [CPUTicks], current: [CPUTicks]) -> (average: Double, perCore: [Double]) {
         guard previous.count == current.count, !current.isEmpty else { return (0, []) }
@@ -39,6 +49,12 @@ public enum RateCalculator {
     public static func rate(previous: UInt64, current: UInt64, interval: TimeInterval) -> Double {
         guard interval > 0, current >= previous else { return 0 }
         return Double(current - previous) / interval
+    }
+
+    /// Rate for 32-bit interface counters (`if_data.ifi_ibytes`) which wrap at 4 GiB.
+    public static func rate32(previous: UInt32, current: UInt32, interval: TimeInterval) -> Double {
+        guard interval > 0 else { return 0 }
+        return Double(current &- previous) / interval
     }
 }
 
