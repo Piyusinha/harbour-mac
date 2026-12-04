@@ -1,7 +1,6 @@
 import SwiftUI
 import HarborCore
 import HarborSDK
-import HarborPlatform
 
 /// Harbor's built-in widgets, implemented as an ordinary extension so they go
 /// through exactly the same SDK path (manifest, permissions, phases) as
@@ -47,7 +46,7 @@ public final class BuiltinWidgetsExtension: HarborExtension {
     private func applySettings(_ settings: [String: JSONValue]) {
         guard let context else { return }
         let city = context.setting("weatherCity")?.stringValue
-        (context.services.weather as? WeatherService)?.cityOverride = (city?.isEmpty == false) ? city : nil
+        context.services.weather?.cityOverride = (city?.isEmpty == false) ? city : nil
         weatherModel?.unit = temperatureUnit
         weatherModel?.refresh(force: true)
         focusModel?.updateConfiguration(focusConfiguration)

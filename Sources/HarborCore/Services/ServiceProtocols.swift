@@ -65,6 +65,9 @@ public protocol SystemStatsProviding: AnyObject {
 
 /// Current conditions for the user's location or a chosen city. macOS: `WeatherService` (Open-Meteo).
 public protocol WeatherProviding: AnyObject {
+    /// A city name to use instead of the current location (nil: use location).
+    /// Changing it invalidates any cached report.
+    var cityOverride: String? { get set }
     func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport
 }
 

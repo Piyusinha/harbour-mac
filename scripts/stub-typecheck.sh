@@ -53,7 +53,7 @@ HARBOR=(
   "HarborSDK:HarborCore"
   "HarborPlatform:HarborCore"
   "HarborDesign:HarborCore,HarborSDK"
-  "HarborWidgets:HarborCore,HarborSDK,HarborPlatform,HarborDesign"
+  "HarborWidgets:HarborCore,HarborSDK,HarborDesign"
   "HarborExtensionHost:HarborCore,HarborSDK,HarborDesign"
   "ClaudeStatusPlugin:HarborCore,HarborSDK,HarborDesign"
   "HarborUI:HarborCore,HarborSDK,HarborPlatform,HarborDesign,HarborWidgets,HarborExtensionHost,ClaudeStatusPlugin"

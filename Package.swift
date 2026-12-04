@@ -46,7 +46,7 @@ let package = Package(
             ]
         ),
         .target(name: "HarborDesign", dependencies: ["HarborCore", "HarborSDK"]),
-        .target(name: "HarborWidgets", dependencies: ["HarborCore", "HarborSDK", "HarborPlatform", "HarborDesign"]),
+        .target(name: "HarborWidgets", dependencies: ["HarborCore", "HarborSDK", "HarborDesign"]),
         .target(
             name: "HarborExtensionHost",
             dependencies: ["HarborCore", "HarborSDK", "HarborDesign"],

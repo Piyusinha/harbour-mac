@@ -87,6 +87,7 @@ public final class FakeSystemStatsService: SystemStatsProviding {
 
 public final class FakeWeatherService: WeatherProviding {
     public var report: WeatherReport?
+    public var cityOverride: String?
     public var error: Error?
     public init(report: WeatherReport? = FakeWeatherService.sample, error: Error? = nil) { self.report = report; self.error = error }
     public func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport {
