@@ -25,7 +25,7 @@ public struct DockRootView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.colorSchemeContrast) private var systemContrast
 
-    public init(store: DockStore, registry: ExtensionRegistry, displayID: String?, bridge: DockHostBridge = DockHostBridge()) {
+    public init(store: DockStore, registry: ExtensionRegistry, displayID: String?, bridge: DockHostBridge) {
         self.store = store
         self.registry = registry
         self.displayID = displayID

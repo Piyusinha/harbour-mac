@@ -316,3 +316,7 @@ extension NSObject {
     public func setValue(_ value: Any?, forKey key: String) {}
     public func value(forKey key: String) -> Any? { nil }
 }
+extension NSString {
+    /// NSPathUtilities (macOS only in this form).
+    public var abbreviatingWithTildeInPath: String { "" }
+}
