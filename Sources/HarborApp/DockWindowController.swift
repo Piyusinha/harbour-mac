@@ -42,6 +42,7 @@ final class DockWindowController: NSObject {
     /// until it ends, even if the pointer leaves the dock's regions meanwhile.
     private var pressBeganInPanel = false
     private var menuObservers: [NSObjectProtocol] = []
+    private var keyObservers: [NSObjectProtocol] = []
 
     var onOpenSettings: (() -> Void)?
     var onPresentGallery: (() -> Void)?
@@ -59,6 +60,10 @@ final class DockWindowController: NSObject {
         let root = DockRootView(store: store, registry: registry, displayID: spaceDisplayID, screenID: display.id, bridge: bridge)
         let hosting = DockHostingView(rootView: root)
         hosting.sizingOptions = []
+        // VoiceOver: the dock is a toolbar-like strip of buttons, like the
+        // system Dock's list; the SwiftUI "Dock" container sits inside it.
+        hosting.setAccessibilityRole(.toolbar)
+        hosting.setAccessibilityLabel("Harbor Dock")
         panel.contentView = hosting
 
         bridge.onInteractiveRegionsChange = { [weak self] in self?.regions = $0; self?.updatePointer() }
@@ -66,6 +71,7 @@ final class DockWindowController: NSObject {
         bridge.openSettings = { [weak self] in self?.onOpenSettings?() }
         bridge.presentGallery = { [weak self] in self?.onPresentGallery?() }
         bridge.requestKeyFocus = { [weak self] in self?.panel.makeKey() }
+        bridge.endKeyboardFocus = { [weak self] in self?.endKeyboardFocus() }
 
         layoutPanel()
         observeStore()
@@ -100,6 +106,36 @@ final class DockWindowController: NSObject {
         }
     }
 
+    // MARK: Keyboard focus
+
+    /// ⌃F3: makes the non-activating panel key (the frontmost app stays active)
+    /// and tells the view to focus an item; the dock stays revealed meanwhile.
+    func focusFromKeyboard() {
+        if keyObservers.isEmpty { observeKeyStatus() }
+        show()
+        panel.makeKey()
+        bridge.focusFromKeyboard()
+        evaluateAutoHide()
+    }
+
+    /// Escape: hands the keyboard back to the frontmost app's key window.
+    private func endKeyboardFocus() {
+        NSWorkspace.shared.frontmostApplication?.activate(options: [])
+        // An app that was already active may not take key status back; ordering
+        // the panel out and in again always drops it (no visible flicker).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isKeyWindow else { return }
+            self.panel.orderOut(nil)
+            self.show()
+        }
+    }
+
+    private func observeKeyStatus() {
+        keyObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.bridge.keyboardFocusEnded() }
+        })
+    }
+
     private func observeMenus() {
         for (name, tracking) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
             menuObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -132,6 +168,8 @@ final class DockWindowController: NSObject {
         cancellables.removeAll()
         menuObservers.forEach { NotificationCenter.default.removeObserver($0) }
         menuObservers.removeAll()
+        keyObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        keyObservers.removeAll()
         panel.orderOut(nil)
     }
 

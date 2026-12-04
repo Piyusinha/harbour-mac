@@ -26,6 +26,17 @@ public final class DockHostBridge: ObservableObject {
     /// The panel must become key (text fields in pop-overs, keyboard focus).
     public var requestKeyFocus: (() -> Void)?
 
+    /// Keyboard focus (⌃F3): bumped by the host after it made the panel key; the
+    /// view focuses the first item and shows the focus ring.
+    @Published public private(set) var keyboardFocusRequests = 0
+    /// Bumped by the host when the panel stops being key; the view drops keyboard focus.
+    @Published public private(set) var keyboardFocusEnds = 0
+    /// Gives the keyboard back to the app that had it (Escape with nothing open).
+    public var endKeyboardFocus: (() -> Void)?
+
+    public func focusFromKeyboard() { keyboardFocusRequests &+= 1 }
+    public func keyboardFocusEnded() { keyboardFocusEnds &+= 1 }
+
     /// Bumped by the host when the user clicks outside Harbor; open pop-ups close.
     @Published public private(set) var outsideClicks = 0
 

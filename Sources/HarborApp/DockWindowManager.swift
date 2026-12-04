@@ -56,6 +56,17 @@ final class DockWindowManager {
 
     var hidden: Bool { isHidden }
 
+    /// ⌃F3: shows Harbor if hidden and moves keyboard focus into the dock on the
+    /// display under the pointer (else the main display).
+    func focusDock() {
+        if isHidden { setHidden(false) }
+        let p = NSEvent.mouseLocation
+        let target = controllers.values.first { $0.display.frame.cgRect.contains(p) }
+            ?? controllers.values.first { $0.display.isMain }
+            ?? controllers.values.first
+        target?.focusFromKeyboard()
+    }
+
     private func currentDisplays() -> [DisplayInfo] {
         store.displays.isEmpty ? Self.fallbackDisplays() : store.displays
     }

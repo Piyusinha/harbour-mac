@@ -114,7 +114,8 @@ struct WindowThumbnailCard: View {
     let onClose: () -> Void
 
     @State private var hovering = false
-    private var selected: Bool { isSelected || hovering }
+    @FocusState private var keyboardFocused: Bool
+    private var selected: Bool { isSelected || hovering || keyboardFocused }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -159,8 +160,23 @@ struct WindowThumbnailCard: View {
         .contentShape(Rectangle())
         .onHover { inside in hovering = inside; onHoverChange(inside) }
         .onTapGesture(perform: onFocus)
+        // Keyboard (Tab with Keyboard navigation on): Return/Space brings the
+        // window forward, ⌘W closes it, ⌘M minimises it.
+        .focusable()
+        .focused($keyboardFocused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.return, .space]) { _ in onFocus(); return .handled }
+        .onKeyPress(phases: .down) { press in
+            guard press.modifiers.contains(.command) else { return .ignored }
+            switch press.characters {
+            case "w": onClose(); return .handled
+            case "m": if !window.isMinimized { onMinimize(); return .handled }; return .ignored
+            default: return .ignored
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.title.isEmpty ? "Untitled window" : window.title)
+        .accessibilityValue(window.isMinimized ? "minimised" : "")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, onFocus)
         .accessibilityAction(named: "Close", onClose)

@@ -3,7 +3,8 @@ import Combine
 import HarborCore
 import HarborUI
 
-/// Registers Harbor's global shortcuts (⌥⌘D show/hide, ⌥⇧⌘D edit mode) while
+/// Registers Harbor's global shortcuts (⌥⌘D show/hide, ⌥⇧⌘D edit mode, ⌃F3
+/// keyboard focus) while
 /// Settings → Behaviour → "Keyboard shortcuts" is on, and re-registers when it
 /// changes. Registration problems (a combination another app owns) are shown
 /// next to the setting through `DockStore.hotKeyProblems`.
@@ -60,6 +61,8 @@ final class GlobalHotKeyController {
         case .toggleEditMode:
             if windows.hidden { windows.setHidden(false) }
             store.isEditing.toggle()
+        case .focusDock:
+            windows.focusDock()
         }
     }
 }

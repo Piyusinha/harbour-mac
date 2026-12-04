@@ -26,11 +26,13 @@ final class DockInteractionModel: ObservableObject {
     @Published var isDropTargetingDock = false
     @Published var showingGallery = false
     @Published var contextMenuOpen = false
+    /// The dock has keyboard focus (⌃F3): items are focusable and the dock stays up.
+    @Published var keyboardActive = false
 
     private var previewTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
 
-    var isPinnedOpen: Bool { popup != nil || dragging != nil || isDropTargetingDock || dropTargetItem != nil || showingGallery || contextMenuOpen }
+    var isPinnedOpen: Bool { popup != nil || dragging != nil || isDropTargetingDock || dropTargetItem != nil || showingGallery || contextMenuOpen || keyboardActive }
 
     // MARK: Pop-ups
 

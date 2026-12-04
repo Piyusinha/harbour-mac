@@ -23,8 +23,12 @@ public struct DockRootView: View {
     @StateObject private var model = DockInteractionModel()
     @State private var measuredSize: CGSize = .zero
     @State private var floatingRegions: [CGRect] = []
+    @FocusState private var focusedItem: UUID?
+    @ObservedObject private var systemAccessibility = SystemAccessibilitySettings.shared
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
     @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// - Parameters:
     ///   - displayID: picks the Dock Space (nil = active Space).
@@ -44,8 +48,19 @@ public struct DockRootView: View {
     private var appearance: DockAppearance { store.effectiveAppearance(forDisplay: displayID, screen: screenID ?? displayID) }
     private var behaviour: DockBehaviour { store.behaviour }
     private var position: DockPosition { behaviour.position }
-    private var reduceMotion: Bool { behaviour.reduceMotion || systemReduceMotion }
-    private var increaseContrast: Bool { appearance.increaseContrast || systemContrast == .increased }
+    /// Harbor's switches, `NSWorkspace` and SwiftUI's environment combined
+    /// (any one on turns the option on); passed down as `\.harborAccessibility`.
+    private var accessibilityOptions: HarborAccessibilityOptions {
+        HarborAccessibilityOptions.resolve(
+            harborReduceMotion: behaviour.reduceMotion, harborReduceTransparency: appearance.reduceTransparency,
+            harborIncreaseContrast: appearance.increaseContrast,
+            systemReduceMotion: systemReduceMotion || systemAccessibility.reduceMotion,
+            systemReduceTransparency: systemReduceTransparency || systemAccessibility.reduceTransparency,
+            systemIncreaseContrast: systemContrast == .increased || systemAccessibility.increaseContrast,
+            dynamicTypeSize: dynamicTypeSize)
+    }
+    private var reduceMotion: Bool { accessibilityOptions.reduceMotion }
+    private var increaseContrast: Bool { accessibilityOptions.increaseContrast }
     private var palette: MaterialPalette {
         let p = MaterialPalette.forMaterial(appearance.material, tint: appearance.tint, opacity: appearance.glassOpacity)
         return increaseContrast ? p.withIncreasedContrast() : p
@@ -92,7 +107,8 @@ public struct DockRootView: View {
         }
         let depth = metrics.bodyDepth(rows.map { $0.map(\.item.content) })
         let hidden = bridge.isRevealed ? 0 : DockGeometry.hiddenOffset(dockDepth: depth, edgeOffset: behaviour.edgeOffset)
-        let magnifying = !store.isEditing && model.dragging == nil && model.popup == nil
+        // Reduce Motion: no magnification (canvas, Accessibility board).
+        let magnifying = !store.isEditing && model.dragging == nil && model.popup == nil && !reduceMotion
         let pointer = model.pointer.map { (x: Double($0.x), y: Double($0.y)) }
         return DockSceneLayout(.init(rows: items, position: position,
                                      panelWidth: Double(panelSize.width), panelHeight: Double(panelSize.height),
@@ -108,6 +124,7 @@ public struct DockRootView: View {
             scene(size: geo.size)
         }
         .environment(\.colorScheme, palette.colorScheme)
+        .environment(\.harborAccessibility, accessibilityOptions)
     }
 
     /// The whole dock scene for a panel of `size` (split out of `body` to keep
@@ -137,6 +154,12 @@ public struct DockRootView: View {
             editToolbar(layout: layout)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // VoiceOver: one "Dock" container; pop-ups first, then the edit tools,
+        // then the items in dock order (sort priorities on each layer).
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Dock")
+        .accessibilityActions { dockAccessibilityActions }
+        .onKeyPress(phases: [.down, .repeat]) { press in handleKey(press, rows: rows) }
         .coordinateSpace(name: DockCoordinateSpace.panel)
         .contentShape(Rectangle())
         .onContinuousHover(coordinateSpace: .named(DockCoordinateSpace.panel)) { phase in
@@ -171,6 +194,8 @@ public struct DockRootView: View {
         .onChange(of: store.isEditing) { _, editing in if !editing { model.close() } }
         .onChange(of: model.popup != nil, initial: true) { _, open in bridge.hasOpenPopup = open }
         .onChange(of: bridge.outsideClicks) { _, _ in model.close() }
+        .onChange(of: bridge.keyboardFocusRequests) { _, _ in beginKeyboardFocus(rows: rows) }
+        .onChange(of: bridge.keyboardFocusEnds) { _, _ in model.keyboardActive = false; focusedItem = nil }
         .onChange(of: bridge.pointerInside) { _, inside in
             // The panel stops receiving events once the pointer leaves the
             // dock, so hover-ended may never arrive; the host tells us instead.
@@ -209,8 +234,8 @@ public struct DockRootView: View {
             .onDrop(of: DockDropSupport.dockAcceptedTypes, isTargeted: $model.isDropTargetingDock) { providers in
                 handleDockDrop(providers)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Dock")
+            // The container carries the label and the dock menu's actions.
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var dockMenu: some View {
@@ -282,16 +307,23 @@ public struct DockRootView: View {
                                 y: -CGFloat(DockIconDecorationMetrics.removeButtonOutset))
                 }
             }
-            .modifier(DockLiftEffect(isDragged: isDragged, isDropTarget: model.dropTargetItem == entry.id))
+            .modifier(DockLiftEffect(isDragged: isDragged, isDropTarget: model.dropTargetItem == entry.id, reduceMotion: reduceMotion))
+            .overlay {
+                if model.keyboardActive && focusedItem == entry.id {
+                    DockFocusRing(cornerRadius: CGFloat(min(rect.width, rect.height)) * DesignTokens.Radius.iconRatio)
+                }
+            }
+        // Split in two expressions to keep type-checking fast. Positioned last:
+        // `.position` makes a view fill the panel, so hit-testing, the focus
+        // ring and the VoiceOver frame must be set up on the tile before it.
+        interactions(tile, entry: entry, row: row, index: index, layout: layout, rows: rows)
             .position(x: CGFloat(rect.midX) + dragOffset.width, y: CGFloat(rect.midY) + dragOffset.height)
             .zIndex(isDragged ? 10 : 0)
-        // Split in two expressions to keep type-checking fast.
-        interactions(tile, entry: entry, row: row, index: index, layout: layout, rows: rows)
     }
 
     private func interactions<V: View>(_ tile: V, entry: DockEntry, row: Int, index: Int,
                                        layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
-        tile
+        let base = tile
             .contentShape(Rectangle())
             .onTapGesture { activate(entry) }
             .gesture(reorderGesture(entry: entry, row: row, index: index, layout: layout, rows: rows))
@@ -300,12 +332,10 @@ public struct DockRootView: View {
                 WidgetStylePopover(store: store, registry: registry, itemID: entry.id)
             }
             .modifier(FileDropModifier(entry: entry, store: store, model: model))
-            .accessibilityElement(children: entry.item.content.isWidget ? .contain : .ignore)
-            .accessibilityLabel(accessibilityLabel(for: entry))
-            .accessibilityAddTraits(entry.item.content.isWidget ? [] : .isButton)
-            .accessibilityAction { activate(entry) }
-            .accessibilityAction(named: "Show Windows") { showWindows(entry) }
-            .accessibilityAction(named: "Remove from Dock") { if entry.item.content.isRemovable { store.remove(entry.id) } }
+            .focusable(model.keyboardActive && Self.isKeyboardFocusable(entry.item.content))
+            .focused($focusedItem, equals: entry.id)
+            .focusEffectDisabled()
+        return accessible(base, entry: entry)
     }
 
     @ViewBuilder
@@ -370,8 +400,8 @@ public struct DockRootView: View {
     // MARK: Tooltip
 
     @ViewBuilder private func tooltip(layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
-        if appearance.showLabelsOnHover, !store.isEditing, model.popup == nil, model.dragging == nil,
-           let hit = layout.hoveredItem, rows.indices.contains(hit.row), rows[hit.row].indices.contains(hit.index) {
+        if appearance.showLabelsOnHover || model.keyboardActive, !store.isEditing, model.popup == nil, model.dragging == nil,
+           let hit = labelTarget(layout: layout, rows: rows), rows.indices.contains(hit.row), rows[hit.row].indices.contains(hit.index) {
             let entry = rows[hit.row][hit.index]
             if entry.item.content.isMagnifiable {
                 let rect = layout.items[hit.row][hit.index]
@@ -379,6 +409,8 @@ public struct DockRootView: View {
                     HarborTooltip(entry.item.displayName, material: appearance.material)
                 }
                 .id(entry.id)
+                // VoiceOver already reads the item's name.
+                .accessibilityHidden(true)
                 // Canvas: the label fades in 80 ms after the pointer settles.
                 .transition(.opacity.animation(reduceMotion ? nil : DesignTokens.Motion.label))
             }
@@ -395,8 +427,9 @@ public struct DockRootView: View {
                     .dockInteractiveRegion()
                     .onHover { inside in if inside { model.keepPreviewsOpen() } else { model.scheduleClosePreviews() } }
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: unitAnchor)))
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: unitAnchor)))
             .zIndex(20)
+            .accessibilitySortPriority(3)
         }
     }
 
@@ -449,8 +482,9 @@ public struct DockRootView: View {
                 EditModeToolbar(store: store, registry: registry, onAddWidget: presentGallery)
                     .dockInteractiveRegion()
             }
-            .transition(.opacity.combined(with: .move(edge: position == .bottom ? .bottom : .top)))
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: position == .bottom ? .bottom : .top)))
             .zIndex(30)
+            .accessibilitySortPriority(2)
         }
     }
 
@@ -567,7 +601,8 @@ public struct DockRootView: View {
 
     /// Opens an app; when `itemID` is given the icon bounces until it has launched.
     private func open(_ app: AppReference, itemID: UUID?) {
-        if let itemID, behaviour.bounceOnLaunch, !reduceMotion { model.startLaunchBounce(itemID) }
+        // Under Reduce Motion the tile pulses softly instead of bouncing (BouncingContainer).
+        if let itemID, behaviour.bounceOnLaunch { model.startLaunchBounce(itemID) }
         let control = store.services.appControl
         Task { @MainActor in
             do { try await control.open(app) }
@@ -784,29 +819,169 @@ public struct DockRootView: View {
 
     // MARK: Accessibility
 
-    /// A few common status symbols read aloud; others are left to the text.
-    private static func spokenSymbol(_ name: String) -> String? {
-        if name.hasPrefix("checkmark") { return "done" }
-        if name.hasPrefix("xmark") { return "failed" }
-        if name.hasPrefix("phone") { return "call" }
-        if name.hasPrefix("record") { return "recording" }
+    /// VoiceOver for one dock item: the name as the label, live state as the
+    /// value, Return/VO-Space opens it, and the rest as named actions.
+    private func accessible<V: View>(_ view: V, entry: DockEntry) -> some View {
+        let content = entry.item.content
+        let spoken = spokenDescription(for: entry)
+        return view
+            .accessibilityElement(children: content.isWidget ? .contain : .ignore)
+            .accessibilityLabel(spoken.label)
+            .accessibilityValue(spoken.value)
+            .accessibilityAddTraits(content.isWidget ? [] : .isButton)
+            .accessibilityAction { activate(entry) }
+            .accessibilityActions { itemActions(for: entry) }
+            .accessibilitySortPriority(1)
+    }
+
+    private func spokenDescription(for entry: DockEntry) -> DockItemSpokenDescription {
+        var widgetName: String?
+        if case .widget(let w) = entry.item.content {
+            widgetName = registry.widgetCatalog.first { $0.extensionID == w.extensionID && $0.contribution.kind == w.kind }?.contribution.name
+        }
+        return DockItemSpokenDescription(entry: entry, widgetName: widgetName, trashFull: store.trashFull)
+    }
+
+    /// Named actions (VO-Command-Space), mirroring the item's context menu and
+    /// edit mode, so nothing needs a pointer.
+    @ViewBuilder private func itemActions(for entry: DockEntry) -> some View {
+        let content = entry.item.content
+        if case .app(let ref) = content {
+            if let running = store.runningApps.first(where: { $0.matches(ref) }) {
+                Button("Show Windows") { showWindows(entry) }
+                Button(running.isHidden ? "Show" : "Hide") {
+                    if running.isHidden { store.services.appControl.unhide(processID: running.processID) }
+                    else { store.services.appControl.hide(processID: running.processID) }
+                }
+                Button("Quit") { store.services.appControl.quit(processID: running.processID, force: false) }
+            }
+            if entry.isTransient { Button("Keep in Dock") { store.pin(ref) } }
+        }
+        if case .trash = content, store.trashFull {
+            Button("Empty Trash") {
+                let trash = store.services.trash
+                Task { @MainActor in
+                    do { try await trash.emptyTrash() } catch { store.reportError("Couldn't empty the Trash: \(error.localizedDescription)") }
+                }
+            }
+        }
+        if case .widget = content, !store.isEditing {
+            Button("Edit Widget") { model.toggle(.widgetStyle(entry.id)); bridge.requestKeyFocus?() }
+        }
+        if store.isEditing {
+            if canMove(entry, by: -1) { Button(position.isVertical ? "Move Up" : "Move Left") { moveFromKeyboard(entry, by: -1) } }
+            if canMove(entry, by: 1) { Button(position.isVertical ? "Move Down" : "Move Right") { moveFromKeyboard(entry, by: 1) } }
+            if content.isRemovable && !entry.isTransient { Button("Remove from Dock") { removeFromKeyboard(entry) } }
+        }
+        Button(store.isEditing ? "Done Editing" : "Edit Dock") { store.isEditing.toggle() }
+    }
+
+    /// The dock menu's commands, on the dock container.
+    @ViewBuilder private var dockAccessibilityActions: some View {
+        Button(store.isEditing ? "Done Editing" : "Edit Dock") { store.isEditing.toggle() }
+        Button("Add Widget") { presentGallery() }
+        Button("Settings") { bridge.openSettings?() }
+    }
+
+    /// Announces a change VoiceOver wouldn't otherwise read (a reorder, a removal).
+    private func announce(_ text: String) {
+        guard let window = NSApp.keyWindow ?? NSApp.windows.first else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibility.PriorityLevel.high.rawValue])
+    }
+
+    // MARK: Keyboard
+
+    /// Items that take keyboard focus (not dividers or spacers).
+    static func isKeyboardFocusable(_ content: DockItemContent) -> Bool {
+        switch content { case .divider, .spacer: return false; default: return true }
+    }
+
+    private func focusableRows(_ rows: [[DockEntry]]) -> [[UUID]] {
+        rows.map { $0.filter { Self.isKeyboardFocusable($0.item.content) }.map(\.id) }
+    }
+
+    /// ⌃F3: focus the frontmost app's icon if it's in the dock, else the first item.
+    private func beginKeyboardFocus(rows: [[DockEntry]]) {
+        model.keyboardActive = true
+        let ids = focusableRows(rows)
+        let active = rows.joined().first { $0.decoration.isActive && Self.isKeyboardFocusable($0.item.content) }?.id
+        let target = active ?? DockKeyboardNavigation.target(from: nil, step: .next, rows: ids)
+        // Focus can only land once the items have become focusable (next pass).
+        Task { @MainActor in focusedItem = target }
+    }
+
+    /// The item whose name label shows: the hovered one, else the keyboard-focused one.
+    private func labelTarget(layout: DockSceneLayout, rows: [[DockEntry]]) -> (row: Int, index: Int)? {
+        if let hit = layout.hoveredItem { return hit }
+        guard model.keyboardActive, let id = focusedItem else { return nil }
+        for (r, row) in rows.enumerated() {
+            if let i = row.firstIndex(where: { $0.id == id }) { return (row: r, index: i) }
+        }
         return nil
     }
 
-    private func accessibilityLabel(for entry: DockEntry) -> String {
-        var parts = [entry.item.displayName]
-        if case .widget(let w) = entry.item.content {
-            parts = ["\(registry.widgetCatalog.first { $0.extensionID == w.extensionID && $0.contribution.kind == w.kind }?.contribution.name ?? w.kind) widget"]
+    /// Arrows move focus (⌥-arrows reorder in edit mode), Return and Space open,
+    /// Delete removes in edit mode, Escape closes a pop-up, then edit mode, then
+    /// gives the keyboard back.
+    private func handleKey(_ press: KeyPress, rows: [[DockEntry]]) -> KeyPress.Result {
+        guard model.keyboardActive else { return .ignored }
+        let focused = focusedItem.flatMap { id in rows.joined().first { $0.id == id } }
+        let arrows: [KeyEquivalent: DockKeyboardNavigation.Arrow] = [.leftArrow: .left, .rightArrow: .right, .upArrow: .up, .downArrow: .down]
+        if let arrow = arrows[press.key] {
+            let step = DockKeyboardNavigation.step(for: arrow, position: position)
+            if store.isEditing, press.modifiers.contains(.option), let focused, step == .previous || step == .next {
+                moveFromKeyboard(focused, by: step == .previous ? -1 : 1)
+            } else {
+                focusedItem = DockKeyboardNavigation.target(from: focusedItem, step: step, rows: focusableRows(rows))
+            }
+            return .handled
         }
-        if entry.item.content.isTrash { parts.append(store.trashFull ? "full" : "empty") }
-        if entry.decoration.isRunning { parts.append("running") }
-        if let badge = entry.decoration.badge, !badge.isEmpty { parts.append("\(badge) notifications") }
-        if let p = entry.decoration.progress { parts.append("\(Int(p * 100)) percent") }
-        if let status = entry.decoration.status {
-            parts.append([status.symbolName.flatMap(Self.spokenSymbol), status.text.isEmpty ? nil : status.text].compactMap { $0 }.joined(separator: " "))
+        switch press.key {
+        case .return, .space:
+            guard let focused else { return .ignored }
+            activate(focused)
+            return .handled
+        case .delete, .deleteForward:
+            guard store.isEditing, let focused, focused.item.content.isRemovable, !focused.isTransient else { return .ignored }
+            let ids = focusableRows(rows)
+            let next = DockKeyboardNavigation.target(from: focused.id, step: .next, rows: ids)
+            removeFromKeyboard(focused)
+            focusedItem = next == focused.id ? DockKeyboardNavigation.target(from: focused.id, step: .previous, rows: ids) : next
+            return .handled
+        case .escape:
+            if model.popup != nil { model.close() }
+            else if store.isEditing { store.isEditing = false }
+            else { model.keyboardActive = false; focusedItem = nil; bridge.endKeyboardFocus?() }
+            return .handled
+        default:
+            return .ignored
         }
-        if case .minimizedWindow(let w) = entry.item.content { parts = ["\(w.title), minimized \(w.app.displayName) window"] }
-        return parts.joined(separator: ", ")
+    }
+
+    /// The item's index and its shelf's size, for keyboard/VoiceOver reordering.
+    private func shelfPosition(_ entry: DockEntry) -> (index: Int, count: Int)? {
+        guard !entry.isTransient else { return nil }
+        let layout = store.space(forDisplay: displayID).layout
+        guard let (shelf, index) = layout.shelf(containing: entry.id) else { return nil }
+        return (index, layout[shelf].count)
+    }
+
+    private func canMove(_ entry: DockEntry, by delta: Int) -> Bool {
+        guard let p = shelfPosition(entry) else { return false }
+        return DockKeyboardNavigation.reorderDestination(from: p.index, count: p.count, by: delta) != nil
+    }
+
+    private func moveFromKeyboard(_ entry: DockEntry, by delta: Int) {
+        guard let p = shelfPosition(entry),
+              let to = DockKeyboardNavigation.reorderDestination(from: p.index, count: p.count, by: delta) else { return }
+        withAnimation(reduceMotion ? nil : DesignTokens.Motion.hover) { store.move(entry.id, to: to) }
+        announce("\(entry.item.displayName), position \(to + 1) of \(p.count)")
+    }
+
+    private func removeFromKeyboard(_ entry: DockEntry) {
+        store.remove(entry.id)
+        announce("Removed \(entry.item.displayName)")
     }
 }
 
@@ -869,14 +1044,16 @@ private struct FileDropModifier: ViewModifier {
 private struct DockLiftEffect: ViewModifier {
     let isDragged: Bool
     let isDropTarget: Bool
+    /// Reduce Motion: no tilt and no spring; the lift and glow just appear.
+    var reduceMotion = false
 
     func body(content: Content) -> some View {
         content
             .shadow(color: DesignTokens.Colors.accent.opacity(isDropTarget ? 0.95 : 0), radius: 5)
             .scaleEffect(isDragged ? 1.1 : (isDropTarget ? 1.15 : 1))
-            .rotationEffect(.degrees(isDragged ? -6 : 0))
+            .rotationEffect(.degrees(isDragged && !reduceMotion ? -6 : 0))
             .shadow(color: .black.opacity(isDragged ? 0.35 : 0), radius: 9, y: 14)
-            .animation(.spring(response: 0.3, dampingFraction: 0.72), value: isDragged)
-            .animation(.easeOut(duration: 0.15), value: isDropTarget)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.72), value: isDragged)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isDropTarget)
     }
 }

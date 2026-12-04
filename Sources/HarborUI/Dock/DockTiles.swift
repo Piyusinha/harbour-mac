@@ -65,7 +65,8 @@ struct DockAppTile: View {
                     if let p = entry.decoration.progress { ProgressRing(progress: p, iconSize: size) }
                 }
                 .overlay {
-                    if entry.decoration.needsAttention && !style.reduceMotion { AttentionGlow(size: size) }
+                    // Reduce Motion: a steady glow instead of a pulsing one.
+                    if entry.decoration.needsAttention { AttentionGlow(size: size, animated: !style.reduceMotion) }
                 }
         }
         .frame(width: size, height: size)
@@ -100,7 +101,12 @@ struct BouncingContainer<Content: View>: View {
     static var launchTimeout: TimeInterval { BounceAnimation.landingTime(stopRequestedAt: 12) }
 
     var body: some View {
-        if disabled || (launchStart == nil && attentionStart == nil) {
+        if disabled, let launchStart {
+            // Reduce Motion (canvas): launches show a soft pulse, nothing moves.
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: false)) { timeline in
+                content().opacity(Self.pulseOpacity(elapsed: timeline.date.timeIntervalSince(launchStart)))
+            }
+        } else if disabled || (launchStart == nil && attentionStart == nil) {
             content()
         } else {
             TimelineView(.animation) { timeline in
@@ -108,6 +114,12 @@ struct BouncingContainer<Content: View>: View {
                 content().offset(x: direction.dx * amount, y: direction.dy * amount)
             }
         }
+    }
+
+    /// 1 → 0.55 → 1 every 1.2 s until the launch timeout, then fully opaque.
+    static func pulseOpacity(elapsed: TimeInterval) -> Double {
+        guard elapsed >= 0, elapsed < launchTimeout else { return 1 }
+        return 0.775 + 0.225 * cos(elapsed * 2 * .pi / 1.2)
     }
 
     private func offset(at date: Date) -> CGFloat {
@@ -150,15 +162,22 @@ struct RunningIndicator: View {
 // MARK: - Status pills (LiveDock)
 
 extension AppStatus.Tone {
+    /// Pill and chip fills. The coloured tones are darkened just enough for the
+    /// white text to reach 4.5:1 (`ContrastMath.legibleFill`); neutral already does.
     var fill: Color {
         switch self {
         case .neutral: return DesignTokens.Colors.statusPill
-        case .accent: return DesignTokens.Colors.accent
-        case .success: return DesignTokens.Colors.success
-        case .warning: return DesignTokens.Colors.attention
-        case .critical: return Color(rgba: .systemRed)
+        case .accent: return Self.accentFill
+        case .success: return Self.successFill
+        case .warning: return Self.warningFill
+        case .critical: return Self.criticalFill
         }
     }
+
+    private static let accentFill = Color(rgba: ContrastMath.legibleFill(.systemBlue))
+    private static let successFill = Color(rgba: ContrastMath.legibleFill(.systemGreen))
+    private static let warningFill = Color(rgba: ContrastMath.legibleFill(.systemOrange))
+    private static let criticalFill = Color(rgba: ContrastMath.legibleFill(.systemRed))
 }
 
 /// Puts the status pill just beyond the icon on the side away from the screen
@@ -200,22 +219,25 @@ private struct StatusPillPlacement: ViewModifier {
 struct DockStatusPill: View {
     let status: AppStatus
     let iconSize: Double
+    @Environment(\.harborAccessibility) private var options
 
     var body: some View {
         let m = DockStatusPillMetrics(iconSize: iconSize)
+        // Larger text sizes grow the label (capped so the pill stays near the icon).
+        let fontSize = CGFloat(m.fontSize * min(options.textScale, 1.6))
         HStack(spacing: CGFloat(m.symbolSpacing)) {
             if let symbol = status.symbolName {
-                Image(systemName: symbol).font(.system(size: CGFloat(m.fontSize) - 1, weight: .bold))
+                Image(systemName: symbol).font(.system(size: fontSize - 1, weight: .bold))
             }
             Text(status.text)
-                .font(.system(size: CGFloat(m.fontSize), weight: .semibold))
+                .font(.system(size: fontSize, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, CGFloat(m.horizontalPadding))
-        .frame(height: CGFloat(m.height))
+        .frame(minHeight: CGFloat(m.height))
         .background(Capsule().fill(status.tone.fill))
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
@@ -351,13 +373,15 @@ struct ProgressBar: View {
 /// Soft orange glow that pulses while an app asks for attention.
 struct AttentionGlow: View {
     let size: CGFloat
+    var animated = true
     @State private var on = false
     var body: some View {
+        let lit = on || !animated
         SquircleShape()
-            .stroke(DesignTokens.Colors.attention.opacity(on ? 0.9 : 0), lineWidth: 4)
-            .shadow(color: DesignTokens.Colors.attention.opacity(on ? 0.7 : 0), radius: 12)
+            .stroke(DesignTokens.Colors.attention.opacity(lit ? 0.9 : 0), lineWidth: 4)
+            .shadow(color: DesignTokens.Colors.attention.opacity(lit ? 0.7 : 0), radius: 12)
             .frame(width: size, height: size)
-            .onAppear { withAnimation(.easeInOut(duration: 0.6).repeatCount(6, autoreverses: true)) { on = true } }
+            .onAppear { if animated { withAnimation(.easeInOut(duration: 0.6).repeatCount(6, autoreverses: true)) { on = true } } }
             .allowsHitTesting(false)
     }
 }
