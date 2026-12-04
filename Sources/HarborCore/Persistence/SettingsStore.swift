@@ -85,7 +85,32 @@ public enum SettingsMigrator {
             version += 1
             obj["schemaVersion"] = version
         }
+        obj = fillLegacyFields(obj)
         return try JSONSerialization.data(withJSONObject: obj)
+    }
+
+    /// Key-presence fix-ups that need no schema bump (so older builds can still
+    /// read files written by newer ones). Missing keys otherwise get the model
+    /// defaults in the tolerant `init(from:)`s.
+    ///
+    /// - Before `increaseContrast` existed, the "Increase contrast" switch wrote
+    ///   `reduceTransparency`; such files keep both on.
+    static func fillLegacyFields(_ obj: [String: Any]) -> [String: Any] {
+        var obj = obj
+        func fixAppearance(_ any: Any?) -> Any? {
+            guard var a = any as? [String: Any] else { return any }
+            if a["increaseContrast"] == nil, let rt = a["reduceTransparency"] as? Bool, rt { a["increaseContrast"] = true }
+            return a
+        }
+        if let a = obj["appearance"] { obj["appearance"] = fixAppearance(a) }
+        if let spaces = obj["spaces"] as? [[String: Any]] {
+            obj["spaces"] = spaces.map { space -> [String: Any] in
+                var space = space
+                if let o = space["appearanceOverride"] { space["appearanceOverride"] = fixAppearance(o) }
+                return space
+            }
+        }
+        return obj
     }
 
     static func step(from version: Int, _ obj: [String: Any]) throws -> [String: Any] {

@@ -70,3 +70,33 @@ public struct HarborSettings: Codable, Hashable, Sendable {
         return HarborSettings(spaces: [space])
     }
 }
+
+// Missing keys fall back to the memberwise defaults; unknown keys are ignored.
+extension ExtensionUserState {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        grantedPermissions = try c.decodeIfPresent(Set<String>.self, forKey: .grantedPermissions) ?? []
+        deniedPermissions = try c.decodeIfPresent(Set<String>.self, forKey: .deniedPermissions) ?? []
+        settings = try c.decodeIfPresent([String: JSONValue].self, forKey: .settings) ?? [:]
+    }
+}
+
+extension HarborSettings {
+    /// A file with no (or no non-empty) `spaces` gets the default "Everyday" Space,
+    /// and a missing or unknown `activeSpaceID` points at the first Space.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? HarborSettings.currentSchemaVersion
+        appearance = try c.decodeIfPresent(DockAppearance.self, forKey: .appearance) ?? .default
+        behaviour = try c.decodeIfPresent(DockBehaviour.self, forKey: .behaviour) ?? .default
+        let decodedSpaces = try c.decodeIfPresent([DockSpace].self, forKey: .spaces) ?? []
+        spaces = decodedSpaces.isEmpty ? [PresetCatalog.everyday.makeSpace()] : decodedSpaces
+        let active = try c.decodeIfPresent(UUID.self, forKey: .activeSpaceID)
+        activeSpaceID = active.flatMap { id in decodedSpaces.contains { $0.id == id } ? id : nil } ?? spaces[0].id
+        displayAssignments = try c.decodeIfPresent([String: UUID].self, forKey: .displayAssignments) ?? [:]
+        extensions = try c.decodeIfPresent([String: ExtensionUserState].self, forKey: .extensions) ?? [:]
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        developerMode = try c.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
+    }
+}

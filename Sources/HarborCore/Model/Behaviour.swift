@@ -45,12 +45,16 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
     public var reduceMotion: Bool
     /// Distance from the screen edge in points.
     public var edgeOffset: Double
+    /// Clicking an app whose windows are all minimised brings the last one back
+    /// (macOS "Minimise windows into application icon").
+    public var minimizeIntoIcon: Bool
 
     public init(position: DockPosition = .bottom, hideSystemDock: Bool = true, autoHide: AutoHideMode = .fullScreenOnly,
                 revealDelay: Double = 0.15, hideDelay: Double = 0.6, multiDisplay: MultiDisplayMode = .mainOnly,
                 launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, previewHoverDelay: Double = 0.45,
                 clickAction: ClickAction = .activate, bounceOnLaunch: Bool = true, bounceOnAttention: Bool = true,
-                showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8) {
+                showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8,
+                minimizeIntoIcon: Bool = true) {
         self.position = position; self.hideSystemDock = hideSystemDock; self.autoHide = autoHide
         self.revealDelay = revealDelay; self.hideDelay = hideDelay; self.multiDisplay = multiDisplay
         self.launchAtLogin = launchAtLogin; self.windowPreviewsOnHover = windowPreviewsOnHover
@@ -58,7 +62,33 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
         self.bounceOnLaunch = bounceOnLaunch; self.bounceOnAttention = bounceOnAttention
         self.showInAllSpaces = showInAllSpaces; self.keepAboveFullScreen = keepAboveFullScreen
         self.reduceMotion = reduceMotion; self.edgeOffset = edgeOffset
+        self.minimizeIntoIcon = minimizeIntoIcon
     }
 
     public static let `default` = DockBehaviour()
+}
+
+// Missing keys fall back to the memberwise defaults; unknown keys are ignored.
+extension DockBehaviour {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = DockBehaviour()
+        position = try c.decodeIfPresent(DockPosition.self, forKey: .position) ?? d.position
+        hideSystemDock = try c.decodeIfPresent(Bool.self, forKey: .hideSystemDock) ?? d.hideSystemDock
+        autoHide = try c.decodeIfPresent(AutoHideMode.self, forKey: .autoHide) ?? d.autoHide
+        revealDelay = try c.decodeIfPresent(Double.self, forKey: .revealDelay) ?? d.revealDelay
+        hideDelay = try c.decodeIfPresent(Double.self, forKey: .hideDelay) ?? d.hideDelay
+        multiDisplay = try c.decodeIfPresent(MultiDisplayMode.self, forKey: .multiDisplay) ?? d.multiDisplay
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
+        windowPreviewsOnHover = try c.decodeIfPresent(Bool.self, forKey: .windowPreviewsOnHover) ?? d.windowPreviewsOnHover
+        previewHoverDelay = try c.decodeIfPresent(Double.self, forKey: .previewHoverDelay) ?? d.previewHoverDelay
+        clickAction = try c.decodeIfPresent(ClickAction.self, forKey: .clickAction) ?? d.clickAction
+        bounceOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .bounceOnLaunch) ?? d.bounceOnLaunch
+        bounceOnAttention = try c.decodeIfPresent(Bool.self, forKey: .bounceOnAttention) ?? d.bounceOnAttention
+        showInAllSpaces = try c.decodeIfPresent(Bool.self, forKey: .showInAllSpaces) ?? d.showInAllSpaces
+        keepAboveFullScreen = try c.decodeIfPresent(Bool.self, forKey: .keepAboveFullScreen) ?? d.keepAboveFullScreen
+        reduceMotion = try c.decodeIfPresent(Bool.self, forKey: .reduceMotion) ?? d.reduceMotion
+        edgeOffset = try c.decodeIfPresent(Double.self, forKey: .edgeOffset) ?? d.edgeOffset
+        minimizeIntoIcon = try c.decodeIfPresent(Bool.self, forKey: .minimizeIntoIcon) ?? d.minimizeIntoIcon
+    }
 }

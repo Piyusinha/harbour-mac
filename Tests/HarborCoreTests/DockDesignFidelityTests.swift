@@ -52,6 +52,17 @@ final class DockDesignFidelityTests: XCTestCase {
         XCTAssertEqual(StackFanGeometry.item(-1), StackFanGeometry.item(0))
     }
 
+    func testWiggleIsFixedCanvasTiltWithOptionalBreath() {
+        XCTAssertEqual(DockIconDecorationMetrics.wiggleTilt(index: 0), -1.3)
+        XCTAssertEqual(DockIconDecorationMetrics.wiggleTilt(index: 3), 1.3)
+        for t in stride(from: 0.0, through: 3.2, by: 0.1) {
+            XCTAssertEqual(DockIconDecorationMetrics.wiggleAngle(index: 2, time: t, animated: false), -1.3)
+            let animated = DockIconDecorationMetrics.wiggleAngle(index: 1, time: t, animated: true)
+            XCTAssertGreaterThan(animated, 0, "breathing never flips the tilt")
+            XCTAssertLessThanOrEqual(abs(animated - 1.3), DockIconDecorationMetrics.wiggleBreathDegrees + 1e-9)
+        }
+    }
+
     func testWiggleAlternates() {
         XCTAssertEqual(DockIconDecorationMetrics.wiggleSign(index: 0), -1)
         XCTAssertEqual(DockIconDecorationMetrics.wiggleSign(index: 1), 1)

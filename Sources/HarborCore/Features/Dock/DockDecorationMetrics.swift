@@ -61,6 +61,21 @@ public struct DockIconDecorationMetrics: Equatable, Sendable {
     /// Edit-mode wiggle angle (degrees), alternating sign per item.
     public static let wiggleDegrees: Double = 1.3
     public static func wiggleSign(index: Int) -> Double { index % 2 == 0 ? -1 : 1 }
+    /// Canvas tilt for the item at `index`: a fixed −1.3° / +1.3°, alternating.
+    public static func wiggleTilt(index: Int) -> Double { wiggleSign(index: index) * wiggleDegrees }
+    /// Amplitude of the optional "breathing" on top of the fixed tilt (degrees).
+    public static let wiggleBreathDegrees: Double = 0.35
+    /// Breathing period in seconds (slow, so it reads as alive rather than shaking).
+    public static let wiggleBreathPeriod: Double = 1.6
+    /// Angle at `time` (seconds). Without animation it is the fixed canvas tilt;
+    /// with it, the tilt breathes by ±`wiggleBreathDegrees` (neighbours out of phase)
+    /// and never crosses zero, so the alternation stays readable.
+    public static func wiggleAngle(index: Int, time: Double, animated: Bool) -> Double {
+        let tilt = wiggleTilt(index: index)
+        guard animated else { return tilt }
+        let phase = Double(index % 2) * Double.pi
+        return tilt + wiggleSign(index: index) * wiggleBreathDegrees * sin(2 * Double.pi * time / wiggleBreathPeriod + phase)
+    }
 }
 
 /// Badge text as the dock shows it: trimmed, empty hidden, counts capped at 99+.

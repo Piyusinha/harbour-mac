@@ -122,6 +122,9 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "appearance.material", title: "Material", pane: .appearance, section: "Dock", keywords: ["glass", "light", "dark", "clear", "tinted", "liquid", "theme", "style"]),
         .init(id: "appearance.tint", title: "Tint colour", pane: .appearance, section: "Dock", keywords: ["color", "colour", "accent", "swatch", "tinted"]),
         .init(id: "appearance.opacity", title: "Glass opacity", pane: .appearance, section: "Dock", keywords: ["transparency", "translucent", "see-through"]),
+        .init(id: "appearance.followSystem", title: "Follow system appearance", pane: .appearance, section: "Dock", keywords: ["dark mode", "light mode", "auto", "night", "day", "theme"]),
+        .init(id: "appearance.iconStyle", title: "Icon style", pane: .appearance, section: "Icons and widgets", keywords: ["tinted", "clear", "monochrome", "icons", "default"]),
+        .init(id: "appearance.cornerStyle", title: "Corner style", pane: .appearance, section: "Icons and widgets", keywords: ["concentric", "radius", "rounded", "corners", "uniform", "compact"]),
         .init(id: "appearance.widgetTone", title: "Widgets match the dock material", pane: .appearance, section: "Icons and widgets", keywords: ["tone", "widget", "style", "colorful"]),
         .init(id: "appearance.labels", title: "Show names on hover", pane: .appearance, section: "Icons and widgets", keywords: ["labels", "tooltip", "title"]),
         .init(id: "appearance.badges", title: "Show badges", pane: .appearance, section: "Icons and widgets", keywords: ["notification", "count", "unread"]),
@@ -133,6 +136,7 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "layout.recent", title: "Show recent apps", pane: .layout, section: "Details", keywords: ["recents", "history"]),
         .init(id: "layout.dividers", title: "Show dividers", pane: .layout, section: "Details", keywords: ["separator", "section"]),
         .init(id: "layout.indicator", title: "Show indicators for open apps", pane: .layout, section: "Details", keywords: ["dot", "running", "line", "glow"]),
+        .init(id: "layout.widgetRowHeight", title: "Widget row height", pane: .layout, section: "Arrangement", keywords: ["widgets", "taller", "unit", "row", "height"]),
         .init(id: "layout.iconSize", title: "Icon size", pane: .layout, section: "Size", keywords: ["bigger", "smaller", "scale"]),
         .init(id: "layout.magnification", title: "Magnification", pane: .layout, section: "Size", keywords: ["zoom", "hover", "grow", "magnify", "amount"]),
         // Behaviour
@@ -140,6 +144,7 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "behaviour.autoHide", title: "Automatically hide and show Harbor", pane: .behaviour, section: "Harbor", keywords: ["auto-hide", "autohide", "reveal", "full screen"]),
         .init(id: "behaviour.delays", title: "Hide and reveal delay", pane: .behaviour, section: "Harbor", keywords: ["delay", "timing", "speed"]),
         .init(id: "behaviour.click", title: "Clicking an open app", pane: .behaviour, section: "Harbor", keywords: ["click", "minimize", "hide", "activate"]),
+        .init(id: "behaviour.minimize", title: "Minimise windows into their app icon", pane: .behaviour, section: "Harbor", keywords: ["minimize", "minimise", "restore", "windows", "icon"]),
         .init(id: "behaviour.previews", title: "Window previews on hover", pane: .behaviour, section: "Windows", keywords: ["thumbnails", "preview", "windows", "tabs"]),
         .init(id: "behaviour.bounce", title: "Bounce when apps open", pane: .behaviour, section: "Harbor", keywords: ["animation", "launch", "attention"]),
         .init(id: "behaviour.login", title: "Open Harbor at login", pane: .behaviour, section: "Harbor", keywords: ["startup", "launch at login", "boot"]),
@@ -165,7 +170,8 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "permissions.location", title: "Location for weather", pane: .permissions, section: "Privacy", keywords: ["gps", "city", "weather"]),
         // Accessibility
         .init(id: "a11y.reduceMotion", title: "Reduce motion", pane: .accessibility, section: "Motion", keywords: ["animation", "bounce", "magnification"]),
-        .init(id: "a11y.contrast", title: "Increase contrast", pane: .accessibility, section: "Display", keywords: ["solid glass", "transparency", "reduce transparency", "opaque", "legibility"]),
+        .init(id: "a11y.transparency", title: "Reduce transparency", pane: .accessibility, section: "Display", keywords: ["solid glass", "opaque", "transparency", "blur"]),
+        .init(id: "a11y.contrast", title: "Increase contrast", pane: .accessibility, section: "Display", keywords: ["outlines", "borders", "dividers", "legibility", "contrast"]),
         // About
         .init(id: "about.reset", title: "Reset Harbor", pane: .about, section: "Maintenance", keywords: ["defaults", "factory", "start over"]),
         .init(id: "about.backup", title: "Export or import settings", pane: .about, section: "Maintenance", keywords: ["backup", "restore", "migrate"]),

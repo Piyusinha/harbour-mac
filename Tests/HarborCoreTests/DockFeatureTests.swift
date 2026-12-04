@@ -100,6 +100,28 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(DockGeometry.panelFrame(screen: s2, position: .right, thickness: 100), Rect(x: 3260, y: -200, width: 100, height: 1080))
     }
 
+    func testWidgetRowHeightAndCornerStyle() {
+        let base = DockGeometry.Metrics(iconSize: 60, rowMode: .two)
+        XCTAssertEqual(base, DockGeometry.Metrics(appearance: DockAppearance(iconSize: 60), rowMode: .two))
+        let tall = DockGeometry.Metrics(appearance: DockAppearance(iconSize: 60, widgetRowHeight: 1.5), rowMode: .two)
+        XCTAssertEqual(tall.widgetUnit, 90)
+        XCTAssertEqual(DockGeometry.Metrics(iconSize: 60, rowMode: .one, widgetRowScale: 1.5).widgetUnit, 60)
+        XCTAssertEqual(DockGeometry.Metrics(iconSize: 60, rowMode: .two, widgetRowScale: 9).widgetUnit, 96)
+        XCTAssertEqual(tall.withIconSize(40).widgetUnit, 60)
+        XCTAssertEqual(DockGeometry.Metrics(iconSize: 60, rowMode: .two, cornerStyle: .uniform).cornerRadius, 18)
+        XCTAssertEqual(DockGeometry.Metrics(iconSize: 60, rowMode: .two, cornerStyle: .compact).cornerRadius, 10)
+    }
+
+    func testMinimizeIntoIconRestoresOnlyWhenAllMinimized() {
+        let r = Rect(x: 0, y: 0, width: 10, height: 10)
+        let a = WindowInfo(windowID: 1, processID: 9, title: "A", frame: r, isMinimized: true)
+        let b = WindowInfo(windowID: 2, processID: 9, title: "B", frame: r, isMinimized: false)
+        XCTAssertEqual(MinimizeIntoIcon.windowToRestore([a], enabled: true), a)
+        XCTAssertNil(MinimizeIntoIcon.windowToRestore([a], enabled: false))
+        XCTAssertNil(MinimizeIntoIcon.windowToRestore([a, b], enabled: true))
+        XCTAssertNil(MinimizeIntoIcon.windowToRestore([], enabled: true))
+    }
+
     func testFittedIconSize() {
         XCTAssertEqual(DockGeometry.fittedIconSize(requested: 60, contentLength: 1000, available: 1400), 60)
         XCTAssertEqual(DockGeometry.fittedIconSize(requested: 60, contentLength: 2000, available: 1000), 30)

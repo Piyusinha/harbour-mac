@@ -131,3 +131,48 @@ public struct DockItem: Codable, Hashable, Identifiable, Sendable {
     public var appReference: AppReference? { if case .app(let a) = content { return a }; return nil }
     public var widget: WidgetInstance? { if case .widget(let w) = content { return w }; return nil }
 }
+
+// MARK: - Tolerant decoding
+// Missing keys fall back to the memberwise defaults; unknown keys are ignored.
+// Required identity fields (`name`, `path`, `extensionID`, `kind`) stay required.
+
+extension AppFolder {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Folder"
+        apps = try c.decodeIfPresent([AppReference].self, forKey: .apps) ?? []
+        symbolName = try c.decodeIfPresent(String.self, forKey: .symbolName)
+    }
+}
+
+extension FileStack {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        path = try c.decode(String.self, forKey: .path)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+            ?? (path as NSString).lastPathComponent
+        sort = try c.decodeIfPresent(StackSort.self, forKey: .sort) ?? .dateAdded
+        display = try c.decodeIfPresent(StackDisplay.self, forKey: .display) ?? .automatic
+        maxItems = try c.decodeIfPresent(Int.self, forKey: .maxItems) ?? 20
+    }
+}
+
+extension WidgetStyle {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tone = try c.decodeIfPresent(WidgetTone.self, forKey: .tone) ?? .automatic
+        accent = try c.decodeIfPresent(RGBAColor.self, forKey: .accent)
+        variant = try c.decodeIfPresent(String.self, forKey: .variant)
+    }
+}
+
+extension WidgetInstance {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        extensionID = try c.decode(String.self, forKey: .extensionID)
+        kind = try c.decode(String.self, forKey: .kind)
+        size = try c.decodeIfPresent(WidgetSize.self, forKey: .size) ?? .small
+        style = try c.decodeIfPresent(WidgetStyle.self, forKey: .style) ?? WidgetStyle()
+        configuration = try c.decodeIfPresent([String: JSONValue].self, forKey: .configuration) ?? [:]
+    }
+}

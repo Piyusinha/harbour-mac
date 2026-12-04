@@ -49,16 +49,43 @@ public enum DockGeometry {
     public struct Metrics: Equatable, Sendable {
         public var iconSize: Double
         public var rowMode: RowMode
-        public init(iconSize: Double, rowMode: RowMode) { self.iconSize = iconSize; self.rowMode = rowMode }
+        /// Widget row height as a multiple of the icon size in two-row docks
+        /// (`DockAppearance.widgetRowHeight`, canvas 1.2).
+        public var widgetRowScale: Double
+        public var cornerStyle: DockCornerStyle
+        public init(iconSize: Double, rowMode: RowMode, widgetRowScale: Double = DockAppearance.defaultWidgetRowHeight,
+                    cornerStyle: DockCornerStyle = .concentric) {
+            self.iconSize = iconSize; self.rowMode = rowMode
+            self.widgetRowScale = widgetRowScale.clamped(to: DockAppearance.widgetRowHeightRange)
+            self.cornerStyle = cornerStyle
+        }
+        /// Metrics for an appearance (icon size, widget row height, corner style).
+        public init(appearance: DockAppearance, iconSize: Double? = nil, rowMode: RowMode) {
+            self.init(iconSize: iconSize ?? appearance.iconSize, rowMode: rowMode,
+                      widgetRowScale: appearance.widgetRowHeight, cornerStyle: appearance.cornerStyle)
+        }
 
-        /// Widget row height ("unit"). Two-row docks use taller widgets.
-        public var widgetUnit: Double { rowMode == .two ? (iconSize * 1.2).rounded() : iconSize }
+        /// The same metrics at another icon size (used when fitting the dock to the display).
+        public func withIconSize(_ size: Double) -> Metrics {
+            var m = self; m.iconSize = size; return m
+        }
+
+        /// Widget row height ("unit"). Two-row docks use taller widgets
+        /// (`widgetRowScale` × icon size); one-row docks match the icons.
+        public var widgetUnit: Double { rowMode == .two ? (iconSize * widgetRowScale).rounded() : iconSize }
         public var itemGap: Double { (iconSize * 0.16).rounded() }
         public var padding: Double { (iconSize * 0.17).rounded() }
         public var rowGap: Double { (iconSize * 0.22).rounded() }
         public var widgetCornerRadius: Double { 20 * widgetUnit / 80 }
-        /// Concentric with widgets inset by `padding`.
-        public var cornerRadius: Double { (widgetCornerRadius + padding).rounded() }
+        /// Slab corner radius. Concentric (default): widget radius + `padding`, so
+        /// the curves share a centre; uniform: same as widgets; compact: tight.
+        public var cornerRadius: Double {
+            switch cornerStyle {
+            case .concentric: return (widgetCornerRadius + padding).rounded()
+            case .uniform: return widgetCornerRadius.rounded()
+            case .compact: return max(6, (iconSize * 0.16).rounded())
+            }
+        }
         public var dividerLength: Double { (iconSize * 0.7).rounded() }
         public var dividerMargin: Double { max(2, (iconSize * 0.04).rounded()) }
         public var indicatorOffset: Double { (iconSize * 0.12).rounded() }

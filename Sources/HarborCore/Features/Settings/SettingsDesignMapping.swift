@@ -124,3 +124,33 @@ public enum EditModeCopy {
         rowMode == .two ? "or drag the preview into either row" : "or drag the preview into the dock"
     }
 }
+
+/// Layout › "Widget row height" (canvas value: "1.2 × icon size").
+public enum WidgetRowHeightControl {
+    /// Choices offered in the pop-up menu.
+    public static let options: [Double] = [1.0, 1.1, 1.2, 1.3, 1.4, 1.5]
+
+    /// "1.2 × icon size", "1 × icon size".
+    public static func label(_ value: Double) -> String {
+        let rounded = (value * 10).rounded() / 10
+        let text = rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
+        return "\(text) × icon size"
+    }
+
+    /// Nearest offered option, so an odd stored value still selects a menu item.
+    public static func nearestOption(_ value: Double) -> Double {
+        options.min { abs($0 - value) < abs($1 - value) } ?? DockAppearance.defaultWidgetRowHeight
+    }
+}
+
+/// Appearance › "Follow system appearance" (canvas: "Light by day, Dark at night").
+public enum FollowSystemAppearanceCopy {
+    public static let title = "Follow system appearance"
+    public static let subtitle = "Light by day, Dark at night"
+
+    /// Footnote shown while the toggle is on but the material ignores it.
+    public static func note(followSystem: Bool, material: DockMaterial) -> String? {
+        guard followSystem, material == .clear || material == .tinted else { return nil }
+        return "\(material.displayName) glass looks the same in Light and Dark. Pick Light or Dark to follow the system."
+    }
+}

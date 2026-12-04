@@ -16,3 +16,17 @@ public struct DockSpace: Codable, Hashable, Identifiable, Sendable {
         self.appearanceOverride = appearanceOverride; self.presetID = presetID
     }
 }
+
+// Missing keys fall back to the memberwise defaults (a missing name becomes
+// "Space", a missing id a fresh UUID); unknown keys are ignored.
+extension DockSpace {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Space"
+        symbolName = try c.decodeIfPresent(String.self, forKey: .symbolName) ?? "square.grid.2x2"
+        layout = try c.decodeIfPresent(DockLayout.self, forKey: .layout) ?? DockLayout()
+        appearanceOverride = try c.decodeIfPresent(DockAppearance.self, forKey: .appearanceOverride)
+        presetID = try c.decodeIfPresent(String.self, forKey: .presetID)
+    }
+}

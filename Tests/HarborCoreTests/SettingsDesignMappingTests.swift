@@ -65,6 +65,28 @@ final class SettingsDesignMappingTests: XCTestCase {
         XCTAssertEqual(EditModeCopy.dragHint(rowMode: .one), "or drag the preview into the dock")
     }
 
+    func testWidgetRowHeightControl() {
+        XCTAssertEqual(WidgetRowHeightControl.label(1.2), "1.2 × icon size")
+        XCTAssertEqual(WidgetRowHeightControl.label(1.0), "1 × icon size")
+        XCTAssertEqual(WidgetRowHeightControl.nearestOption(1.23), 1.2)
+        XCTAssertTrue(WidgetRowHeightControl.options.contains(DockAppearance.defaultWidgetRowHeight))
+    }
+
+    func testFollowSystemAppearanceCopy() {
+        XCTAssertNil(FollowSystemAppearanceCopy.note(followSystem: true, material: .light))
+        XCTAssertNil(FollowSystemAppearanceCopy.note(followSystem: false, material: .tinted))
+        XCTAssertNotNil(FollowSystemAppearanceCopy.note(followSystem: true, material: .clear))
+    }
+
+    func testSearchFindsNewSettings() {
+        let index = SettingsSearchIndex()
+        XCTAssertEqual(index.search("dark mode").first?.entry.id, "appearance.followSystem")
+        XCTAssertEqual(index.search("icon style").first?.entry.id, "appearance.iconStyle")
+        XCTAssertEqual(index.search("widget row height").first?.entry.id, "layout.widgetRowHeight")
+        XCTAssertEqual(index.search("minimise").first?.entry.id, "behaviour.minimize")
+        XCTAssertEqual(index.search("increase contrast").first?.entry.id, "a11y.contrast")
+    }
+
     func testSidebarOrderMatchesDesign() {
         XCTAssertEqual(Array(SettingsPane.allCases.prefix(5)), [.appearance, .layout, .behaviour, .spaces, .extensions])
     }

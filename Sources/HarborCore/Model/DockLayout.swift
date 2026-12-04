@@ -34,3 +34,16 @@ public struct DockLayout: Codable, Hashable, Sendable {
         return nil
     }
 }
+
+// Missing keys fall back to the memberwise defaults; unknown keys are ignored.
+extension DockLayout {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = DockLayout()
+        rowMode = try c.decodeIfPresent(RowMode.self, forKey: .rowMode) ?? d.rowMode
+        apps = try c.decodeIfPresent([DockItem].self, forKey: .apps) ?? d.apps
+        widgets = try c.decodeIfPresent([DockItem].self, forKey: .widgets) ?? d.widgets
+        showRunningApps = try c.decodeIfPresent(Bool.self, forKey: .showRunningApps) ?? d.showRunningApps
+        showRecentApps = try c.decodeIfPresent(Bool.self, forKey: .showRecentApps) ?? d.showRecentApps
+    }
+}
