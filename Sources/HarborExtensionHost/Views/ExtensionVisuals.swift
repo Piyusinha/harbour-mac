@@ -10,7 +10,7 @@ struct ExtensionIcon: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
-            .fill(LinearGradient(colors: [color.mixedColor(0.15, toward: .white), color], startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: [color.mixedColor(0.15, toward: .white), Color(rgba: color)], startPoint: .top, endPoint: .bottom))
             .overlay(
                 Image(systemName: manifest.symbolName ?? defaultSymbol)
                     .font(.system(size: size * 0.5, weight: .semibold))
