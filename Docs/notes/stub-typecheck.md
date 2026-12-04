@@ -26,10 +26,13 @@ HarborDesign, HarborWidgets, HarborExtensionHost, ClaudeStatusPlugin, HarborUI, 
    rewrites, because Linux can't express them:
    - `#if os(macOS)` → `#if true` (otherwise Linux silently skips those files: EventKit,
      weather, SMC, stats, now-playing);
+   - `#if compiler(>=6.1…6.9)` → `#if true` (Xcode 26 ships Swift 6.2; without this the Liquid
+     Glass path in `GlassBackground` would be skipped);
    - `import IOKit.ps` → `import IOKit_ps` (SwiftPM can't build clang-style submodules);
    - `@objc` removed and `#selector(f)` → `Selector(_stubSelectorCheck { _ = f })` (no ObjC
      interop on Linux; the method reference is still type-checked).
-   Error paths are mapped back to the repository.
+   Error paths are mapped back to the repository. `canImport(Darwin)` is true (the stub
+   module is visible), as on macOS.
 3. Every file implicitly imports `DarwinFoundationShim` (`-Xfrontend -import-module`), the way
    `import Foundation` on macOS drags in CoreFoundation and MacTypes. That is what keeps the
    QuickDraw `Rect`/`Point` and similar names visible so clashes with Harbor names show up.

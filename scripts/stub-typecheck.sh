@@ -80,6 +80,7 @@ rm -rf "$WORK/Sources"; mkdir -p "$WORK/Sources"
 
 # Mirror Harbor sources file by file: symlink, except files that need rewriting for Linux:
 #   #if os(macOS)  -> #if true       (Linux would otherwise skip the whole file)
+#   compiler(>=6.1..6.9) -> true     (Xcode 26 ships Swift 6.2; this toolchain is 6.0.3)
 #   import A.b     -> import A_b     (SwiftPM can't build clang-style submodules; IOKit.ps)
 #   @objc / @objc(Name) -> removed;  #selector(expr) -> Selector(_stubSelectorCheck { _ = expr })
 #                                    (no ObjC interop on Linux; the method reference is still checked)
@@ -89,8 +90,8 @@ for entry in "${HARBOR[@]}"; do
   (cd "$ROOT/Sources/$name" && find . -name '*.swift' | sed 's#^\./##') | while IFS= read -r rel; do
     src="$ROOT/Sources/$name/$rel"; dst="$WORK/Sources/$name/$rel"
     mkdir -p "$(dirname "$dst")"
-    if grep -qE '^#(if|elseif).*os\((macOS|Linux)\)|^import [A-Za-z]+\.[a-z]|@objc|#selector' "$src"; then
-      perl -pe 's/os\(macOS\)/true/g; s/os\(Linux\)/false/g; s/^import ([A-Za-z]+)\.([a-z]+)/import $1_$2/;
+    if grep -qE '^\s*#(if|elseif).*(os\((macOS|Linux)\)|compiler\(>=)|^import [A-Za-z]+\.[a-z]|@objc|#selector' "$src"; then
+      perl -pe 's/os\(macOS\)/true/g; s/os\(Linux\)/false/g; s/compiler\(>=\s*6\.[1-9]\)/true/g; s/^import ([A-Za-z]+)\.([a-z]+)/import $1_$2/;
                 s/\@objc(\([A-Za-z_]+\))?\s*//g;
                 s/#selector(\((?:[^()]++|(?1))*\))/"Selector(_stubSelectorCheck { _ = " . substr($1, 1, -1) . " })"/ge' "$src" > "$dst"
       echo "$dst|$src" >> "$REWRITTEN"
