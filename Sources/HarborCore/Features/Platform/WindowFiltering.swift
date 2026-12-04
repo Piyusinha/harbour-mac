@@ -63,9 +63,9 @@ public final class ExpiringLRUCache<Key: Hashable, Value>: @unchecked Sendable {
     private let lock = NSLock()
     public let capacity: Int
     public let lifetime: TimeInterval
-    private let clock: Clock
+    private let clock: HarborClock
 
-    public init(capacity: Int, lifetime: TimeInterval, clock: Clock = SystemClock()) {
+    public init(capacity: Int, lifetime: TimeInterval, clock: HarborClock = SystemClock()) {
         self.capacity = max(1, capacity); self.lifetime = lifetime; self.clock = clock
     }
 

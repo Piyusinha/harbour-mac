@@ -192,13 +192,13 @@ final class CalendarModel: ObservableObject {
 final class FocusTimerModel: ObservableObject {
     @Published private(set) var timer: FocusTimer
     @Published private(set) var now = Date()
-    private let clock: HarborCore.Clock
+    private let clock: HarborClock
     private let storage: KeyValueStoring?
     private let notify: @MainActor (String, String) -> Void
     private var ticker: Timer?
     private static let storageKey = "focusTimer.state"
 
-    init(configuration: FocusTimerConfiguration, storage: KeyValueStoring?, clock: HarborCore.Clock = SystemClock(), notify: @escaping @MainActor (String, String) -> Void) {
+    init(configuration: FocusTimerConfiguration, storage: KeyValueStoring?, clock: HarborClock = SystemClock(), notify: @escaping @MainActor (String, String) -> Void) {
         self.clock = clock
         self.storage = storage
         self.notify = notify

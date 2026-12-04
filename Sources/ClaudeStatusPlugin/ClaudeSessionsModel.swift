@@ -13,10 +13,10 @@ public final class ClaudeSessionsModel: ObservableObject {
     /// Called when the number of sessions waiting for input changes.
     var onWaitingCountChanged: ((Int) -> Void)?
 
-    private let clock: Clock
+    private let clock: HarborClock
     private var pruneTimer: Timer?
 
-    public init(clock: Clock = SystemClock()) { self.clock = clock }
+    public init(clock: HarborClock = SystemClock()) { self.clock = clock }
 
     func startPruning() {
         pruneTimer?.invalidate()
