@@ -349,15 +349,36 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     }
 
     public func setProgress(_ progress: Double?, forAppBundleID bundleID: String, extensionID: String) {
+        track(\.progress, bundleID, set: progress != nil, extensionID: extensionID)
         hostDelegate?.extensionSetProgress(progress, bundleID: bundleID)
     }
 
     public func setBadge(_ badge: String?, forAppBundleID bundleID: String, extensionID: String) {
+        track(\.badges, bundleID, set: badge != nil, extensionID: extensionID)
         hostDelegate?.extensionSetBadge(badge, bundleID: bundleID)
     }
 
     public func setStatus(_ status: AppStatus?, forAppBundleID bundleID: String, extensionID: String) {
+        track(\.statuses, bundleID, set: status != nil, extensionID: extensionID)
         hostDelegate?.extensionSetStatus(status, bundleID: bundleID)
+    }
+
+    /// App decorations (badge, progress, status) each extension has set, so they
+    /// can be cleared when the extension stops.
+    private struct Decorations { var badges = Set<String>(); var progress = Set<String>(); var statuses = Set<String>() }
+    private var decorations: [String: Decorations] = [:]
+
+    private func track(_ key: WritableKeyPath<Decorations, Set<String>>, _ bundleID: String, set: Bool, extensionID: String) {
+        var d = decorations[extensionID] ?? Decorations()
+        if set { d[keyPath: key].insert(bundleID) } else { d[keyPath: key].remove(bundleID) }
+        decorations[extensionID] = d
+    }
+
+    private func clearDecorations(of extensionID: String) {
+        guard let d = decorations.removeValue(forKey: extensionID) else { return }
+        for b in d.badges { hostDelegate?.extensionSetBadge(nil, bundleID: b) }
+        for b in d.progress { hostDelegate?.extensionSetProgress(nil, bundleID: b) }
+        for b in d.statuses { hostDelegate?.extensionSetStatus(nil, bundleID: b) }
     }
 
     public func postNotification(title: String, body: String, extensionID: String) {
@@ -439,6 +460,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     private func deactivateNow(_ id: String) {
         guard let a = active.removeValue(forKey: id) else { return }
         a.instance.deactivate()
+        clearDecorations(of: id)
         reloadGeneration[id, default: 0] += 1
         logger.info("Deactivated \(id)", category: "extensions")
     }
