@@ -71,7 +71,7 @@ public struct WidgetContainer<Content: View>: View {
                 .onPreferenceChange(WidgetPhasePreferenceKey.self) { phase = $0 }
                 .onPreferenceChange(WidgetContentMarginsDisabledKey.self) { marginsDisabled = $0 }
                 .onPreferenceChange(WidgetBadgePreferenceKey.self) { badge = $0 }
-            overlay
+            phaseOverlay
         }
         .frame(width: CGFloat(metrics.width), height: CGFloat(metrics.height))
         .clipShape(shape)
@@ -81,7 +81,7 @@ public struct WidgetContainer<Content: View>: View {
         .animation(render.reduceMotion ? nil : .easeInOut(duration: 0.2), value: phase)
     }
 
-    @ViewBuilder private var overlay: some View {
+    @ViewBuilder private var phaseOverlay: some View {
         switch phase {
         case .loading:
             ProgressView().controlSize(.small).tint(render.primary)
