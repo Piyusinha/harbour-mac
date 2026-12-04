@@ -62,6 +62,12 @@ public enum DockGeometry {
         public var dividerLength: Double { (iconSize * 0.7).rounded() }
         public var dividerMargin: Double { max(2, (iconSize * 0.04).rounded()) }
         public var indicatorOffset: Double { (iconSize * 0.12).rounded() }
+        /// Hairline rim drawn outside the padding (canvas: `border: 1px`).
+        public static let rimWidth: Double = DockSceneLayout.rimWidth
+        /// Extra padding on the screen-edge side that leaves room for running dots (canvas: `padB = pad + 2`).
+        public static let edgeExtraPadding: Double = DockSceneLayout.edgeExtraPadding
+        /// Padding between the rim and the rows on the screen-edge side.
+        public var edgePadding: Double { padding + Self.edgeExtraPadding }
 
         public func widgetMetrics(_ size: WidgetSize) -> WidgetMetrics {
             WidgetMetrics(unit: widgetUnit, size: size, gap: itemGap)
@@ -90,12 +96,13 @@ public enum DockGeometry {
 
         /// Total dock body depth for the rows (padding included).
         public func bodyDepth(_ rows: [[DockItemContent]]) -> Double {
-            guard !rows.isEmpty else { return iconSize + 2 * padding }
-            return rows.map(rowDepth).reduce(0, +) + rowGap * Double(rows.count - 1) + 2 * padding + 2
+            let chrome = 2 * padding + Self.edgeExtraPadding + 2 * Self.rimWidth
+            guard !rows.isEmpty else { return iconSize + chrome }
+            return rows.map(rowDepth).reduce(0, +) + rowGap * Double(rows.count - 1) + chrome
         }
 
         public func bodyLength(_ rows: [[DockItemContent]]) -> Double {
-            (rows.map(rowLength).max() ?? iconSize) + 2 * padding
+            (rows.map(rowLength).max() ?? iconSize) + 2 * padding + 2 * Self.rimWidth
         }
     }
 }

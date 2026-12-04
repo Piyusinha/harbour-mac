@@ -53,11 +53,18 @@ final class DockAutoHideTests: XCTestCase {
 }
 
 final class DockBounceTests: XCTestCase {
-    func testLaunchBounceIsPeriodicAndNonNegative() {
+    func testLaunchBounceFollowsCanvasHops() {
         let p = BounceAnimation.period
+        XCTAssertEqual(p, 0.34, accuracy: 1e-9)
         XCTAssertEqual(BounceAnimation.offset(elapsed: 0, iconSize: 60, style: .launch), 0)
-        XCTAssertEqual(BounceAnimation.offset(elapsed: p / 2, iconSize: 60, style: .launch), 60 * 0.42, accuracy: 0.001)
-        XCTAssertEqual(BounceAnimation.offset(elapsed: p * 1.5, iconSize: 60, style: .launch), 60 * 0.42, accuracy: 0.001)
+        // Three decaying hops of 22, 13 and 6 pt for a 60 pt icon …
+        XCTAssertEqual(BounceAnimation.offset(elapsed: p / 2, iconSize: 60, style: .launch), 22, accuracy: 0.001)
+        XCTAssertEqual(BounceAnimation.offset(elapsed: p * 1.5, iconSize: 60, style: .launch), 13, accuracy: 0.001)
+        XCTAssertEqual(BounceAnimation.offset(elapsed: p * 2.5, iconSize: 60, style: .launch), 6, accuracy: 0.001)
+        // … repeated while the app is still launching.
+        XCTAssertEqual(BounceAnimation.offset(elapsed: p * 3.5, iconSize: 60, style: .launch), 22, accuracy: 0.001)
+        // Lands between hops.
+        XCTAssertEqual(BounceAnimation.offset(elapsed: p, iconSize: 60, style: .launch), 0, accuracy: 0.001)
         for i in 0..<50 { XCTAssertGreaterThanOrEqual(BounceAnimation.offset(elapsed: Double(i) * 0.07, iconSize: 60, style: .launch), 0) }
     }
 
@@ -108,6 +115,18 @@ final class DockGeometryTests: XCTestCase {
         let row: [DockItemContent] = [.app(KnownApp.finder), .divider, .trash]
         XCTAssertEqual(m.rowLength(row), 60 + (1 + 2 * m.dividerMargin) + 60 + 20)
         XCTAssertEqual(m.extent(of: BuiltinWidget.nowPlaying.makeItem(size: .large).content), 72 * 3 + 20)
+        XCTAssertEqual(m.rowGap, 13)
+        XCTAssertEqual(m.dividerLength, 42)
+        XCTAssertEqual(m.indicatorOffset, 7)
+        XCTAssertEqual(m.edgePadding, 12)
+    }
+
+    func testBodyIncludesRimAndEdgePadding() {
+        let m = DockGeometry.Metrics(iconSize: 60, rowMode: .one)
+        let row: [DockItemContent] = [.app(KnownApp.finder), .trash]
+        // Canvas: padding pad / pad / pad+2 plus a 1 pt rim on every side.
+        XCTAssertEqual(m.bodyDepth([row]), 60 + 10 + 12 + 2)
+        XCTAssertEqual(m.bodyLength([row]), 130 + 20 + 2)
     }
 
     func testDisplayPlacement() {
@@ -131,8 +150,16 @@ final class DockSceneLayoutTests: XCTestCase {
 
     func testRestingBottomLayoutIsCentredOnEdge() {
         let l = DockSceneLayout(makeInput())
-        // Rest length = 3*60 + 2*10 = 200; body = 220 wide, centred.
-        XCTAssertEqual(l.body.width, 220, accuracy: 0.001)
+        // Rest length = 3*60 + 2*10 = 200; body = 200 + 2*pad + 2*rim = 222 wide, centred.
+        XCTAssertEqual(l.body.width, 222, accuracy: 0.001)
+        // Depth: rows 72 + 60, row gap 13, padding 10 + 12, rim 2.
+        XCTAssertEqual(l.body.height, 72 + 60 + 13 + 22 + 2, accuracy: 0.001)
+        // Nearest row starts rim + pad + 2 above the body's edge side.
+        XCTAssertEqual(l.body.maxY - l.items[1][0].maxY, 13, accuracy: 0.001)
+        // Far row ends rim + pad below the body's far side.
+        XCTAssertEqual(l.items[0][0].minY - l.body.minY, 11, accuracy: 0.001)
+        // Items start rim + pad inside the body.
+        XCTAssertEqual(l.items[0][0].minX - l.body.minX, 11, accuracy: 0.001)
         XCTAssertEqual(l.body.midX, 500, accuracy: 0.001)
         // Body sits edgeOffset above the bottom.
         XCTAssertEqual(l.body.maxY, 400 - 8, accuracy: 0.001)

@@ -8,6 +8,11 @@ import Foundation
 /// away from the edge in reverse: the last row is nearest the edge (apps on top,
 /// widgets below, as designed). Pure and deterministic, so it is unit tested.
 public struct DockSceneLayout: Equatable, Sendable {
+    /// Hairline rim outside the padding (canvas: `border: 1px`), on every side.
+    public static let rimWidth: Double = 1
+    /// Extra padding on the screen-edge side, room for the running dots (canvas: `padB = pad + 2`).
+    public static let edgeExtraPadding: Double = 2
+
     public struct Item: Equatable, Sendable {
         public var mainExtent: Double
         public var crossExtent: Double
@@ -77,19 +82,21 @@ public struct DockSceneLayout: Equatable, Sendable {
         let restLengths = rows.map { row in row.isEmpty ? 0 : row.map(\.mainExtent).reduce(0, +) + input.gap * Double(row.count - 1) }
         let depths = rows.map { row in row.map(\.crossExtent).max() ?? input.iconSize }
         let maxRest = restLengths.max() ?? input.iconSize
-        let bodyRestLength = maxRest + 2 * pad
+        let rim = Self.rimWidth
+        let bodyRestLength = maxRest + 2 * pad + 2 * rim
         let bodyRestStart = (mainLength - bodyRestLength) / 2
-        let bodyDepth = (depths.isEmpty ? input.iconSize : depths.reduce(0, +)) + input.rowGap * Double(max(0, rows.count - 1)) + 2 * pad + 2
+        let bodyDepth = (depths.isEmpty ? input.iconSize : depths.reduce(0, +)) + input.rowGap * Double(max(0, rows.count - 1))
+            + 2 * pad + Self.edgeExtraPadding + 2 * rim
         let bodyNear = input.edgeOffset - input.hiddenOffset
 
         // Distance from the edge to each row's near side.
         var nears = [Double](repeating: 0, count: rows.count)
-        var c = bodyNear + 1 + pad
+        var c = bodyNear + rim + pad + Self.edgeExtraPadding
         for r in stride(from: rows.count - 1, through: 0, by: -1) {
             nears[r] = c
             c += depths[r] + input.rowGap
         }
-        let rowOrigins = restLengths.map { bodyRestStart + pad + (maxRest - $0) / 2 }
+        let rowOrigins = restLengths.map { bodyRestStart + rim + pad + (maxRest - $0) / 2 }
 
         // Pointer in main/cross terms.
         var pm: Double?, pc: Double?
@@ -116,7 +123,7 @@ public struct DockSceneLayout: Equatable, Sendable {
 
         var itemRects: [[Rect]] = []
         var scales: [[Double]] = []
-        var unionMin = bodyRestStart + pad, unionMax = bodyRestStart + bodyRestLength - pad
+        var unionMin = bodyRestStart + rim + pad, unionMax = bodyRestStart + bodyRestLength - pad - rim
         var hoveredItem: (Int, Int)?
         var maxCross = bodyNear + bodyDepth
 
@@ -139,8 +146,8 @@ public struct DockSceneLayout: Equatable, Sendable {
             scales.append(lay.scales)
         }
 
-        let bodyStart = min(bodyRestStart, unionMin - pad)
-        let bodyEnd = max(bodyRestStart + bodyRestLength, unionMax + pad)
+        let bodyStart = min(bodyRestStart, unionMin - pad - rim)
+        let bodyEnd = max(bodyRestStart + bodyRestLength, unionMax + pad + rim)
         self.body = Self.rect(main: bodyStart, mainLength: bodyEnd - bodyStart, cross: bodyNear, crossLength: bodyDepth, input: input)
         self.restingBody = Self.rect(main: bodyRestStart, mainLength: bodyRestLength, cross: bodyNear, crossLength: bodyDepth, input: input)
         self.items = itemRects
