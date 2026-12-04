@@ -272,3 +272,42 @@ Design:
 Untested / risks: `desktopImageURL` returns nothing readable for aerial/video wallpapers and some dynamic ones
 (fallback: user tint). Per-Space wallpapers on one display are picked up on the Space-change notification after
 a 0.4 s delay; if macOS swaps the picture later than that, the 3-minute check catches it.
+
+## Runtime trace (first-launch walk-through, 2026-12-04)
+
+Mental execution of launch → dock → interaction → quit against the code, looking for logic
+that type-checks but would make the first run fail or feel broken. Fixed items have a test
+where the logic is pure (`DockGeometryTests`).
+
+**Traced and found sound.** `HarborMain` (accessory policy) → `AppDelegate`: crash restore
+before any hiding, Safe Mode, `JSONFileSettingsStore.load()` returns defaults when no file
+exists, the system Dock is only hidden after onboarding (the completion handler hides it,
+since `updateBehaviour` only acts on changes). Dock panels: `sizingOptions = []` and a
+`GeometryReader` root, so the panel frame comes only from `DockGeometry.panelFrame` (no
+fitting-size loop, no zero size). Click-through regions are panel-space rects converted
+with the panel frame; when auto-hidden the slab's rects sit beyond the screen edge, so the
+hidden dock never blocks clicks. Auto-hide is driven by the 0.1 s timer (deadlines fire
+without input); the reveal strip is 2 pt plus 1 pt slack. Gallery adds go through
+`store.add`, which republishes `settings`, so a new widget appears at once. Settings apply
+live through `store.objectWillChange` → `layoutPanel`. Quit (menu, `NSApp.terminate`,
+SIGTERM/SIGINT/SIGHUP) saves, then restores the exact snapshot and removes it.
+
+| # | Bug | Fix | Residual risk |
+|---|---|---|---|
+| 1 | Harbor is never active and the panel is not key, so `NSHostingView` would spend the first click on focusing the window: icons needed two clicks. | `DockHostingView` overrides `acceptsFirstMouse` → `true`. | Verify single-click launch on a Mac. |
+| 2 | A folder/stack pop-up opened by a click never closed when the user clicked elsewhere (clicks go to other apps), and `popup != nil` pins the dock open, so an auto-hiding dock stayed up forever. | Global mouse-down monitor → `DockHostBridge.reportOutsideClick()` → `model.close()` (only bumps while a pop-up is open). | Clicks on Harbor's own windows (Settings) don't close it; Esc doesn't either. |
+| 3 | Pop-ups are drawn inside the panel and clipped by it. A stack in list view (up to 12 × 46 pt rows + chrome ≈ 650 pt) and folders over 16 apps were taller than the 438 pt above the icons; on side docks the 380 pt headroom clipped window previews (~712 pt wide) and the stack grid (382 pt). | Stack lists scroll past 320 pt, folders over 16 apps scroll at 344 pt; `DockGeometry.popupHeadroom(for:)` = 460 bottom / 720 sides; side-dock pop-ups are clamped with their estimated height via `DockGeometry.clampedPopupCenter` (tests). | Fan labels are unbounded in width; heights are estimates. |
+| 4 | Edit toolbar "Add Widget" presented a `.sheet` on the borderless, non-activating dock panel (attached to the panel's top edge, no keyboard focus). | Toolbar takes `onAddWidget`; the dock passes the host's gallery window. | — |
+| 5 | Hiding the system Dock restarts it and changes every screen's `visibleFrame`; `DockWindowManager` compared whole `DisplayInfo`s and rebuilt every panel (flicker, lost pop-up/hover state) at launch and after onboarding. Conversely, switching Mirrored ↔ Separate Spaces kept panels whose Space mapping is fixed at creation, so the change did nothing until a display change. | Same display → `controller.update(display:)` in place; rebuild when `spaceDisplayID` for the mode differs. | — |
+| 6 | `bridge.panelSize` (a `@Published`) was assigned on every store change and, in follow-the-pointer mode, every mouse move, re-rendering the dock each time. | Assign only on change. | Follow-the-pointer still runs `layoutPanel` per move (cheap). |
+| 7 | Context menus didn't pin the dock (`contextMenuOpen` was never set): with auto-hide on, the dock slid away under an open menu. | `NSMenu.didBegin/EndTrackingNotification` pin the dock while any Harbor menu tracks (stubs gained the two names). | The status-item menu also pins it (harmless). |
+| 8 | A reorder drag that left the dock's regions flipped the panel to click-through mid-drag. | A left press that began on the panel keeps it taking events until release. | — |
+| 9 | Global shortcuts: cancelling a Carbon hot key unregistered it asynchronously, so re-registering on a settings change hit `eventHotKeyExistsErr` ("already taken") and then the old one was removed too: ⌥⌘D lost until relaunch. | Unregister synchronously on the main thread. | macOS's own ⌥⌘D may still win (documented). |
+| 10 | Edit Dock from the menu bar while the dock was hidden with ⌥⌘D showed nothing. | Unhide first. | — |
+| 11 | Crash guardian deleted `autohide-delay` after any unclean exit, even when Harbor wasn't hiding the Dock: a user's own delay was wiped with no snapshot to restore it. | Acts only when the delay is Harbor's 1000 s; also clears the 0 s time modifier. | After a crash the Dock auto-hides (default delay) until Harbor's next launch restores the snapshot. |
+| 12 | Onboarding at launch: an LSUIElement app that has just switched to `.regular` can lose its first activation, leaving the window behind. | `present` repeats activate + key once on the next run-loop pass if the window isn't key. | Needs a Mac to confirm. On ≤ 800 pt-tall screens a two-row dock (level 20) can overlap the centred onboarding window's bottom buttons. |
+
+Other residual risks to check on a Mac: SwiftUI hover tracking in a non-key panel of an
+inactive app (DockDoor relies on the same); whether `ignoresMouseEvents` toggling at 10 Hz
+is fast enough for quick flicks into the dock; `frontmostIsFullScreen` treats a window the
+exact size of the screen as full screen.
