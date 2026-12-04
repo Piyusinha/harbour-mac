@@ -3,7 +3,7 @@ import Foundation
 /// A handle returned by observable services. Calling `cancel()` (or letting the
 /// handle deinit) stops delivery. Platform-neutral replacement for Combine's
 /// `AnyCancellable` so that core contracts compile on every platform.
-public final class Subscription: Hashable, @unchecked Sendable {
+public final class HarborSubscription: Hashable, @unchecked Sendable {
     private var onCancel: (() -> Void)?
     private let lock = NSLock()
 
@@ -15,9 +15,9 @@ public final class Subscription: Hashable, @unchecked Sendable {
         c?()
     }
 
-    public func store(in set: inout Set<Subscription>) { set.insert(self) }
+    public func store(in set: inout Set<HarborSubscription>) { set.insert(self) }
 
-    public static func == (l: Subscription, r: Subscription) -> Bool { l === r }
+    public static func == (l: HarborSubscription, r: HarborSubscription) -> Bool { l === r }
     public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
 }
 
@@ -30,11 +30,11 @@ public final class Broadcaster<Value>: @unchecked Sendable {
     public init(initial: Value? = nil) { latest = initial }
 
     /// Registers a handler. If a value was already published, it is delivered immediately.
-    public func subscribe(replay: Bool = true, _ handler: @escaping (Value) -> Void) -> Subscription {
+    public func subscribe(replay: Bool = true, _ handler: @escaping (Value) -> Void) -> HarborSubscription {
         let id = UUID()
         lock.lock(); handlers[id] = handler; let current = latest; lock.unlock()
         if replay, let current { handler(current) }
-        return Subscription { [weak self] in
+        return HarborSubscription { [weak self] in
             guard let self else { return }
             self.lock.lock(); self.handlers[id] = nil; self.lock.unlock()
         }

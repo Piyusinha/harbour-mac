@@ -72,7 +72,7 @@ final class CoreSupportTests: XCTestCase {
         _ = b.subscribe { _ in count += 1 }
         b.publish(1)
         XCTAssertEqual(count, 0)
-        var set = Set<Subscription>()
+        var set = Set<HarborSubscription>()
         b.subscribe { _ in count += 1 }.store(in: &set)
         XCTAssertEqual(count, 1, "replays the latest value")
         b.publish(2)

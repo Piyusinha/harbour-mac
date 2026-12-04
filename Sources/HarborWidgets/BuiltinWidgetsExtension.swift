@@ -13,7 +13,7 @@ public final class BuiltinWidgetsExtension: HarborExtension {
     public let manifest: ExtensionManifest = BuiltinWidgetsExtension.makeManifest()
 
     private var context: ExtensionContext?
-    private var settingsSubscription: HarborCore.Subscription?
+    private var settingsSubscription: HarborCore.HarborSubscription?
 
     // Shared models, created lazily on first use.
     private var nowPlayingModel: NowPlayingModel?

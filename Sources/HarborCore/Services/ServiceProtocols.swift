@@ -4,13 +4,13 @@ import Foundation
 // Implementations live in HarborPlatform (macOS); tests and previews use the
 // in-memory fakes in HarborCore/Services/Fakes.swift.
 //
-// Observation uses `subscribe(_:) -> Subscription` (see Broadcaster) so the
+// Observation uses `subscribe(_:) -> HarborSubscription` (see Broadcaster) so the
 // contracts stay Foundation-only. Handlers may be called on any thread; UI
 // adapters hop to the main actor.
 
 public protocol RunningAppsProviding: AnyObject {
     var runningApps: [RunningAppInfo] { get }
-    func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> Subscription
+    func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> HarborSubscription
 }
 
 public protocol AppControlling: AnyObject {
@@ -32,12 +32,12 @@ public protocol BadgeProviding: AnyObject {
     var badges: [String: String] { get }
     /// Bundle identifiers whose dock tile is requesting attention (bouncing).
     var attention: Set<String> { get }
-    func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> Subscription
+    func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> HarborSubscription
 }
 
 public protocol NowPlayingProviding: AnyObject {
     var nowPlaying: NowPlayingInfo? { get }
-    func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> Subscription
+    func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> HarborSubscription
     func send(_ command: MediaCommand)
     func seek(to seconds: TimeInterval)
 }
@@ -45,7 +45,7 @@ public protocol NowPlayingProviding: AnyObject {
 public protocol SystemStatsProviding: AnyObject {
     var latest: SystemSnapshot? { get }
     /// Starts sampling while at least one subscriber exists.
-    func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> Subscription
+    func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> HarborSubscription
 }
 
 public protocol WeatherProviding: AnyObject {
@@ -56,17 +56,17 @@ public protocol CalendarProviding: AnyObject {
     var authorization: PermissionState { get }
     func requestAccess() async -> Bool
     func events(from: Date, to: Date) async throws -> [CalendarEvent]
-    func subscribeToChanges(_ handler: @escaping () -> Void) -> Subscription
+    func subscribeToChanges(_ handler: @escaping () -> Void) -> HarborSubscription
 }
 
 public protocol FileStackProviding: AnyObject {
     func contents(of stack: FileStack) throws -> [FileEntry]
-    func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> Subscription
+    func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> HarborSubscription
 }
 
 public protocol TrashProviding: AnyObject {
     var isFull: Bool { get }
-    func subscribe(_ handler: @escaping (Bool) -> Void) -> Subscription
+    func subscribe(_ handler: @escaping (Bool) -> Void) -> HarborSubscription
     func moveToTrash(_ paths: [String]) throws
     func openTrash()
     func emptyTrash() async throws
@@ -83,7 +83,7 @@ public protocol WindowProviding: AnyObject {
 
 public protocol DisplayProviding: AnyObject {
     var displays: [DisplayInfo] { get }
-    func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> Subscription
+    func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> HarborSubscription
 }
 
 public protocol SystemDockControlling: AnyObject {

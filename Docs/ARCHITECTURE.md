@@ -29,7 +29,7 @@ Rules
 - All layout mutations go through `DockEditor` (invariants + undo). All settings writes go through
   `SettingsStoring` (atomic JSON + backup + migrations).
 - Built-in widgets are extensions. Anything a built-in can do, a third-party extension can do.
-- Observation contracts use `Subscription` handles (Foundation-only); UI adapters convert to
+- Observation contracts use `HarborSubscription` handles (Foundation-only); UI adapters convert to
   `@Published` on the main actor.
 
 Key flows

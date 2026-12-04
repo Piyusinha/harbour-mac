@@ -71,7 +71,7 @@ struct FolderPopup: View {
 final class StackContentsModel: ObservableObject {
     @Published private(set) var entries: [FileEntry] = []
     @Published private(set) var error: String?
-    private var subscription: Subscription?
+    private var subscription: HarborSubscription?
 
     func load(_ stack: FileStack, provider: FileStackProviding) {
         do { entries = Array(try provider.contents(of: stack).prefix(stack.maxItems)); error = nil }

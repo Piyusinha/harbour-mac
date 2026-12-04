@@ -73,10 +73,10 @@ public final class ExtensionContext {
         settingsObservers.values.forEach { $0(new) }
     }
 
-    public func observeSettings(_ handler: @escaping ([String: JSONValue]) -> Void) -> Subscription {
+    public func observeSettings(_ handler: @escaping ([String: JSONValue]) -> Void) -> HarborSubscription {
         let id = UUID()
         settingsObservers[id] = handler
-        return Subscription { [weak self] in
+        return HarborSubscription { [weak self] in
             Task { @MainActor in self?.settingsObservers[id] = nil }
         }
     }

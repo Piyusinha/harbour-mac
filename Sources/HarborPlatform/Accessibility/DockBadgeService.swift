@@ -25,10 +25,10 @@ public final class DockBadgeService: BadgeProviding {
     public var badges: [String: String] { broadcaster.latest?.0 ?? [:] }
     public var attention: Set<String> { broadcaster.latest?.1 ?? [] }
 
-    public func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> Subscription {
+    public func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> HarborSubscription {
         let inner = broadcaster.subscribe { handler($0.0, $0.1) }
         startIfNeeded()
-        return Subscription { [weak self] in
+        return HarborSubscription { [weak self] in
             inner.cancel()
             self?.stopIfUnused()
         }

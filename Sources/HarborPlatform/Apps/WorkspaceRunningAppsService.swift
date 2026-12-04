@@ -27,7 +27,7 @@ public final class WorkspaceRunningAppsService: RunningAppsProviding {
 
     public var runningApps: [RunningAppInfo] { broadcaster.latest ?? [] }
 
-    public func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
 
     /// Rebuilds the snapshot. Cheap: runningApplications is cached by AppKit.
     public func refresh() {

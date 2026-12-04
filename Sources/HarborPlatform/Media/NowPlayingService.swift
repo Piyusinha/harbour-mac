@@ -57,11 +57,11 @@ public final class NowPlayingService: NowPlayingProviding {
 
     public var nowPlaying: NowPlayingInfo? { broadcaster.latest ?? nil }
 
-    public func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> Subscription {
+    public func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> HarborSubscription {
         let sub = broadcaster.subscribe(handler)
         lock.lock(); subscriberCount += 1; let first = subscriberCount == 1; lock.unlock()
         if first { start() }
-        return Subscription { [weak self] in
+        return HarborSubscription { [weak self] in
             sub.cancel()
             guard let self else { return }
             self.lock.lock(); self.subscriberCount -= 1; let last = self.subscriberCount == 0; self.lock.unlock()

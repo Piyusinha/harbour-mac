@@ -29,7 +29,7 @@ public final class DockStore: ObservableObject {
     private let store: SettingsStoring
     private let layoutEngine = DockLayoutEngine()
     private var editors: [UUID: DockEditor] = [:]
-    private var subscriptions = Set<Subscription>()
+    private var subscriptions = Set<HarborSubscription>()
     private var saveTask: Task<Void, Never>?
     /// Badges set by extensions override system badges.
     private var extensionBadges: [String: String] = [:]

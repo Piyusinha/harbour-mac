@@ -54,7 +54,7 @@ public final class EventKitCalendarService: CalendarProviding {
             }
     }
 
-    public func subscribeToChanges(_ handler: @escaping () -> Void) -> Subscription {
+    public func subscribeToChanges(_ handler: @escaping () -> Void) -> HarborSubscription {
         changes.subscribe(replay: false) { _ in handler() }
     }
 

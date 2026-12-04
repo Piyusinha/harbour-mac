@@ -24,7 +24,7 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
     private var server: UnixSocketServer?
     private var context: ExtensionContext?
     private var badgedApp: String?
-    private var settingsSubscription: Subscription?
+    private var settingsSubscription: HarborSubscription?
 
     /// - Parameter socketURL: defaults to `~/Library/Application Support/Harbor/claude.sock`.
     public init(socketURL: URL? = nil) {

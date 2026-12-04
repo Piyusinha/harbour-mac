@@ -18,7 +18,7 @@ public final class ScreenDisplayService: DisplayProviding {
 
     public var displays: [DisplayInfo] { broadcaster.latest ?? [] }
 
-    public func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
 
     /// Must run on the main thread (NSScreen).
     public func refresh() {

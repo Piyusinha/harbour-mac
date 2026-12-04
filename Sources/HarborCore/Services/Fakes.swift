@@ -10,7 +10,7 @@ public final class FakeRunningAppsService: RunningAppsProviding {
     public var runningApps: [RunningAppInfo] { broadcaster.latest ?? [] }
     public init(_ apps: [RunningAppInfo] = []) { broadcaster = Broadcaster(initial: apps) }
     public func set(_ apps: [RunningAppInfo]) { broadcaster.publish(apps) }
-    public func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
 }
 
 public final class FakeAppController: AppControlling {
@@ -42,7 +42,7 @@ public final class FakeBadgeService: BadgeProviding {
     public var attention: Set<String> { broadcaster.latest?.1 ?? [] }
     public init(badges: [String: String] = [:], attention: Set<String> = []) { broadcaster = Broadcaster(initial: (badges, attention)) }
     public func set(badges: [String: String], attention: Set<String> = []) { broadcaster.publish((badges, attention)) }
-    public func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> Subscription {
+    public func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> HarborSubscription {
         broadcaster.subscribe { handler($0.0, $0.1) }
     }
 }
@@ -54,7 +54,7 @@ public final class FakeNowPlayingService: NowPlayingProviding {
     public var nowPlaying: NowPlayingInfo? { broadcaster.latest ?? nil }
     public init(_ info: NowPlayingInfo? = nil) { broadcaster = Broadcaster(initial: .some(info)) }
     public func set(_ info: NowPlayingInfo?) { broadcaster.publish(info) }
-    public func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
     public func send(_ command: MediaCommand) {
         commands.append(command)
         guard var info = nowPlaying else { return }
@@ -77,7 +77,7 @@ public final class FakeSystemStatsService: SystemStatsProviding {
     public var latest: SystemSnapshot? { broadcaster.latest }
     public init(_ snapshot: SystemSnapshot? = FakeSystemStatsService.sample) { broadcaster = Broadcaster(initial: snapshot) }
     public func set(_ s: SystemSnapshot) { broadcaster.publish(s) }
-    public func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
 
     public static let sample = SystemSnapshot(cpuUsage: 0.23, perCoreUsage: [0.3, 0.2, 0.25, 0.18], memoryUsed: 11_200_000_000,
                                               memoryTotal: 16_000_000_000, memoryPressure: 0.32, diskUsed: 312_000_000_000,
@@ -110,7 +110,7 @@ public final class FakeCalendarService: CalendarProviding {
         guard authorization == .granted else { throw FakeServiceError.notAuthorized }
         return storedEvents.filter { $0.end >= from && $0.start <= to }.sorted { $0.start < $1.start }
     }
-    public func subscribeToChanges(_ handler: @escaping () -> Void) -> Subscription { changes.subscribe(replay: false) { handler() } }
+    public func subscribeToChanges(_ handler: @escaping () -> Void) -> HarborSubscription { changes.subscribe(replay: false) { handler() } }
     public func simulateChange() { changes.publish(()) }
 }
 
@@ -121,7 +121,7 @@ public final class FakeFileStackService: FileStackProviding {
     public func contents(of stack: FileStack) throws -> [FileEntry] {
         FileStackSorter.sorted(entries[stack.path] ?? [], by: stack.sort, limit: stack.maxItems)
     }
-    public func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> Subscription {
+    public func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> HarborSubscription {
         let b = broadcasters[stack.path] ?? Broadcaster(initial: (try? contents(of: stack)) ?? [])
         broadcasters[stack.path] = b
         return b.subscribe(handler)
@@ -138,7 +138,7 @@ public final class FakeTrashService: TrashProviding {
     public private(set) var openCount = 0
     public var isFull: Bool { broadcaster.latest ?? false }
     public init(isFull: Bool = false) { broadcaster = Broadcaster(initial: isFull) }
-    public func subscribe(_ handler: @escaping (Bool) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping (Bool) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
     public func moveToTrash(_ paths: [String]) throws { trashed += paths; broadcaster.publish(true) }
     public func openTrash() { openCount += 1 }
     public func emptyTrash() async throws { trashed.removeAll(); broadcaster.publish(false) }
@@ -166,7 +166,7 @@ public final class FakeDisplayService: DisplayProviding {
     public var displays: [DisplayInfo] { broadcaster.latest ?? [] }
     public init(_ displays: [DisplayInfo] = [FakeDisplayService.builtIn]) { broadcaster = Broadcaster(initial: displays) }
     public func set(_ d: [DisplayInfo]) { broadcaster.publish(d) }
-    public func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
     public static let builtIn = DisplayInfo(id: "BUILTIN-0000", name: "Built-in Retina Display",
                                             frame: Rect(x: 0, y: 0, width: 1512, height: 982),
                                             visibleFrame: Rect(x: 0, y: 0, width: 1512, height: 949), isMain: true)

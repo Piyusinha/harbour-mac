@@ -171,7 +171,7 @@ Pixel pet / GIF
 
 ## Review L (compile pass, after the design-fidelity UI changes)
 Fixed:
-- `Subscription` was ambiguous for type lookup in `WidgetModels.swift` (imports Combine) and
+- `HarborSubscription` was ambiguous for type lookup in `WidgetModels.swift` (imports Combine) and
   `BuiltinWidgetsExtension.swift` (SwiftUI re-exports Combine): Combine declares `protocol Subscription`.
   Type annotations now say `HarborCore.Subscription` (reproduced on Linux with stand-in modules; expression
   uses like `Subscription { … }` resolve fine, only type references are ambiguous).

@@ -38,7 +38,7 @@ public final class SystemStatsService: SystemStatsProviding {
 
     deinit { timer?.cancel() }
 
-    public func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> Subscription {
+    public func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> HarborSubscription {
         let id = UUID()
         lock.lock()
         subscribers[id] = Subscriber(interval: max(1, interval), handler: handler)
@@ -46,7 +46,7 @@ public final class SystemStatsService: SystemStatsProviding {
         lock.unlock()
         if let cached { handler(cached) }
         reschedule()
-        return Subscription { [weak self] in
+        return HarborSubscription { [weak self] in
             guard let self else { return }
             self.lock.lock(); self.subscribers[id] = nil; self.lock.unlock()
             self.reschedule()

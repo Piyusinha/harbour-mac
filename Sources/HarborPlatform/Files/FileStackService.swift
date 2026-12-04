@@ -28,7 +28,7 @@ public final class FileStackService: FileStackProviding {
         return FileStackSorter.sorted(entries, by: stack.sort, limit: stack.maxItems)
     }
 
-    public func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> Subscription {
+    public func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> HarborSubscription {
         let path = FileStackSorter.expand(path: stack.path)
         let key = "\(path)|\(stack.sort.rawValue)|\(stack.maxItems)"
         lock.lock()
@@ -49,7 +49,7 @@ public final class FileStackService: FileStackProviding {
         lock.unlock()
 
         let inner = entry.broadcaster.subscribe(handler)
-        return Subscription { [weak self] in
+        return HarborSubscription { [weak self] in
             inner.cancel()
             guard let self else { return }
             self.lock.lock(); defer { self.lock.unlock() }

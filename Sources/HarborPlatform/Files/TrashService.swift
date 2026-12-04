@@ -27,7 +27,7 @@ public final class TrashService: TrashProviding {
 
     public var isFull: Bool { broadcaster.latest ?? false }
 
-    public func subscribe(_ handler: @escaping (Bool) -> Void) -> Subscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping (Bool) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
 
     private func start() {
         let w = DirectoryWatcher(path: trashPath, queue: queue) { [weak self] in self?.refresh() }

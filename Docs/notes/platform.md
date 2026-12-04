@@ -40,7 +40,7 @@ Pure, Linux-tested helpers in `HarborCore/Features/Platform`: `FileStackSorter`,
 
 ## Core fixes made while testing
 - `DockEditor.makeFolder` now keeps the dock's left-to-right order instead of selection order.
-- Test pitfall documented: `Broadcaster.subscribe` returns a `Subscription` that cancels on deinit, so `_ = subscribe(...)`
+- Test pitfall documented: `Broadcaster.subscribe` returns a `HarborSubscription` that cancels on deinit, so `_ = subscribe(...)`
   receives only the replayed value. Callers must store it (`.store(in:)`).
 
 ## Untested / risks (no macOS compiler here)
