@@ -94,7 +94,7 @@ public struct SettingsRootView: View {
         case .extensions: ExtensionsSettingsView(registry: registry).navigationTitle("Extensions")
         case .permissions: PermissionsSettingsPane(store: store)
         case .accessibility: AccessibilitySettingsPane(store: store)
-        case .about: AboutSettingsPane(store: store)
+        case .about: AboutSettingsPane(store: store, registry: registry)
         }
     }
 }

@@ -1,10 +1,12 @@
 import SwiftUI
 import AppKit
 import HarborCore
+import HarborExtensionHost
 
 /// About: version, backup/restore and a guarded reset.
 struct AboutSettingsPane: View {
     @ObservedObject var store: DockStore
+    @ObservedObject var registry: ExtensionRegistry
     @State private var confirmReset = false
     @State private var confirmImport = false
 
@@ -33,7 +35,13 @@ struct AboutSettingsPane: View {
                 Text("A backup includes every Space, look and extension setting. Importing replaces your current settings.")
             }
             Section {
-                Toggle("Developer mode", isOn: Binding(get: { store.settings.developerMode }, set: { store.setDeveloperMode($0) }))
+                // Goes through the registry so folder watching starts/stops too; the
+                // registry reports the change back to the store for persistence.
+                Toggle("Developer mode", isOn: Binding(get: { store.settings.developerMode },
+                                                       set: { on in
+                                                           registry.developerMode = on
+                                                           if store.settings.developerMode != on { store.setDeveloperMode(on) }
+                                                       }))
                 Button("Reset Harbor…", role: .destructive) { confirmReset = true }
             } header: {
                 Text("Maintenance")

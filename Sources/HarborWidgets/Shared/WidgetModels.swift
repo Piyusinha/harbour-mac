@@ -106,6 +106,7 @@ final class WeatherModel: ObservableObject {
         guard loop == nil, service != nil else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
+                guard self != nil else { return }   // model gone: end the loop
                 await self?.load()
                 try? await Task.sleep(nanoseconds: 15 * 60 * 1_000_000_000)
             }
@@ -157,6 +158,7 @@ final class CalendarModel: ObservableObject {
         }
         loop = Task { [weak self] in
             while !Task.isCancelled {
+                guard self != nil else { return }   // model gone: end the loop
                 await self?.reload()
                 try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
             }
@@ -224,7 +226,7 @@ final class FocusTimerModel: ObservableObject {
 
     func toggle() { timer.toggle(now: clock.now); changed() }
     func reset() { timer.reset(); changed() }
-    func skip() { timer.skip(now: clock.now); changed() }
+    func skip() { _ = timer.skip(now: clock.now); changed() }
 
     private func changed() {
         now = clock.now

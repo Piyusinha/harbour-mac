@@ -51,8 +51,13 @@ enum EditModeActions {
         store.add(DockItem(content: .stack(FileStack(name: url.lastPathComponent, path: path))))
     }
 
+    /// Adds a divider at the end of the apps shelf (just before Trash). The
+    /// default insertion point sits next to the existing divider, where the
+    /// editor would collapse the duplicate and nothing would appear to happen.
     static func addDivider(to store: DockStore) {
-        store.add(.divider)
+        let apps = store.activeSpace.layout.apps
+        let index = apps.last?.content.isTrash == true ? apps.count - 1 : apps.count
+        store.add(.divider, at: max(0, index))
     }
 
     /// Restores the active Space to the preset it was created from, if any.
