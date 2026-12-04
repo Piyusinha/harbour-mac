@@ -117,6 +117,9 @@ public enum ExtensionPolicy {
 public enum WebBridgeMessage: Equatable, Sendable {
     case setBadge(String?, bundleID: String?)
     case setProgress(Double?, bundleID: String)
+    /// `harbor.setStatus(status, bundleID)`: a pill above an app's dock icon;
+    /// `status` is a string or `{text, tone, symbol}`; null/empty clears it.
+    case setStatus(AppStatus?, bundleID: String)
     case openURL(String)
     case log(String)
     case phase(WidgetPhaseMessage)
@@ -134,6 +137,9 @@ public enum WebBridgeMessage: Equatable, Sendable {
         case "setProgress":
             guard let b = o["bundleID"]?.stringValue else { return nil }
             return .setProgress(o["value"]?.doubleValue.map { $0.clamped(to: 0...1) }, bundleID: b)
+        case "setStatus":
+            guard let b = o["bundleID"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty else { return nil }
+            return .setStatus(AppStatus.parse(o["value"]), bundleID: b)
         case "openURL":
             guard let u = o["url"]?.stringValue else { return nil }
             return .openURL(u)

@@ -13,6 +13,8 @@
   ],
   "settings": [
     { "key": "cities", "label": "Cities (Name=Time/Zone, comma separated)", "type": "text",
-      "default": "Lisbon=Europe/Lisbon, Tokyo=Asia/Tokyo, New York=America/New_York" }
+      "default": "Lisbon=Europe/Lisbon, Tokyo=Asia/Tokyo, New York=America/New_York" },
+    { "key": "clockPill", "label": "Show the first city's time above the Clock app", "type": "toggle", "default": false,
+      "help": "Uses harbor.setStatus; pin Clock to the dock to see it" }
   ]
 }

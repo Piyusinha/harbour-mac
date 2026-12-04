@@ -13,6 +13,11 @@ import Foundation
 ///   `value`, `badge`). The first header line is the title, the second the subtitle.
 ///   Body lines become `items`; nested `--` lines are flattened. (Format popularised by
 ///   BitBar/SwiftBar, MIT — this is an independent implementation.)
+///
+/// JSON output may also carry `"status"`: a pill above an app's dock icon
+/// (`{"app": "com.apple.FinalCut", "text": "Exporting · 42 %", "tone": "accent",
+/// "symbol": "film"}`), or an array of them. `text` and `symbol` both missing or
+/// empty clears that app's pill. See `ScriptStatusUpdate`.
 public struct ScriptWidgetOutput: Hashable, Codable, Sendable {
     public struct Item: Hashable, Codable, Sendable {
         public var title: String
@@ -40,15 +45,61 @@ public struct ScriptWidgetOutput: Hashable, Codable, Sendable {
     public var empty: String?
     /// Optional error message to show (renders the error phase).
     public var error: String?
+    /// Status pills to set (or clear) above app icons in the dock.
+    public var statuses: [ScriptStatusUpdate]
 
     public init(title: String = "", subtitle: String? = nil, value: String? = nil, progress: Double? = nil, symbol: String? = nil,
-                color: RGBAColor? = nil, badge: String? = nil, href: String? = nil, items: [Item] = [], empty: String? = nil, error: String? = nil) {
+                color: RGBAColor? = nil, badge: String? = nil, href: String? = nil, items: [Item] = [], empty: String? = nil, error: String? = nil,
+                statuses: [ScriptStatusUpdate] = []) {
         self.title = title; self.subtitle = subtitle; self.value = value; self.progress = progress; self.symbol = symbol
         self.color = color; self.badge = badge; self.href = href; self.items = items; self.empty = empty; self.error = error
+        self.statuses = statuses
     }
 
     /// True when there is nothing meaningful to draw.
     public var isEmpty: Bool { title.isEmpty && value == nil && progress == nil && items.isEmpty && symbol == nil }
+}
+
+/// One status pill a script (or web page) asks Harbor to show above an app's
+/// dock icon. `status == nil` clears the pill for that app.
+public struct ScriptStatusUpdate: Hashable, Codable, Sendable {
+    public var bundleID: String
+    public var status: AppStatus?
+    public init(bundleID: String, status: AppStatus?) { self.bundleID = bundleID; self.status = status }
+
+    /// At most this many pills per run (protects the dock from runaway output).
+    public static let maxPerOutput = 8
+
+    /// Keys accepted for the app: `app`, `bundleID`, `bundleId`, `bundle_id`.
+    static func bundleID(in o: [String: JSONValue]) -> String? {
+        for key in ["app", "bundleID", "bundleId", "bundle_id"] {
+            if let s = o[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { return s }
+        }
+        return nil
+    }
+
+    /// Parses `{"app": "com.x", "text": "…", "tone": "success", "symbol": "checkmark"}`
+    /// or an array of those. Entries without an app are dropped; an entry with no
+    /// text and no symbol (or `"clear": true`) clears that app's pill.
+    public static func parseList(_ value: JSONValue?) -> [ScriptStatusUpdate] {
+        guard let value else { return [] }
+        let entries: [JSONValue]
+        switch value {
+        case .array(let a): entries = a
+        case .object: entries = [value]
+        default: return []
+        }
+        var out: [ScriptStatusUpdate] = []
+        for entry in entries {
+            guard case .object(let o) = entry, let app = bundleID(in: o) else { continue }
+            // JSONSerialization may hand booleans over as numbers (NSNumber), so accept 1 too.
+            let clear = o["clear"]?.boolValue == true || o["clear"]?.doubleValue == 1
+            let update = ScriptStatusUpdate(bundleID: app, status: clear ? nil : AppStatus.parse(entry))
+            if let i = out.firstIndex(where: { $0.bundleID == app }) { out[i] = update } else { out.append(update) }
+            if out.count == maxPerOutput { break }
+        }
+        return out
+    }
 }
 
 public enum ScriptOutputError: Error, Equatable, Sendable {
@@ -101,6 +152,7 @@ public enum ScriptOutputParser {
         out.href = string(v["href"])
         out.empty = string(v["empty"])
         out.error = string(v["error"])
+        out.statuses = ScriptStatusUpdate.parseList(v["status"] ?? v["statuses"])
         out.items = (v["items"]?.arrayValue ?? []).prefix(50).compactMap { item -> ScriptWidgetOutput.Item? in
             if let s = item.stringValue { return .init(title: s) }
             guard item.objectValue != nil else { return nil }

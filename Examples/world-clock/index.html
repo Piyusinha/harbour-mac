@@ -9,7 +9,9 @@
 <script>
   // window.harbor is injected by Harbor before this script runs:
   // harbor.size ("S"|"M"|"L"), harbor.tone ("light"|"dark"|"glass"|"colorful"),
-  // harbor.config (settings), harbor.ready()/empty()/error(), harbor.onUpdate(fn).
+  // harbor.config (settings), harbor.ready()/empty()/error(), harbor.onUpdate(fn),
+  // harbor.setStatus(status, bundleID) for a pill above an app's dock icon.
+  const CLOCK_APP = 'com.apple.clock';
   function parseCities(text) {
     return (text || '').split(',').map((part) => part.trim()).filter(Boolean).map((part) => {
       const [name, zone] = part.split('=').map((s) => s.trim());
@@ -36,6 +38,14 @@
       el.querySelector('.time').textContent = time;
       el.querySelector('.day').textContent = day;
       root.appendChild(el);
+    }
+    // Optional pill above the Clock app's icon: "Lisbon 09:41"; null clears it.
+    if (harbor.config.clockPill === true) {
+      const first = root.querySelector('.city');
+      const label = first ? first.querySelector('.name').textContent + ' ' + first.querySelector('.time').textContent : '';
+      harbor.setStatus({ text: label, tone: 'neutral', symbol: 'globe' }, CLOCK_APP);
+    } else {
+      harbor.setStatus(null, CLOCK_APP);
     }
     harbor.ready();
   }

@@ -67,7 +67,10 @@ final class ScriptExtension: HarborExtension, MonitoredExtension {
                 if !output.stderr.isEmpty {
                     self.monitor?.logLines(String(decoding: output.stderr.prefix(16_384), as: UTF8.self), level: .warning, source: .stderr)
                 }
-                return try ScriptOutputParser.parse(output.stdout)
+                let parsed = try ScriptOutputParser.parse(output.stdout)
+                // Status pills above app icons ("status" in the JSON output).
+                for update in parsed.statuses { ctx.setStatus(update.status, forAppBundleID: update.bundleID) }
+                return parsed
             }, refreshInterval: max(1, contribution.refreshInterval ?? 60))
             models[context.instanceID] = model
         }

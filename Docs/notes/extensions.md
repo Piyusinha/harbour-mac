@@ -199,3 +199,29 @@ Untested / risks:
   started by launchd at login no key is held (expected).
 - The console bridge wraps `console.*` before page scripts run (`atDocumentStart`); pages that replace `console`
   themselves bypass it.
+
+## Status pills from script and web extensions (2026-12-04)
+
+Research (GitHub, before implementing):
+- SwiftBar (MIT, github.com/swiftbar/SwiftBar) and xbar/BitBar (MIT): plug-ins can only change their own menu bar
+  item; there is no "decorate another app" output. Ideas taken: keep the script contract declarative (state in the
+  output, re-sent every run) instead of imperative commands, and tolerate unknown keys.
+- Übersicht (GPL-3.0, ideas only): widgets talk to the host only through the returned output / a small command
+  bridge. Same shape as `window.harbor`.
+- VS Code `StatusBarItem` (MIT): text + optional icon + a small set of semantic background colours
+  (`warningBackground`, `errorBackground`) rather than arbitrary colours. That is why pills take a `tone`, not a hex colour.
+
+Decisions:
+- Script JSON gets a `status` key (object or array, max 8 per run; `statuses` accepted as an alias). Each entry needs
+  `app` (aliases `bundleID`, `bundleId`, `bundle_id`); text/tone/symbol go through the existing tolerant
+  `AppStatus.parse`. No text and no symbol, or `"clear": true`, clears. Duplicate apps: the last entry wins.
+  SwiftBar text output has no status syntax (keeps that format compatible with existing plug-ins).
+- Status-only output does not count as content: the tile still shows "No output". Print a title too.
+- Web: `harbor.setStatus(status, bundleID)` posts `{type: "setStatus", value, bundleID}`; `value` is a string,
+  `{text, tone, symbol}` or null. A missing/blank bundle id drops the message (a pill must belong to an app).
+- No new permission: badges and progress rings on app icons are not gated either, and pills are visible, harmless
+  and cleared on quit. Pills persist until cleared; the registry does not yet clear an extension's pills when it is
+  turned off (follow-up: track pills per extension id in `ExtensionRegistry.setStatus`).
+- Parsing is pure HarborCore (`ScriptStatusUpdate.parseList`, `WebBridgeMessage.setStatus`), tested in
+  `ExtensionStatusBridgeTests`. Examples: `uptime` (warning pill on Activity Monitor while busy), `world-clock`
+  (optional "first city's time" pill on the Clock app, `clockPill` setting).

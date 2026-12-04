@@ -10,6 +10,14 @@ set -- $(sysctl -n vm.loadavg | tr -d '{}')
 cores=$(sysctl -n hw.ncpu)
 # Load relative to cores, as 0...1 for the ring.
 progress=$(awk -v l="$1" -v c="$cores" 'BEGIN { p = l / c; if (p > 1) p = 1; printf "%.2f", p }')
+# A status pill above Activity Monitor's dock icon while the Mac is busy (load above
+# the core count); an entry with no text clears it again.
+busy=$(awk -v p="$progress" 'BEGIN { print (p >= 1) ? 1 : 0 }')
+if [ "$busy" = 1 ]; then
+  status='{ "app": "com.apple.ActivityMonitor", "text": "Load '"$1"'", "tone": "warning", "symbol": "flame" }'
+else
+  status='{ "app": "com.apple.ActivityMonitor", "text": "" }'
+fi
 cat <<JSON
 {
   "title": "Uptime",
@@ -18,6 +26,7 @@ cat <<JSON
   "symbol": "clock.arrow.circlepath",
   "color": "#30D158",
   "progress": $progress,
+  "status": $status,
   "items": [
     { "title": "Load (1 min)", "value": "$1", "progress": $progress, "symbol": "cpu" },
     { "title": "Load (5 min)", "value": "$2", "symbol": "chart.line.uptrend.xyaxis" },

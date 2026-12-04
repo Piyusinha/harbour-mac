@@ -170,4 +170,3 @@ Behaviour to verify:
 - "New Window" presses the app's own New Window / ⌘N menu item through Accessibility; without
   Accessibility it only reopens the app (a window appears only if it had none).
 - No "Open at Login" for other apps: macOS has no supported API for it (see Docs/notes/dock.md).
-- Status pills are available to native extensions only; web and script extensions can't set them yet.

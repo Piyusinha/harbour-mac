@@ -122,6 +122,8 @@ struct WebWidgetView: View {
             if let bundleID { extensionContext.setBadge(value, forAppBundleID: bundleID) } else { badge = value }
         case .setProgress(let value, let bundleID):
             extensionContext.setProgress(value, forAppBundleID: bundleID)
+        case .setStatus(let status, let bundleID):
+            extensionContext.setStatus(status, forAppBundleID: bundleID)
         case .openURL(let s):
             if let url = URL(string: s) { extensionContext.open(url) }
         case .log(let m):
@@ -232,6 +234,10 @@ struct WebWidgetRepresentable: NSViewRepresentable {
           window.harbor = Object.assign({}, init, {
             setBadge(value, bundleID) { post({ type: 'setBadge', value: value == null ? null : String(value), bundleID: bundleID || null }); },
             setProgress(value, bundleID) { post({ type: 'setProgress', value: value, bundleID: bundleID }); },
+            setStatus(status, bundleID) {
+              const value = (status == null) ? null : (typeof status === 'object' ? status : String(status));
+              post({ type: 'setStatus', value: value, bundleID: bundleID == null ? null : String(bundleID) });
+            },
             openURL(url) { post({ type: 'openURL', url: String(url) }); },
             log(message) { post({ type: 'log', message: String(message) }); },
             ready() { post({ type: 'phase', value: 'ready' }); },

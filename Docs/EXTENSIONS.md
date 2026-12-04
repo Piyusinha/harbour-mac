@@ -161,6 +161,19 @@ Harbor runs `entry` (directly if executable, else with `/bin/sh`) in the extensi
   "items": [ { "title": "Load", "value": "1.2", "symbol": "cpu", "progress": 0.3, "color": "#0A84FF", "href": "…" } ] }
 ```
 
+**Status pills** (above an app's dock icon, like "Exporting · 42 %"): add `status`, an object or an array of
+up to 8 objects. `app` (alias `bundleID`) is the app's bundle id; `text` (up to 28 characters), `tone`
+(`neutral`, `accent`, `success`, `warning`, `critical`) and `symbol` (SF Symbol) are optional. A symbol with
+no text draws a small corner chip (a build tick or cross). An entry with no text and no symbol, or
+`"clear": true`, removes that app's pill. Pills stay until you clear them or Harbor quits, so clear them
+when the work finishes. `Examples/uptime` puts a warning pill on Activity Monitor while the Mac is busy.
+
+```json
+{ "title": "Build", "value": "OK",
+  "status": [ { "app": "com.apple.dt.Xcode", "text": "", "symbol": "checkmark", "tone": "success" },
+              { "app": "com.apple.FinalCut", "text": "Exporting · 42 %", "tone": "accent" } ] }
+```
+
 **SwiftBar-style text** (same format as BitBar/SwiftBar plug-ins): header lines, `---`, body lines.
 The first header line is the title, the second the subtitle, body lines become items (`--` sub-items are
 flattened). Parameters after `|`: `sfimage`, `color` (hex), `progress` (`0.4` or `40%`), `value`, `badge`, `href`.
@@ -188,6 +201,9 @@ harbor.ready(); harbor.loading(); harbor.empty("msg"); harbor.error("msg")
 harbor.setBadge("3")                       // badge on the widget
 harbor.setBadge("3", "com.apple.mail")     // badge on an app icon
 harbor.setProgress(0.4, "com.apple.Safari")// progress ring on an app icon
+harbor.setStatus("Exporting · 42 %", "com.apple.FinalCut")             // pill above an app icon
+harbor.setStatus({ text: "", symbol: "checkmark", tone: "success" }, "com.apple.dt.Xcode")  // corner chip
+harbor.setStatus(null, "com.apple.FinalCut")                          // clear it
 harbor.openURL("https://…")
 harbor.store.get(key); harbor.store.set(key, value)   // persisted per extension
 harbor.onUpdate(info => { … })             // size/tone/config changed
@@ -233,7 +249,7 @@ struct MyView: View {
 `observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress`/`setStatus` for app icons, `reloadWidgets()`.
 `setStatus(AppStatus(text: "Exporting · 42 %", tone: .accent), forAppBundleID: "com.apple.FinalCut")`
 shows a pill above the icon (`AppStatus(text: "", tone: .success, symbolName: "checkmark")` draws a corner
-chip; `nil` clears). Native extensions only for now; the web and script bridges don't expose it yet.
+chip; `nil` clears). Web pages use `harbor.setStatus(…)` and scripts print a `status` object (see above).
 `SimpleExtension(manifest:widget:)` is a shortcut for one-view extensions. Modifiers:
 `.widgetPhase(_)`, `.widgetBadge(_)`, `.widgetContentMarginsDisabled()` (edge-to-edge art).
 
