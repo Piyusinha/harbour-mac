@@ -36,6 +36,10 @@ public struct HarborPopover<Content: View>: View {
                         shape.fill(palette.popoverBackground)
                     }
                     shape.strokeBorder(palette.popoverBorder, lineWidth: 1)
+                    // Canvas: `inset 0 1px 0 rgba(255,255,255,0.5)`.
+                    shape.inset(by: 1).stroke(LinearGradient(stops: [.init(color: palette.popoverHighlight, location: 0),
+                                                                     .init(color: Color.white.opacity(0), location: 0.12)],
+                                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 }
                 .shadow(color: DesignTokens.Shadow.popover.color, radius: DesignTokens.Shadow.popover.radius, x: 0, y: DesignTokens.Shadow.popover.y)
             }
@@ -50,17 +54,25 @@ public struct HarborTooltip: View {
 
     public var body: some View {
         let p = MaterialPalette.forMaterial(material)
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.tooltip, style: .continuous)
+        let shadow = DesignTokens.Shadow.tooltip
         Text(text)
             .font(DesignTokens.Typography.tooltip)
             .lineLimit(1)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .foregroundStyle(p.tooltipForeground)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.tooltip, style: .continuous)
-                    .fill(p.tooltipBackground)
-                    .shadow(color: .black.opacity(0.18), radius: 7, x: 0, y: 4)
-            )
-            .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.tooltip, style: .continuous).strokeBorder(Color.white.opacity(0.4), lineWidth: 0.5))
+            .background {
+                // Canvas: `backdrop-filter: blur(20px)` under an 82 % fill.
+                ZStack {
+                    VisualEffectBackground(material: .popover, blendingMode: .behindWindow,
+                                           appearanceName: p.isDark ? .darkAqua : .aqua)
+                        .clipShape(shape)
+                    shape.fill(p.tooltipBackground)
+                }
+                .compositingGroup()
+                .shadow(color: shadow.color, radius: shadow.radius, x: 0, y: shadow.y)
+            }
+            .overlay(shape.strokeBorder(p.tooltipRim, lineWidth: 0.5))
             .fixedSize()
             .allowsHitTesting(false)
     }

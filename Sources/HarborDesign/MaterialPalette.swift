@@ -16,6 +16,12 @@ public struct MaterialPalette: Equatable {
     public var popoverBorder: Color
     public var popoverSeparator: Color
     public var link: Color
+    /// Inner 1 pt highlight along the top of the dock slab and pop-ups.
+    public var slabHighlight: Color { Color.white.opacity(0.65) }
+    public var slabLowlight: Color { Color.white.opacity(0.18) }
+    public var popoverHighlight: Color { Color.white.opacity(0.5) }
+    /// Hairline ring inside tooltips.
+    public var tooltipRim: Color { Color.white.opacity(0.4) }
     /// Whether light-on-dark (true) or dark-on-light content is used in pop-ups.
     public var isDark: Bool
     public var colorScheme: ColorScheme { isDark ? .dark : .light }
@@ -42,10 +48,10 @@ public struct MaterialPalette: Equatable {
         return MaterialPalette(
             fill: fill, border: border, divider: divider, indicator: indicator,
             tooltipBackground: lightPop ? Color.white.opacity(0.82) : Color(red: 40 / 255, green: 40 / 255, blue: 44 / 255).opacity(0.86),
-            tooltipForeground: lightPop ? Color(red: 0.11, green: 0.11, blue: 0.12) : .white,
+            tooltipForeground: lightPop ? Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255) : .white,
             popoverBackground: lightPop ? Color(red: 250 / 255, green: 250 / 255, blue: 252 / 255).opacity(0.72) : Color(red: 30 / 255, green: 30 / 255, blue: 34 / 255).opacity(0.78),
-            popoverForeground: lightPop ? Color(red: 0.11, green: 0.11, blue: 0.12) : .white,
-            popoverSecondary: lightPop ? Color(red: 0.42, green: 0.42, blue: 0.44) : Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.64),
+            popoverForeground: lightPop ? Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255) : .white,
+            popoverSecondary: lightPop ? Color(red: 108 / 255, green: 108 / 255, blue: 112 / 255) : Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.64),
             popoverBorder: lightPop ? Color.white.opacity(0.8) : Color.white.opacity(0.14),
             popoverSeparator: lightPop ? Color.black.opacity(0.08) : Color.white.opacity(0.12),
             link: lightPop ? Color(red: 10 / 255, green: 108 / 255, blue: 1) : Color(red: 90 / 255, green: 176 / 255, blue: 1),

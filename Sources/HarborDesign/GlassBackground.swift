@@ -38,7 +38,8 @@ public struct GlassBackground: View {
             }
         }
         .shadow(color: showsShadow ? DesignTokens.Shadow.dock.color : .clear, radius: DesignTokens.Shadow.dock.radius, x: 0, y: DesignTokens.Shadow.dock.y)
-        .shadow(color: showsShadow ? Color.black.opacity(0.12) : .clear, radius: 4, x: 0, y: 2)
+        .shadow(color: showsShadow ? DesignTokens.Shadow.dockContact.color : .clear, radius: DesignTokens.Shadow.dockContact.radius,
+                x: 0, y: DesignTokens.Shadow.dockContact.y)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -86,9 +87,12 @@ public struct GlassBackground: View {
         }
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
-        // Inner top light line and faint bottom line, like Tahoe glass rims.
-        .overlay(shape.inset(by: 1).stroke(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.0), Color.white.opacity(0.15)],
-                                                          startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+        // Canvas: `inset 0 1px 0 white 65 %` on top and `inset 0 -1px 0 white 18 %` at the bottom.
+        .overlay(shape.inset(by: 1).stroke(LinearGradient(stops: [.init(color: palette.slabHighlight, location: 0),
+                                                                  .init(color: Color.white.opacity(0), location: 0.3),
+                                                                  .init(color: Color.white.opacity(0), location: 0.7),
+                                                                  .init(color: palette.slabLowlight, location: 1)],
+                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 
     private var solidColor: Color {
