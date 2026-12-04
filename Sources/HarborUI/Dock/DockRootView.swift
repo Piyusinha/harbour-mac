@@ -6,6 +6,11 @@ import HarborDesign
 import HarborPlatform
 import HarborExtensionHost
 
+/// `Rect` alone is ambiguous here: AppKit/Foundation re-export MacTypes' QuickDraw
+/// `Rect` (top/left/bottom/right shorts). A module-level alias makes HarborUI's
+/// unqualified `Rect` mean HarborCore's.
+typealias Rect = HarborCore.Rect
+
 /// The dock: a Liquid Glass slab with app icons, folders, stacks, Trash and
 /// widgets, laid out along a screen edge inside a transparent panel.
 ///
