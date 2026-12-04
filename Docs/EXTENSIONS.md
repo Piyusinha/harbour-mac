@@ -1,0 +1,218 @@
+# Harbor Extension SDK
+
+Everything in the dock beyond apps is an extension, including the built-in widgets.
+An extension is **a folder with a `manifest.json`** plus one of:
+
+| Runtime | You write | Compile? | Good for |
+|---|---|---|---|
+| `script` | any executable (sh, Python, Node…) that prints JSON or SwiftBar-style text | no | numbers, lists, status, quick tools |
+| `web` | `index.html` + CSS/JS, talks to Harbor via `window.harbor` | no | custom visuals, charts, anything HTML |
+| `native` | a SwiftUI view in a `.bundle` built against `HarborSDK` | yes | full SwiftUI, Harbor services, dock items |
+
+Install by dropping the folder into `~/Library/Application Support/Harbor/Extensions/`
+(Settings › Extensions › *Open Extensions Folder*), or *Install from Folder…*.
+Turn on **developer mode** in Settings › Extensions to reload an extension whenever a file in its folder changes.
+
+Examples live in [`Examples/`](../Examples): `uptime` (JSON script), `battery` (SwiftBar text),
+`world-clock` (web), `hello-native` (native template) and `claude-hooks`.
+
+## manifest.json
+
+```json
+{
+  "id": "com.example.github-stars",
+  "name": "GitHub Stars",
+  "version": "1.0.0",
+  "author": "Jane",
+  "description": "Stars on your repos.",
+  "icon": "star.fill",
+  "runtime": "script",
+  "entry": "stars.sh",
+  "minHarborVersion": "1.0.0",
+  "permissions": ["runScript", {"network": ["api.github.com"]}],
+  "widgets": [
+    { "kind": "stars", "name": "Stars", "sizes": ["S", "M", "L"], "defaultSize": "S",
+      "refreshInterval": 300, "variants": ["compact", "detailed"], "icon": "star" }
+  ],
+  "dockItems": [ { "kind": "quick", "name": "Quick action", "symbolName": "bolt" } ],
+  "settings": [
+    { "key": "user", "label": "GitHub user", "type": "text", "default": "octocat", "help": "Whose repos to count" }
+  ]
+}
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `id` | yes | reverse-DNS, unique. `harbor.*` is reserved for built-ins. |
+| `name`, `version` | yes | `version` is semver (`1.2.0`, `2.0.0-beta.1`). |
+| `runtime` | yes | `script`, `web` or `native`. |
+| `entry` | yes* | script file, HTML file or `.bundle`, relative to the folder; `..` and absolute paths are rejected. |
+| `permissions` | no | see below. Anything undeclared is blocked. |
+| `widgets` | one of | each needs a unique `kind`, `sizes` ⊆ `S`,`M`,`L`, a `defaultSize` from that list. `refreshInterval` (seconds, ≥ 1) drives script widgets. |
+| `dockItems` | one of | icon-sized items (native only). |
+| `settings` | no | generates a form in Settings. Types: `text`, `number`, `toggle`, `choice` (+`choices`), `color` (hex), `path`, `secret`. |
+
+Validation errors (shown in Settings with a red **Error** pill) block loading; warnings don't.
+
+## Sizes
+
+In the dock a widget is one row tall; the size sets its width: **S** = 1 cell, **M** = 2 cells, **L** = 3 cells
+(plus the gaps between them), like WidgetKit families laid on their side. The cell is the dock's widget unit
+(≈ 1.2 × icon size in two-row mode). Corners are concentric with the dock; Harbor draws the background
+for the chosen tone (Light, Dark, Glass, Colorful) and insets your content by `metrics.padding`.
+
+## Lifecycle
+
+Every widget moves through: **placeholder → loading → ready**, or **empty** / **error**.
+
+- *placeholder*: shown instantly, your view redacted with a shimmer.
+- *loading*: your content dimmed with a spinner.
+- *empty*: your content hidden, a message shown (e.g. "Nothing playing").
+- *error*: an error card with **Retry** (which reloads the extension).
+
+Report the phase: SwiftUI `.widgetPhase(.empty("Nothing playing"))`; web `harbor.empty("…")`;
+script: print `{"empty": "…"}` or `{"error": "…"}` (a failing script becomes an error automatically).
+
+Extension status (Settings › Extensions): **On**, **Off**, **Needs permission**, **Update**, **Incompatible**
+(`minHarborVersion` too new), **Error** (invalid manifest or failed to load).
+
+## Permissions
+
+Declared in the manifest, shown in the permission sheet when the extension is installed or turned on, and
+revocable per item in Settings. Built-in widgets are trusted; opt-in built-ins (Claude Code Status) ask like
+any other extension.
+
+| Permission | JSON | Gives you |
+|---|---|---|
+| Run script | `"runScript"` | required for `script` extensions |
+| Network | `{"network": ["api.example.com", "*.example.org"]}` | web widgets may load only these hosts (others are blocked). `"network"` alone = any host (discouraged) |
+| Now playing | `"mediaControl"` | `context.services.nowPlaying` |
+| System stats | `"systemStats"` | `context.services.systemStats`, `runningApps` |
+| Location | `"location"` | `context.services.weather` |
+| Calendar | `"calendar"` | `context.services.calendar` |
+| Accessibility | `"accessibility"` | `context.services.appControl` |
+| Notifications | `"notifications"` | `context.notify(title:body:)` |
+| Local socket | `{"localSocket": "name"}` | receive events from tools on this Mac |
+| Others | `"reminders"`, `"clipboard"`, `{"fileRead": ["~/Notes"]}`, `{"automation": "com.apple.Music"}`, `"screenRecording"` | declared for transparency; enforce in your own code |
+
+Services you weren't granted are `nil` in `ExtensionContext.services`.
+
+## Script runtime
+
+Harbor runs `entry` (directly if executable, else with `/bin/sh`) in the extension folder every
+`refreshInterval` seconds while the widget is visible, with a 10 s timeout and a minimal environment:
+
+| Variable | Value |
+|---|---|
+| `HARBOR_SIZE` | `S`, `M` or `L` |
+| `HARBOR_TONE` | `light`, `dark`, `glass`, `colorful` |
+| `HARBOR_CONFIG_JSON` | settings (defaults < user settings < per-widget config) as JSON |
+| `HARBOR_WIDGET_KIND`, `HARBOR_EXTENSION_ID`, `HARBOR_SUPPORT_DIR`, `HARBOR_VERSION` | |
+
+`PATH` includes `/opt/homebrew/bin` and `/usr/local/bin`. Your other environment variables are not passed.
+
+**JSON output**
+
+```json
+{ "title": "Uptime", "value": "3d 4h", "subtitle": "since Dec 1", "symbol": "clock", "color": "#30D158",
+  "progress": 0.42, "badge": "2", "href": "https://example.com",
+  "items": [ { "title": "Load", "value": "1.2", "symbol": "cpu", "progress": 0.3, "color": "#0A84FF", "href": "…" } ] }
+```
+
+**SwiftBar-style text** (same format as BitBar/SwiftBar plug-ins): header lines, `---`, body lines.
+The first header line is the title, the second the subtitle, body lines become items (`--` sub-items are
+flattened). Parameters after `|`: `sfimage`, `color` (hex), `progress` (`0.4` or `40%`), `value`, `badge`, `href`.
+
+```
+21° | sfimage=sun.max color=#FF9F0A progress=0.5
+Sunny in Lisbon
+---
+Wind | value="12 km/h" sfimage=wind
+```
+
+Templates: **S** shows symbol + value/title (a ring if `progress` is set); **M** adds up to 3 items;
+**L** shows a title row, progress bar and up to 4 items with bars. Clicking opens `href`.
+
+## Web runtime
+
+`entry` loads in a `WKWebView` with read access to the extension folder only, a transparent background,
+no persistent website data, and navigation outside the folder blocked (links go to the browser).
+`window.harbor` exists before your scripts run:
+
+```js
+harbor.size; harbor.tone; harbor.kind; harbor.accent; harbor.width; harbor.height; harbor.padding
+harbor.config            // resolved settings
+harbor.ready(); harbor.loading(); harbor.empty("msg"); harbor.error("msg")
+harbor.setBadge("3")                       // badge on the widget
+harbor.setBadge("3", "com.apple.mail")     // badge on an app icon
+harbor.setProgress(0.4, "com.apple.Safari")// progress ring on an app icon
+harbor.openURL("https://…")
+harbor.store.get(key); harbor.store.set(key, value)   // persisted per extension
+harbor.onUpdate(info => { … })             // size/tone/config changed
+harbor.log("message")
+```
+
+`<html>` gets `data-size`, `data-tone`, `data-kind`, and CSS variables `--harbor-accent`, `--harbor-padding`.
+If you never call a phase function, the widget becomes *ready* when the page loads.
+
+## Native runtime
+
+A `.bundle` whose `NSPrincipalClass` subclasses `HarborExtensionPrincipal` and returns a `HarborExtension`:
+
+```swift
+import SwiftUI
+import HarborSDK
+
+@objc(MyPrincipal) final class MyPrincipal: HarborExtensionPrincipal {
+    @MainActor override func makeExtension() -> HarborExtension? { MyExtension() }
+}
+
+@MainActor final class MyExtension: HarborExtension {
+    let manifest = ExtensionManifest(id: "com.example.mine", name: "Mine", version: SemanticVersion(1),
+                                     runtime: .native, entry: "Mine.bundle",
+                                     widgets: [WidgetContribution(kind: "main", name: "Mine")])
+    func activate(context: ExtensionContext) async throws { /* start services */ }
+    func deactivate() { /* stop */ }
+    func makeWidgetView(kind: String, context: WidgetContext) -> AnyView? {
+        AnyView(MyView().widgetPhase(.ready))
+    }
+}
+
+struct MyView: View {
+    @Environment(\.harborWidget) var widget   // size, metrics, tone, accent, primary/secondary colours, scale
+    var body: some View { Text("Hi").font(.widgetRounded(17, scale: widget.scale)).foregroundStyle(widget.primary) }
+}
+```
+
+`HarborExtension` also offers `makeDockItemView`/`performDockItemAction` (icon-sized items) and
+`makeSettingsView` (custom settings; otherwise a form is generated from `manifest.settings`).
+`ExtensionContext` gives you `storage` (persisted key-value), `supportDirectory`, `settings` +
+`observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress` for app icons, `reloadWidgets()`.
+`SimpleExtension(manifest:widget:)` is a shortcut for one-view extensions. Modifiers:
+`.widgetPhase(_)`, `.widgetBadge(_)`, `.widgetContentMarginsDisabled()` (edge-to-edge art).
+
+**Building**: see `Examples/hello-native/build.sh`. The bundle is compiled against Harbor's modules but
+linked with `-undefined dynamic_lookup`, so SDK symbols resolve from the running Harbor (linked with
+`-export_dynamic`) and there is exactly one copy of each SDK type. Consequences: build with the same Swift
+compiler as Harbor; the SDK major version must match (`HarborSDKInfo.version`); a loaded bundle can't be
+unloaded, so after rebuilding a native extension restart Harbor (developer mode warns about this).
+
+## Claude Code status (optional built-in)
+
+`Claude Code Status` (`harbor.claude-status`) is off by default. Turning it on asks for
+"Receive local events on socket “claude”" and notifications. Harbor then listens on
+`~/Library/Application Support/Harbor/claude.sock` (mode 0600, same user only).
+
+1. Save the hook script: Settings › Extensions › Claude Code Status › **Save Hook Script**, or copy
+   [`Examples/claude-hooks/harbor-hook.sh`](../Examples/claude-hooks/harbor-hook.sh) to `~/.claude/` and `chmod +x` it.
+2. Add hooks to `~/.claude/settings.json` (**Copy Hooks JSON**, or merge
+   [`settings.snippet.json`](../Examples/claude-hooks/settings.snippet.json)). Events used: `SessionStart`,
+   `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`,
+   `SubagentStart`, `SubagentStop`, `PreCompact`, `SessionEnd`.
+3. Add the **Claude Sessions** widget (S: count, M: two sessions, L: four with last message).
+
+States: **Working** (prompt submitted / tool running), **Needs you** (`PermissionRequest`, or a `Notification`
+of type `permission_prompt`, `elicitation_dialog`, `agent_needs_input`…), **Done** (`Stop`, `idle_prompt`),
+**Ended** (`SessionEnd`, hidden after 2 minutes). Silent sessions disappear after 6 hours. Options: notify when a
+session needs you, and show the waiting count as a badge on your terminal's dock icon.
+The hook always exits 0 and does nothing when Harbor isn't running, so it never slows Claude down.

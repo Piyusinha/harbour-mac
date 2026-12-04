@@ -1,0 +1,46 @@
+# Extensions: research, decisions, risks (worker 3)
+
+## Research (inspiration only; no GPL code copied)
+- **SwiftBar** (MIT, /tmp/ref/SwiftBar `MenuBar/MenuLineParameters.swift`): `title | key=value` lines,
+  `---` header/body split, `--` submenus, quoted values. Harbor's `ScriptOutputParser` is an independent
+  implementation of that format plus a JSON form; params kept: sfimage, color, href, progress, value, badge.
+- **Übersicht**: HTML widgets per folder → Harbor's `web` runtime, but sandboxed (folder-only file access,
+  content rule list for network, postMessage bridge instead of a shell bridge).
+- **Raycast** extension manifests: declarative commands + preferences → `settings` ConfigField form.
+- **Claude Code hooks reference** (code.claude.com/docs/en/hooks, fetched 2026-12-04): common fields
+  `session_id`, `transcript_path`, `cwd`, `hook_event_name`; Notification has `message`, `title`,
+  `notification_type` (`permission_prompt`, `idle_prompt`, `elicitation_dialog`, `agent_needs_input`, …);
+  Stop has `last_assistant_message`; SessionEnd has `reason`; UserPromptSubmit has `prompt`, `session_title`.
+  HTTP hooks also exist (`type: "http"`), a possible future alternative to the socket script.
+
+## Decisions
+- Built-ins and folder extensions share one pipeline (`ExtensionRegistry`). Built-ins that ship enabled are
+  trusted (implicit grants); opt-in built-ins adopt `HarborExtensionDefaults` and use the permission sheet.
+  A built-in's state counts as "untouched" while it equals `ExtensionUserState()`.
+- Services are gated by permission (`ExtensionPolicy.grants`): mediaControl→nowPlaying,
+  systemStats→stats+runningApps, location→weather, calendar→calendar, accessibility→appControl.
+- Config precedence: manifest defaults < extension settings < per-widget configuration.
+- Script env is minimal (PATH/HOME/USER/LANG/TMPDIR/SHELL + HARBOR_*), so secrets in the user's
+  environment don't leak to third-party scripts.
+- Native bundles: `-undefined dynamic_lookup` against the host (`-export_dynamic`), SDK major check.
+- Claude socket: Unix stream socket, mode 0600, one JSON object per connection (newline optional).
+- WidgetContainer pads content by `metrics.padding`; full-bleed widgets opt out with
+  `.widgetContentMarginsDisabled()` (SDK addition). Widget badges via `.widgetBadge(_)`.
+
+## For the integrator (AppContainer / build script)
+- Register built-ins: `registry.register(builtin: BuiltinWidgetsExtension())`,
+  `registry.register(builtin: ClaudeStatusExtension())` (opt-in is automatic), then `await registry.discover()`.
+- Set `registry.hostDelegate` (DockStore adapter: `setExtensionBadge` / `setProgress`).
+- Copy `Examples/` into `Harbor.app/Contents/Resources/Examples` and set
+  `registry.examplesDirectory` so the Discover tab lists them.
+- Call `registry.deactivateAll()` on quit (closes the Claude socket).
+- `DockItemContent` has no case for extension dock items yet; `dockItemView(for:extensionID:kind:)` is ready
+  for when the lead adds e.g. `.extensionItem(extensionID:kind:)`. Until then the Claude status shows as a widget.
+
+## Untested / risks (no macOS compiler here — only `swiftc -parse` + Linux tests of the pure logic)
+- FSEvents callback bridging (`unsafeBitCast(eventPaths, to: NSArray.self)`), sockaddr_un setup, WKWebView
+  `setValue(false, forKey: "drawsBackground")` (private KVC, widely used), content rule list regexes.
+- `onPreferenceChange` closures may need `@Sendable`/MainActor tweaks under newer SDKs.
+- Script runner: a script that backgrounds a child holding stdout keeps the read open until the child exits.
+- Notifications need a real `.app` bundle (no-op under `swift run`).
+- Web widgets: `fetch()` from a `file://` page to allowed hosts still needs CORS headers from the server.
