@@ -120,3 +120,59 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertTrue(DisplayPlacement.displays(for: .mirrored, all: [], pointer: nil).isEmpty)
     }
 }
+
+final class DockSceneLayoutTests: XCTestCase {
+    func makeInput(position: DockPosition = .bottom, pointer: (x: Double, y: Double)? = nil, hidden: Double = 0) -> DockSceneLayout.Input {
+        let app = DockSceneLayout.Item(mainExtent: 60, crossExtent: 60, magnifiable: true)
+        let widget = DockSceneLayout.Item(mainExtent: 154, crossExtent: 72, magnifiable: false)
+        return .init(rows: [[app, app, app], [widget]], position: position, panelWidth: 1000, panelHeight: 400, iconSize: 60,
+                     amplitude: 0.72, gap: 10, padding: 10, rowGap: 13, edgeOffset: 8, pointer: pointer, hiddenOffset: hidden)
+    }
+
+    func testRestingBottomLayoutIsCentredOnEdge() {
+        let l = DockSceneLayout(makeInput())
+        // Rest length = 3*60 + 2*10 = 200; body = 220 wide, centred.
+        XCTAssertEqual(l.body.width, 220, accuracy: 0.001)
+        XCTAssertEqual(l.body.midX, 500, accuracy: 0.001)
+        // Body sits edgeOffset above the bottom.
+        XCTAssertEqual(l.body.maxY, 400 - 8, accuracy: 0.001)
+        // Widget row (last) is nearest the edge; app row above it.
+        XCTAssertLessThan(l.items[0][0].maxY, l.items[1][0].minY)
+        XCTAssertNil(l.hoveredRow)
+        XCTAssertEqual(l.scales[0], [1, 1, 1])
+    }
+
+    func testHoverMagnifiesOnlyTheHoveredRow() {
+        let rest = DockSceneLayout(makeInput())
+        let target = rest.items[0][1]
+        let l = DockSceneLayout(makeInput(pointer: (target.midX, target.midY)))
+        XCTAssertEqual(l.hoveredRow, 0)
+        XCTAssertEqual(l.hoveredItem?.index, 1)
+        XCTAssertEqual(l.scales[0][1], 1.72, accuracy: 0.001)
+        XCTAssertEqual(l.scales[1], [1])
+        XCTAssertGreaterThan(l.body.width, rest.body.width)
+        // Magnified icons grow away from the edge, bottoms stay aligned.
+        XCTAssertEqual(l.items[0][1].maxY, rest.items[0][1].maxY, accuracy: 0.001)
+        XCTAssertGreaterThan(l.interactiveRect.height, l.body.height)
+    }
+
+    func testVerticalLeftAndRight() {
+        let left = DockSceneLayout(makeInput(position: .left))
+        XCTAssertEqual(left.body.minX, 8, accuracy: 0.001)
+        XCTAssertEqual(left.body.midY, 200, accuracy: 0.001)
+        let right = DockSceneLayout(makeInput(position: .right))
+        XCTAssertEqual(right.body.maxX, 1000 - 8, accuracy: 0.001)
+    }
+
+    func testHiddenSlidesOffEdge() {
+        let l = DockSceneLayout(makeInput(hidden: 200))
+        XCTAssertGreaterThan(l.body.minY, 400)
+    }
+
+    func testInsertionIndex() {
+        let l = DockSceneLayout(makeInput())
+        let frames = l.items[0]
+        XCTAssertEqual(l.insertionIndex(row: 0, excluding: 0, pointer: (frames[2].maxX + 5, 0), position: .bottom), 2)
+        XCTAssertEqual(l.insertionIndex(row: 0, excluding: 2, pointer: (frames[0].minX + 1, 0), position: .bottom), 0)
+    }
+}
