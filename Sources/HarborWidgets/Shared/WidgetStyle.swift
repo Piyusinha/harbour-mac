@@ -58,48 +58,81 @@ struct WidgetPalette {
     static let crab = Color(red: 1, green: 0.353, blue: 0.235)          // #FF5A3C
 }
 
-/// Lays widget content out in the design's reference coordinate space (80 pt
-/// tall; S/M/L = 80/172/264 pt wide) and scales it to the dock's actual unit,
-/// so every widget matches the canvas at any icon size.
+/// Converts canvas measurements (drawn at an 80 pt unit) into points at the
+/// dock's actual unit. Derived from `WidgetRenderInfo.scale`, so text is laid
+/// out at its final size (crisp) instead of being scaled as a bitmap.
+struct DesignScale {
+    let k: CGFloat
+
+    init(_ info: WidgetRenderInfo) {
+        k = CGFloat(WidgetDesign.designScale(renderScale: Double(info.scale)))
+    }
+
+    /// A canvas length in points.
+    func callAsFunction(_ value: CGFloat) -> CGFloat { value * k }
+
+    /// SF Pro at a canvas size.
+    func pro(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        Font.widgetText(size, weight: weight, scale: k)
+    }
+
+    /// SF Pro Rounded at a canvas size.
+    func rounded(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        Font.widgetRounded(size, weight: weight, scale: k)
+    }
+
+    /// CSS `letter-spacing` (em) for a canvas font size, in points.
+    func tracking(_ em: CGFloat, size: CGFloat) -> CGFloat {
+        CGFloat(WidgetDesign.tracking(em: Double(em), fontSize: Double(size))) * k
+    }
+}
+
+/// The widget's tile: actual size, clipped to the host's corner radius. The
+/// design has its own insets, so it asks the host not to pad. The content
+/// closure gets the size in points; use `DesignScale` for canvas lengths.
 struct WidgetCanvas<Content: View>: View {
     @Environment(\.harborWidget) private var info
     private let content: (CGSize) -> Content
 
-    static var referenceHeight: CGFloat { 80 }
-
     init(@ViewBuilder content: @escaping (CGSize) -> Content) { self.content = content }
 
     var body: some View {
-        let actualW = CGFloat(info.metrics.width)
-        let actualH = CGFloat(info.metrics.height)
-        let s = max(0.01, actualH / Self.referenceHeight)
-        let refSize = CGSize(width: actualW / s, height: Self.referenceHeight)
-        content(refSize)
-            .frame(width: refSize.width, height: refSize.height)
-            .scaleEffect(s, anchor: .topLeading)
-            .frame(width: actualW, height: actualH, alignment: .topLeading)
-            .clipShape(RoundedRectangle(cornerRadius: CGFloat(info.metrics.cornerRadius), style: .continuous))
-            // We apply the design's own insets, so ask the host not to pad.
+        let w = CGFloat(info.metrics.width)
+        let h = CGFloat(info.metrics.height)
+        let radius = CGFloat(info.metrics.cornerRadius)
+        content(CGSize(width: w, height: h))
+            .frame(width: w, height: h, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .widgetContentMarginsDisabled()
     }
 }
 
-/// A circular progress ring (Apple Fitness style).
+/// A circular progress ring drawn like the canvas's SVG gauges: a 40-unit
+/// viewBox, r = 16, round caps, starting at 12 o'clock.
 struct RingGauge: View {
     var progress: Double
     var color: Color
     var track: Color
-    var lineWidth: CGFloat
+    /// Box size in points (62 or 42 canvas points, already scaled).
+    var diameter: CGFloat
+    /// Stroke width in viewBox units (4 for big rings, 4.5 for the small ones).
+    var viewBoxStroke: CGFloat = 4
 
     var body: some View {
+        let ring = WidgetDesign.Ring(box: Double(diameter), viewBoxStroke: Double(viewBoxStroke))
+        let pathD = CGFloat(ring.pathDiameter)
+        let lineWidth = CGFloat(ring.lineWidth)
+        let trimmed = CGFloat(progress.clamped(to: 0...1))
         ZStack {
             Circle().stroke(track, lineWidth: lineWidth)
             Circle()
-                .trim(from: 0, to: CGFloat(progress.clamped(to: 0...1)))
+                .trim(from: 0, to: trimmed)
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .opacity(trimmed > 0 ? 1 : 0)
         }
-        .padding(lineWidth / 2)
+        .frame(width: pathD, height: pathD)
+        .frame(width: diameter, height: diameter)
     }
 }
 
@@ -112,9 +145,10 @@ struct BarGauge: View {
 
     var body: some View {
         GeometryReader { geo in
+            let fill = max(height, geo.size.width * CGFloat(progress.clamped(to: 0...1)))
             ZStack(alignment: .leading) {
                 Capsule().fill(track)
-                Capsule().fill(color).frame(width: max(height, geo.size.width * CGFloat(progress.clamped(to: 0...1))))
+                Capsule().fill(color).frame(width: fill)
                     .opacity(progress > 0 ? 1 : 0)
             }
         }
@@ -155,21 +189,24 @@ struct Sparkline: View {
     }
 }
 
-/// Small rounded button used inside widgets.
+/// Small rounded button used inside widgets (canvas: 22 pt tall, 10 pt
+/// horizontal padding, 10.5 pt semibold). Pass already-scaled values.
 struct WidgetPillButton: View {
     var title: String
     var foreground: Color
     var background: Color
     var height: CGFloat = 22
-    var fontSize: CGFloat = 10.5
+    var font: Font = .system(size: 10.5, weight: .semibold)
+    var horizontalPadding: CGFloat = 10
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: fontSize, weight: .semibold))
+                .font(font)
                 .foregroundStyle(foreground)
-                .padding(.horizontal, 10)
+                .lineLimit(1)
+                .padding(.horizontal, horizontalPadding)
                 .frame(height: height)
                 .background(Capsule().fill(background))
                 .contentShape(Capsule())
@@ -178,7 +215,7 @@ struct WidgetPillButton: View {
     }
 }
 
-/// Circular icon button (play/pause, skip).
+/// Circular icon button (play/pause). Pass already-scaled values.
 struct WidgetIconButton: View {
     var systemName: String
     var label: String
@@ -208,10 +245,4 @@ extension WidgetContext {
     func string(_ key: String) -> String? { configuration(key)?.stringValue }
     func bool(_ key: String) -> Bool? { configuration(key)?.boolValue }
     func double(_ key: String) -> Double? { configuration(key)?.doubleValue }
-}
-
-extension Font {
-    /// SF Pro Rounded at a reference size.
-    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font { .system(size: size, weight: weight, design: .rounded) }
-    static func pro(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }

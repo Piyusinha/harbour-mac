@@ -2,88 +2,157 @@ import SwiftUI
 import HarborCore
 import HarborSDK
 
-/// `weather.current`: S = city, icon, temp, hi/lo; M = + condition and big
-/// icon; L = + hourly forecast. Always drawn on a sky gradient (day/night).
+/// `weather.current`: S = short city, icon, temp, hi/lo; M = + condition and a
+/// 48 pt icon; L = + four hourly columns. Always drawn on a sky gradient: the
+/// canvas uses the night sky in the dark tone, and we also use it at night.
 struct WeatherWidget: View {
     @ObservedObject var model: WeatherModel
     @Environment(\.harborWidget) private var info
 
     var body: some View {
+        let d = DesignScale(info)
         Group {
             if !model.isAvailable {
-                sky(isDay: true) { message("Weather needs location and network access.") }
+                sky(isDaylight: true) { message("Weather needs location and network access.", d: d) }
                     .widgetPhase(.error("Weather needs location and network access."))
             } else if let r = model.report {
-                sky(isDay: r.isDaylight) { content(r) }.widgetPhase(.ready)
+                sky(isDaylight: r.isDaylight) { content(r, d: d) }.widgetPhase(.ready)
             } else if let error = model.errorMessage {
-                sky(isDay: true) { message(error) }.widgetPhase(.error(error))
+                sky(isDaylight: true) { message(error, d: d) }.widgetPhase(.error(error))
             } else {
-                sky(isDay: true) { message("Loading…") }.widgetPhase(.loading)
+                sky(isDaylight: true) { loading(d: d) }.widgetPhase(.loading)
             }
         }
         .onAppear { model.start() }
     }
 
-    private func sky<C: View>(isDay: Bool, @ViewBuilder _ inner: @escaping () -> C) -> some View {
-        WidgetCanvas { _ in
+    /// Day: #2F8CFF → #86C3FF; night: #0E1A3E → #2B3F7E (top to bottom).
+    private func sky<C: View>(isDaylight: Bool, @ViewBuilder _ inner: @escaping () -> C) -> some View {
+        let night = WidgetDesign.weatherUsesNightSky(tone: info.tone, isDaylight: isDaylight)
+        let dayColors = [Color(red: 0.184, green: 0.549, blue: 1), Color(red: 0.525, green: 0.765, blue: 1)]
+        let nightColors = [Color(red: 0.055, green: 0.102, blue: 0.243), Color(red: 0.169, green: 0.247, blue: 0.494)]
+        return WidgetCanvas { _ in
             ZStack {
-                LinearGradient(colors: isDay ? [Color(red: 0.184, green: 0.549, blue: 1), Color(red: 0.525, green: 0.765, blue: 1)]
-                                             : [Color(red: 0.055, green: 0.102, blue: 0.243), Color(red: 0.169, green: 0.247, blue: 0.494)],
-                               startPoint: .top, endPoint: .bottom)
-                inner().foregroundStyle(.white)
+                LinearGradient(colors: night ? nightColors : dayColors, startPoint: .top, endPoint: .bottom)
+                inner().foregroundStyle(Color.white)
             }
         }
     }
 
-    private func message(_ text: String) -> some View {
-        Text(text).font(.pro(10.5, .medium)).multilineTextAlignment(.center).lineLimit(3).padding(8)
+    private func message(_ text: String, d: DesignScale) -> some View {
+        Text(text)
+            .font(d.pro(10.5, .medium))
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
+            .minimumScaleFactor(0.8)
+            .padding(d(8))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func icon(_ c: WeatherCondition, day: Bool, size: CGFloat) -> some View {
+    /// Same skeleton as the loaded state (city, temperature, line) with dashes.
+    private func loading(d: DesignScale) -> some View {
+        VStack(alignment: .leading, spacing: d(1)) {
+            Text("Weather").font(d.pro(11.5, .semibold)).lineLimit(1)
+            Text("--°").font(d.pro(info.size == .small ? 30 : 34, .light)).lineLimit(1)
+            Text("Updating…").font(d.pro(10.5, .medium)).opacity(0.9).lineLimit(1)
+        }
+        .padding(.horizontal, d(11))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .redacted(reason: .placeholder)
+    }
+
+    /// Two-tone icon like the canvas (yellow sun or moon, white cloud).
+    private func icon(_ c: WeatherCondition, day: Bool, box: CGFloat) -> some View {
         Image(systemName: c.symbolName(isDaylight: day))
             .symbolRenderingMode(.multicolor)
-            .font(.system(size: size))
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(width: box, height: box)
             .accessibilityHidden(true)
     }
 
-    private func content(_ r: WeatherReport) -> some View {
+    private func content(_ r: WeatherReport, d: DesignScale) -> some View {
         let isS = info.size == .small
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Text(isS ? Self.shortName(r.locationName) : r.locationName).font(.pro(11.5, .semibold)).lineLimit(1)
-                    if isS { Spacer(minLength: 0); icon(r.condition, day: r.isDaylight, size: 15) }
-                }
-                Text(WidgetFormat.degrees(r.temperature)).font(.system(size: isS ? 30 : 34, weight: .light)).tracking(-0.5).lineLimit(1)
-                Text(isS ? "H:\(WidgetFormat.degrees(r.high)) L:\(WidgetFormat.degrees(r.low))"
-                         : "\(r.condition.displayName(isDaylight: r.isDaylight)) · H:\(WidgetFormat.degrees(r.high)) L:\(WidgetFormat.degrees(r.low))")
-                    .font(.pro(10.5, .medium)).opacity(0.9).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: isS ? .infinity : nil, alignment: .leading)
+        let label: String = "Weather in \(r.locationName): \(WidgetFormat.degrees(r.temperature)), \(r.condition.displayName(isDaylight: r.isDaylight))"
+        return HStack(spacing: d(8)) {
+            summary(r, d: d)
+                .frame(maxWidth: isS ? .infinity : nil, alignment: .leading)
             if info.size == .medium {
                 Spacer(minLength: 0)
-                icon(r.condition, day: r.isDaylight, size: 40)
+                // 48 pt box; the canvas glyph fills about 80 % of its viewBox.
+                icon(r.condition, day: r.isDaylight, box: d(40)).frame(width: d(48), height: d(48))
             }
             if info.size == .large {
-                HStack(spacing: 0) {
-                    ForEach(Array(r.hourly.prefix(4).enumerated()), id: \.offset) { i, h in
-                        VStack(spacing: 4) {
-                            Text(i == 0 ? "Now" : h.date.formatted(.dateTime.hour())).font(.pro(10, .semibold)).opacity(0.85).lineLimit(1)
-                            icon(h.condition, day: Self.isDaytime(h.date), size: 16).frame(height: 20)
-                            Text(WidgetFormat.degrees(h.temperature)).font(.pro(12, .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.leading, 8)
-                .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1) }
+                hourly(r, d: d)
             }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, d(11))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Weather in \(r.locationName): \(WidgetFormat.degrees(r.temperature)), \(r.condition.displayName(isDaylight: r.isDaylight))"))
+        .accessibilityLabel(Text(label))
+    }
+
+    /// City 11.5/600 (S: initials + 18 pt icon), temperature 30 (S) or 34 light
+    /// −0.02em, line 10.5/500 at 90 %.
+    private func summary(_ r: WeatherReport, d: DesignScale) -> some View {
+        let isS = info.size == .small
+        let tempSize: CGFloat = isS ? 30 : 34
+        let condition = r.condition.displayName(isDaylight: r.isDaylight)
+        return VStack(alignment: .leading, spacing: d(1)) {
+            HStack(spacing: d(4)) {
+                Text(isS ? Self.shortName(r.locationName) : r.locationName)
+                    .font(d.pro(11.5, .semibold))
+                    .lineLimit(1)
+                if isS {
+                    Spacer(minLength: 0)
+                    icon(r.condition, day: r.isDaylight, box: d(15)).frame(width: d(18), height: d(18))
+                }
+            }
+            Text(WidgetFormat.degrees(r.temperature))
+                .font(d.pro(tempSize, .light))
+                .tracking(d.tracking(-0.02, size: tempSize))
+                .lineLimit(1)
+                .frame(height: d(tempSize * 1.05))
+            Group {
+                if isS {
+                    Text(WidgetDesign.weatherLine(condition: condition, high: r.high, low: r.low, compact: true))
+                } else {
+                    // "Clear · H:21° L:12°" when it fits, else just "Mostly Sunny".
+                    ViewThatFits(in: .horizontal) {
+                        Text(WidgetDesign.weatherLine(condition: condition, high: r.high, low: r.low, compact: false))
+                        Text(condition)
+                    }
+                }
+            }
+            .font(d.pro(10.5, .medium))
+            .opacity(0.9)
+            .lineLimit(1)
+        }
+    }
+
+    /// Four columns spread edge to edge after a 25 % white hairline: time
+    /// 10/600 at 85 %, 20 pt icon, temperature 12/600.
+    private func hourly(_ r: WeatherReport, d: DesignScale) -> some View {
+        let hours = Array(r.hourly.prefix(4).enumerated())
+        return HStack(spacing: 0) {
+            ForEach(hours, id: \.offset) { pair in
+                if pair.offset > 0 { Spacer(minLength: 0) }
+                hourColumn(pair.element, isNow: pair.offset == 0, d: d)
+            }
+        }
+        .padding(.leading, d(8))
+        .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.25)).frame(width: d(1)) }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func hourColumn(_ h: WeatherReport.Hour, isNow: Bool, d: DesignScale) -> some View {
+        let hourText: String = isNow ? "Now" : WidgetDesign.compactHourLabel(h.date.formatted(.dateTime.hour()))
+        return VStack(spacing: d(4)) {
+            Text(hourText).font(d.pro(10, .semibold)).opacity(0.85).lineLimit(1)
+            icon(h.condition, day: Self.isDaytime(h.date), box: d(17)).frame(width: d(20), height: d(20))
+            Text(WidgetFormat.degrees(h.temperature)).font(d.pro(12, .semibold)).lineLimit(1)
+        }
+        .fixedSize()
     }
 
     /// "San Francisco" → "SF", "London" → "London".

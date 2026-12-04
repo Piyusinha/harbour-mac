@@ -34,46 +34,51 @@ struct PixelSprite: View {
 }
 
 /// `pet.pixel`: "Pinch" the pixel crab walks along the sand and reacts to your Mac.
+/// Canvas: 17 pt sand strip; 39 × 27 sprite (3 pt pixels) 13 pt above the
+/// bottom, bobbing 2 pt; S centres it, M parks it at x 14 with the name and
+/// Feed at x 66, L walks it between x 12 and width − 59 with Feed top-right.
 struct PixelPetWidget: View {
     @ObservedObject var model: PetModel
     @Environment(\.harborWidget) private var info
 
     var body: some View {
         let palette = WidgetPalette(info)
+        let d = DesignScale(info)
         let state = model.brain.state
         let grid = PetSprites.grid(activity: state.activity, frame: info.reduceMotion ? 0 : state.frame)
-        WidgetCanvas { ref in
-            let spriteW: CGFloat = 39
-            let minX: CGFloat = 12, maxX = max(minX, ref.width - spriteW - 12)
-            let x: CGFloat = {
-                switch info.size {
-                case .small: return (ref.width - spriteW) / 2
-                case .medium: return 14
-                case .large: return minX + (maxX - minX) * CGFloat(state.x)
-                }
-            }()
-            // Sprite top: 13 pt above the bottom plus the 27 pt sprite; bob 2 pt on frame 1.
-            let spriteY: CGFloat = ref.height - 40 + ((state.frame == 1 && state.activity != .sleep) ? -2 : 0)
+        WidgetCanvas { size in
+            let spriteW: CGFloat = d(CGFloat(PetSprites.width) * 3)
+            let spriteH: CGFloat = d(CGFloat(grid.count) * 3)
+            let x = spriteX(size: size, spriteWidth: spriteW, walk: CGFloat(state.x), d: d)
+            let bob: CGFloat = (state.frame == 1 && state.activity != .sleep && !info.reduceMotion) ? d(-2) : 0
+            let spriteY: CGFloat = size.height - d(13) - spriteH + bob
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(palette.sand).frame(height: 17).frame(maxHeight: .infinity, alignment: .bottom)
-                PixelSprite(grid: grid, pixel: 3, bodyColor: WidgetPalette.crab, detailColor: palette.fg)
+                Rectangle().fill(palette.sand)
+                    .frame(width: size.width, height: d(17))
+                    .offset(y: size.height - d(17))
+                PixelSprite(grid: grid, pixel: d(3), bodyColor: WidgetPalette.crab, detailColor: palette.fg)
                     .scaleEffect(x: info.size == .large ? CGFloat(state.direction) : 1, y: 1)
                     .offset(x: x, y: spriteY)
                     .animation(info.reduceMotion ? nil : .linear(duration: 0.9), value: state.x)
-                decoration(state, palette: palette)
-                    .offset(x: x + spriteW - 4, y: ref.height - 54)
+                decoration(state, palette: palette, d: d)
+                    .offset(x: x + spriteW - d(4), y: spriteY - d(14))
                 if info.size != .small {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(state.name).font(.pro(13, .semibold)).foregroundStyle(palette.fg)
-                        Text(state.statusText).font(.pro(10.5)).foregroundStyle(palette.fg2).lineLimit(1)
-                    }
-                    .offset(x: info.size == .medium ? 66 : 12, y: 10)
-                    WidgetPillButton(title: "Feed", foreground: palette.fg, background: palette.tile) { model.feed() }
-                        .offset(x: info.size == .medium ? 66 : ref.width - 9 - 52, y: info.size == .medium ? 42 : 10)
-                        .accessibilityLabel("Feed \(state.name)")
+                    nameBlock(state, palette: palette, d: d)
+                        .offset(x: d(info.size == .medium ? 66 : 12), y: d(10))
+                }
+                if info.size == .medium {
+                    feedButton(state, palette: palette, d: d)
+                        .offset(x: d(66), y: d(42))
                 }
             }
-            .frame(width: ref.width, height: ref.height, alignment: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .overlay(alignment: .topTrailing) {
+                if info.size == .large {
+                    feedButton(state, palette: palette, d: d)
+                        .padding(.top, d(10))
+                        .padding(.trailing, d(9))
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("\(state.name), \(state.statusText)"))
@@ -82,16 +87,46 @@ struct PixelPetWidget: View {
         .widgetPhase(.ready)
     }
 
+    /// Canvas x of the sprite: S centred, M 14, L walks 12 ... width − 59.
+    private func spriteX(size: CGSize, spriteWidth: CGFloat, walk: CGFloat, d: DesignScale) -> CGFloat {
+        switch info.size {
+        case .small:
+            return (size.width - spriteWidth) / 2
+        case .medium:
+            return d(14)
+        case .large:
+            let minX: CGFloat = d(12)
+            let maxX: CGFloat = max(minX, size.width - spriteWidth - d(20))
+            let t: CGFloat = min(1, max(0, walk))
+            return minX + (maxX - minX) * t
+        }
+    }
+
+    /// Name 13/600, status 10.5 fg2, 1 pt apart.
+    private func nameBlock(_ state: PetState, palette: WidgetPalette, d: DesignScale) -> some View {
+        VStack(alignment: .leading, spacing: d(1)) {
+            Text(state.name).font(d.pro(13, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
+            Text(state.statusText).font(d.pro(10.5)).foregroundStyle(palette.fg2).lineLimit(1)
+        }
+        .fixedSize()
+    }
+
+    private func feedButton(_ state: PetState, palette: WidgetPalette, d: DesignScale) -> some View {
+        WidgetPillButton(title: "Feed", foreground: palette.fg, background: palette.tile,
+                         height: d(22), font: d.pro(10.5, .semibold), horizontalPadding: d(10)) { model.feed() }
+            .accessibilityLabel("Feed \(state.name)")
+    }
+
     @ViewBuilder
-    private func decoration(_ s: PetState, palette: WidgetPalette) -> some View {
+    private func decoration(_ s: PetState, palette: WidgetPalette, d: DesignScale) -> some View {
         switch s.activity {
         case .sleep:
-            Text(s.frame == 0 ? "z" : "Z").font(.rounded(10, .bold)).foregroundStyle(palette.fg2)
+            Text(s.frame == 0 ? "z" : "Z").font(d.rounded(10, .bold)).foregroundStyle(palette.fg2)
         case .dance:
-            Image(systemName: "music.note").font(.system(size: 10, weight: .bold)).foregroundStyle(palette.accent)
-                .offset(y: s.frame == 0 ? 0 : -3)
+            Image(systemName: "music.note").font(.system(size: d(10), weight: .bold)).foregroundStyle(palette.accent)
+                .offset(y: s.frame == 0 ? 0 : d(-3))
         case .eat:
-            RoundedRectangle(cornerRadius: 1).fill(WidgetPalette.timerOrange).frame(width: 5, height: 4) // snack
+            RoundedRectangle(cornerRadius: d(1)).fill(WidgetPalette.timerOrange).frame(width: d(5), height: d(4)) // snack
         default:
             EmptyView()
         }

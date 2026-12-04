@@ -117,6 +117,8 @@ struct GIFWidget: View {
 
     var body: some View {
         let palette = WidgetPalette(info)
+        let d = DesignScale(info)
+        // Same frame as the pet: full-bleed in the host's rounded tile.
         WidgetCanvas { ref in
             if let anim = model.animation {
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: info.reduceMotion || anim.frames.count < 2)) { tl in
@@ -130,9 +132,11 @@ struct GIFWidget: View {
                 .contextMenu { Button("Choose Image…") { model.choose() } }
             } else {
                 Button { model.choose() } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: "photo.on.rectangle.angled").font(.system(size: 20, weight: .semibold))
-                        if info.size != .small { Text(model.error ?? "Choose a GIF").font(.pro(10.5, .semibold)).lineLimit(1) }
+                    VStack(spacing: d(4)) {
+                        Image(systemName: "photo.on.rectangle.angled").font(.system(size: d(20), weight: .semibold))
+                        if info.size != .small {
+                            Text(model.error ?? "Choose a GIF").font(d.pro(10.5, .semibold)).lineLimit(1).padding(.horizontal, d(9))
+                        }
                     }
                     .foregroundStyle(palette.fg2)
                     .frame(width: ref.width, height: ref.height)

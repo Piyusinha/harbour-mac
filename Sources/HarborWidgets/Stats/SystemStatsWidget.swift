@@ -36,14 +36,15 @@ struct SystemStatsWidget: View {
 
     var body: some View {
         let palette = WidgetPalette(info)
+        let d = DesignScale(info)
         Group {
             if !model.isAvailable {
-                WidgetCanvas { _ in placeholder(palette) }
+                WidgetCanvas { _ in placeholder(palette, d: d) }
                     .widgetPhase(.error("Allow \"Read CPU, memory, disk and network usage\" for Harbor's built-in widgets."))
             } else if let s = model.snapshot {
                 WidgetCanvas { _ in
-                    layout(s, metric: StatsMetric(variant: context.variant), palette: palette)
-                        .padding(.horizontal, 9)
+                    layout(s, metric: StatsMetric(variant: context.variant), palette: palette, d: d)
+                        .padding(.horizontal, d(9))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
                         .foregroundStyle(palette.fg)
                 }
@@ -51,17 +52,18 @@ struct SystemStatsWidget: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("CPU \(WidgetFormat.percent(s.cpuUsage)), memory \(WidgetFormat.percent(s.memoryUsage))"))
             } else {
-                WidgetCanvas { _ in placeholder(palette) }.widgetPhase(.loading)
+                WidgetCanvas { _ in placeholder(palette, d: d) }.widgetPhase(.loading)
             }
         }
         .onAppear { model.addDemand() }
         .onDisappear { model.removeDemand() }
     }
 
-    private func placeholder(_ palette: WidgetPalette) -> some View {
-        RingGauge(progress: 0, color: StatsMetric.cpu.color, track: palette.track, lineWidth: 6)
-            .frame(width: 62, height: 62)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// Empty CPU ring in the S/M position while the first sample arrives.
+    private func placeholder(_ palette: WidgetPalette, d: DesignScale) -> some View {
+        RingGauge(progress: 0, color: StatsMetric.cpu.color, track: palette.track, diameter: d(62))
+            .padding(.horizontal, d(9))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
     }
 
     // MARK: Values
@@ -74,7 +76,7 @@ struct SystemStatsWidget: View {
         case .network:
             let peak = max(model.netInHistory.peak, 1)
             return s.networkInBytesPerSec / peak
-        case .temperature: return ((s.cpuTemperature ?? 0) / 100).clamped(to: 0...1)
+        case .temperature: return WidgetDesign.temperatureRingFraction(celsius: s.cpuTemperature)
         }
     }
 
@@ -111,84 +113,132 @@ struct SystemStatsWidget: View {
     // MARK: Layouts
 
     @ViewBuilder
-    private func layout(_ s: SystemSnapshot, metric: StatsMetric, palette: WidgetPalette) -> some View {
+    private func layout(_ s: SystemSnapshot, metric: StatsMetric, palette: WidgetPalette, d: DesignScale) -> some View {
         if metric == .all {
-            designedLayout(s, palette: palette)
+            designedLayout(s, palette: palette, d: d)
         } else {
-            singleMetricLayout(s, metric: metric, palette: palette)
+            singleMetricLayout(s, metric: metric, palette: palette, d: d)
         }
     }
 
-    /// Mirrors the design canvas.
+    /// Mirrors the canvas: S = CPU ring; M = CPU ring + memory bar, temp, net
+    /// (10 pt gap); L = four 42 pt rings + network column (8 pt gaps).
     @ViewBuilder
-    private func designedLayout(_ s: SystemSnapshot, palette: WidgetPalette) -> some View {
+    private func designedLayout(_ s: SystemSnapshot, palette: WidgetPalette, d: DesignScale) -> some View {
         switch info.size {
         case .small:
-            bigRing(.cpu, s, palette)
+            bigRing(.cpu, s, palette, d: d)
         case .medium:
-            HStack(spacing: 10) {
-                bigRing(.cpu, s, palette)
-                VStack(alignment: .leading, spacing: 5) {
-                    VStack(spacing: 2) {
-                        row("Memory", WidgetFormat.bytes(s.memoryUsed), palette)
-                        BarGauge(progress: s.memoryUsage, color: StatsMetric.memory.color, track: palette.track)
-                    }
-                    row("Temp", short(.temperature, s), palette)
-                    row("Net", "↓ " + WidgetFormat.rate(s.networkInBytesPerSec), palette)
-                }
-                .font(.pro(10.5))
+            HStack(spacing: d(10)) {
+                bigRing(.cpu, s, palette, d: d)
+                mediumRows(s, palette: palette, d: d)
             }
         case .large:
-            HStack(spacing: 8) {
+            HStack(spacing: d(8)) {
                 ForEach([StatsMetric.cpu, .memory, .disk, .temperature], id: \.self) { m in
-                    VStack(spacing: 3) {
-                        ZStack {
-                            RingGauge(progress: fraction(m, s), color: m.color, track: palette.track, lineWidth: 4.5)
-                            Text(m == .temperature ? (s.cpuTemperature.map { WidgetFormat.temperature($0, unit: unit) } ?? "—") : WidgetFormat.percent(fraction(m, s)))
-                                .font(.pro(10.5, .bold)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-                        }
-                        .frame(width: 42, height: 42)
-                        Text(m.label).font(.pro(8.5, .bold)).tracking(0.5).foregroundStyle(palette.fg2)
-                    }
-                    .frame(width: 42)
+                    smallRing(m, s, palette, d: d)
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("↓ " + WidgetFormat.rate(s.networkInBytesPerSec))
-                    Text("↑ " + WidgetFormat.rate(s.networkOutBytesPerSec))
-                    Text("NET").font(.pro(8.5, .bold)).tracking(0.5).foregroundStyle(palette.fg2)
-                }
-                .font(.pro(10.5, .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                networkColumn(s, palette: palette, d: d)
             }
         }
     }
 
+    /// 10.5 pt rows 5 pt apart; memory has a 4 pt green bar 2 pt below.
+    private func mediumRows(_ s: SystemSnapshot, palette: WidgetPalette, d: DesignScale) -> some View {
+        let temp: String = s.cpuTemperature.map { WidgetFormat.temperature($0, unit: unit, showUnit: true) } ?? "\u{2014}"
+        return VStack(alignment: .leading, spacing: d(5)) {
+            VStack(spacing: d(2)) {
+                row("Memory", WidgetFormat.bytes(s.memoryUsed), palette)
+                BarGauge(progress: s.memoryUsage, color: StatsMetric.memory.color, track: palette.track, height: d(4))
+            }
+            row("Temp", temp, palette)
+            row("Net", "\u{2193} " + WidgetFormat.rate(s.networkInBytesPerSec), palette)
+        }
+        .font(d.pro(10.5))
+        .frame(maxWidth: .infinity)
+    }
+
+    /// 42 pt ring (stroke 4.5/40) with the value 10.5/700 inside and the label
+    /// 8.5/700 +0.06em below, 3 pt apart.
+    private func smallRing(_ m: StatsMetric, _ s: SystemSnapshot, _ palette: WidgetPalette, d: DesignScale) -> some View {
+        let value: String
+        if m == .temperature {
+            value = s.cpuTemperature.map { WidgetFormat.temperature($0, unit: unit) } ?? "\u{2014}"
+        } else {
+            value = WidgetFormat.percent(fraction(m, s))
+        }
+        return VStack(spacing: d(3)) {
+            ZStack {
+                RingGauge(progress: fraction(m, s), color: m.color, track: palette.track, diameter: d(42), viewBoxStroke: 4.5)
+                Text(value)
+                    .font(d.pro(10.5, .bold))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                    .padding(.horizontal, d(5))
+            }
+            .frame(width: d(42), height: d(42))
+            Text(m.label)
+                .font(d.pro(8.5, .bold))
+                .tracking(d.tracking(0.06, size: 8.5))
+                .foregroundStyle(palette.fg2)
+                .lineLimit(1)
+        }
+        .frame(width: d(42))
+    }
+
+    private func networkColumn(_ s: SystemSnapshot, palette: WidgetPalette, d: DesignScale) -> some View {
+        VStack(alignment: .leading, spacing: d(3)) {
+            Text("\u{2193} " + WidgetFormat.rate(s.networkInBytesPerSec))
+            Text("\u{2191} " + WidgetFormat.rate(s.networkOutBytesPerSec))
+            Text("NET")
+                .font(d.pro(8.5, .bold))
+                .tracking(d.tracking(0.06, size: 8.5))
+                .foregroundStyle(palette.fg2)
+        }
+        .font(d.pro(10.5, .semibold))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    /// Not on the canvas: a single metric keeps the 62 pt ring and adds a
+    /// detail line and a sparkline in M/L.
     @ViewBuilder
-    private func singleMetricLayout(_ s: SystemSnapshot, metric: StatsMetric, palette: WidgetPalette) -> some View {
+    private func singleMetricLayout(_ s: SystemSnapshot, metric: StatsMetric, palette: WidgetPalette, d: DesignScale) -> some View {
         switch info.size {
         case .small:
-            bigRing(metric, s, palette)
+            bigRing(metric, s, palette, d: d)
         case .medium, .large:
-            HStack(spacing: 10) {
-                bigRing(metric, s, palette)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(detail(metric, s)).font(.pro(10.5)).foregroundStyle(palette.fg2).lineLimit(1)
+            HStack(spacing: d(10)) {
+                bigRing(metric, s, palette, d: d)
+                VStack(alignment: .leading, spacing: d(3)) {
+                    Text(detail(metric, s)).font(d.pro(10.5)).foregroundStyle(palette.fg2).lineLimit(1)
                     Sparkline(values: history(metric).values, color: metric.color, maxValue: metric == .cpu || metric == .memory ? 1 : nil)
-                        .frame(height: info.size == .large ? 40 : 30)
+                        .frame(height: d(info.size == .large ? 40 : 30))
                 }
             }
         }
     }
 
-    private func bigRing(_ m: StatsMetric, _ s: SystemSnapshot, _ palette: WidgetPalette) -> some View {
+    /// 62 pt ring (stroke 4/40), value 14/700 over a label 8.5/700 +0.06em.
+    private func bigRing(_ m: StatsMetric, _ s: SystemSnapshot, _ palette: WidgetPalette, d: DesignScale) -> some View {
         ZStack {
-            RingGauge(progress: fraction(m, s), color: m.color, track: palette.track, lineWidth: 6)
+            RingGauge(progress: fraction(m, s), color: m.color, track: palette.track, diameter: d(62))
             VStack(spacing: 0) {
-                Text(short(m, s)).font(.pro(m == .network ? 10 : 14, .bold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
-                Text(m == .all ? "CPU" : m.label).font(.pro(8.5, .bold)).tracking(0.5).foregroundStyle(palette.fg2)
+                Text(short(m, s))
+                    .font(d.pro(m == .network ? 10 : 14, .bold))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                Text(m == .all ? "CPU" : m.label)
+                    .font(d.pro(8.5, .bold))
+                    .tracking(d.tracking(0.06, size: 8.5))
+                    .foregroundStyle(palette.fg2)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, d(9))
         }
-        .frame(width: 62, height: 62)
+        .frame(width: d(62), height: d(62))
     }
 
     private func row(_ label: String, _ value: String, _ palette: WidgetPalette) -> some View {

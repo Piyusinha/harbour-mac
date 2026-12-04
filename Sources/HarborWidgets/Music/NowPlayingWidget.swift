@@ -8,101 +8,79 @@ struct NowPlayingWidget: View {
     @ObservedObject var model: NowPlayingModel
     @Environment(\.harborWidget) private var info
 
-    /// Artwork placeholder gradient from the design canvas.
-    static var placeholderArt: some View {
-        ZStack {
-        LinearGradient(colors: [Color(red: 1, green: 0.37, blue: 0.23), Color(red: 0.76, green: 0.2, blue: 0.56)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        RadialGradient(colors: [Color(red: 1, green: 0.83, blue: 0.43), .clear], center: UnitPoint(x: 0.28, y: 0.3), startRadius: 0, endRadius: 30)
-        RadialGradient(colors: [Color(red: 0.48, green: 0.17, blue: 1), .clear], center: UnitPoint(x: 0.72, y: 0.72), startRadius: 0, endRadius: 40)
+    /// Artwork placeholder from the canvas: a 135° #FF5E3A → #C1338F gradient
+    /// with a warm highlight (28 %, 30 %; 42 %) and a violet glow (72 %, 72 %; 58 %).
+    /// `side` is the tile side in points.
+    static func placeholderArt(side: CGFloat) -> some View {
+        let coral = Color(red: 1, green: 0.369, blue: 0.227)          // #FF5E3A
+        let magenta = Color(red: 0.757, green: 0.2, blue: 0.561)      // #C1338F
+        let sun = Color(red: 1, green: 0.827, blue: 0.431)            // #FFD36E
+        let violet = Color(red: 0.478, green: 0.169, blue: 1)         // #7A2BFF
+        // CSS "circle at x y" sizes stops by the farthest corner, about one side here.
+        let warmRadius: CGFloat = side * 0.42
+        let glowRadius: CGFloat = side * 0.58
+        return ZStack {
+            LinearGradient(colors: [coral, magenta], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [violet, violet.opacity(0)], center: UnitPoint(x: 0.72, y: 0.72),
+                           startRadius: 0, endRadius: glowRadius)
+            RadialGradient(colors: [sun, sun.opacity(0)], center: UnitPoint(x: 0.28, y: 0.3),
+                           startRadius: 0, endRadius: warmRadius)
         }
     }
 
     var body: some View {
         let palette = WidgetPalette(info)
+        let d = DesignScale(info)
         Group {
             if !model.isAvailable {
-                emptyState(palette, icon: "lock.fill")
+                emptyState(palette, d: d, icon: "lock.fill", subtitle: "Allow access")
                     .widgetPhase(.error("Allow \"See and control what's playing\" for Harbor's built-in widgets."))
             } else if let np = model.info {
                 TimelineView(.periodic(from: Date(), by: np.isPlaying ? 1 : 60)) { tl in
-                    content(np, now: tl.date, palette: palette)
+                    content(np, now: tl.date, palette: palette, d: d)
                 }
                 .widgetPhase(.ready)
             } else if !model.hasReceivedFirstValue {
-                emptyState(palette, icon: "music.note").widgetPhase(.loading)
+                emptyState(palette, d: d, icon: "music.note", subtitle: "Music or Spotify").widgetPhase(.loading)
             } else {
-                emptyState(palette, icon: "music.note").widgetPhase(.empty("Nothing playing"))
+                emptyState(palette, d: d, icon: "music.note", subtitle: "Music or Spotify").widgetPhase(.empty("Nothing playing"))
             }
         }
         .onAppear { model.start() }
     }
 
     @ViewBuilder
-    private func artwork(_ size: CGFloat?, corner: CGFloat) -> some View {
+    private func artwork(width: CGFloat, height: CGFloat, corner: CGFloat) -> some View {
         Group {
             if let img = model.artworkImage {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
             } else {
-                Self.placeholderArt
+                Self.placeholderArt(side: max(width, height))
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
     }
 
     @ViewBuilder
-    private func content(_ np: NowPlayingInfo, now: Date, palette: WidgetPalette) -> some View {
+    private func content(_ np: NowPlayingInfo, now: Date, palette: WidgetPalette, d: DesignScale) -> some View {
         let progress = np.progress(at: now) ?? 0
         let playIcon = np.isPlaying ? "pause.fill" : "play.fill"
         let playLabel = np.isPlaying ? "Pause" : "Play"
-        WidgetCanvas { ref in
+        WidgetCanvas { size in
             switch info.size {
             case .small:
-                ZStack(alignment: .bottomTrailing) {
-                    artwork(nil, corner: 0).frame(width: ref.width, height: ref.height)
-                    WidgetIconButton(systemName: playIcon, label: playLabel, size: 28, iconSize: 12, foreground: .white,
-                                     background: Color.white.opacity(0.3)) { model.send(.togglePlayPause) }
-                        .padding(.trailing, 8).padding(.bottom, 15)
-                    BarGauge(progress: progress, color: .white, track: Color.white.opacity(0.35), height: 3)
-                        .padding(.horizontal, 8).padding(.bottom, 7)
-                }
+                smallLayout(size: size, progress: progress, playIcon: playIcon, playLabel: playLabel, d: d)
             case .medium, .large:
-                HStack(spacing: 10) {
-                    artwork(62, corner: 11).shadow(color: .black.opacity(0.2), radius: 3, y: 2)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(np.title).font(.pro(13.5, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
-                        Text(np.artist.isEmpty ? np.album : np.artist).font(.pro(11.5)).foregroundStyle(palette.fg2).lineLimit(1)
-                        if info.size == .large {
-                            HStack {
-                                Text(WidgetFormat.duration(np.elapsed(at: now) ?? 0))
-                                Spacer()
-                                Text(WidgetFormat.duration(np.duration ?? 0))
-                            }
-                            .font(.pro(10)).monospacedDigit().foregroundStyle(palette.fg2).padding(.top, 5)
-                        }
-                        HStack(spacing: 6) {
-                            if info.size == .medium {
-                                WidgetIconButton(systemName: playIcon, label: playLabel, size: 22, iconSize: 9, foreground: palette.fg,
-                                                 background: palette.tile) { model.send(.togglePlayPause) }
-                            }
-                            progressBar(np, progress: progress, palette: palette)
-                        }
-                        .padding(.top, 4)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: d(10)) {
+                    artwork(width: d(62), height: d(62), corner: d(11))
+                        .shadow(color: .black.opacity(0.2), radius: d(3), y: d(2))
+                    details(np, now: now, progress: progress, playIcon: playIcon, playLabel: playLabel, palette: palette, d: d)
                     if info.size == .large {
-                        VStack(spacing: 4) {
-                            WidgetIconButton(systemName: playIcon, label: playLabel, size: 32, iconSize: 13, foreground: palette.fg,
-                                             background: palette.tile) { model.send(.togglePlayPause) }
-                            HStack(spacing: 4) {
-                                skipButton("backward.fill", "Previous track", palette) { model.send(.previousTrack) }
-                                skipButton("forward.fill", "Next track", palette) { model.send(.nextTrack) }
-                            }
-                        }
-                        .frame(width: 62)
+                        largeControls(playIcon: playIcon, playLabel: playLabel, palette: palette, d: d)
                     }
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, d(9))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -110,27 +88,95 @@ struct NowPlayingWidget: View {
         .accessibilityLabel(Text("Now playing: \(np.title) by \(np.artist)"))
     }
 
+    /// S: full-bleed artwork, 28 pt frosted play button (right 8, bottom 15),
+    /// 3 pt white progress bar 8 pt from the edges and 7 pt from the bottom.
+    private func smallLayout(size: CGSize, progress: Double, playIcon: String, playLabel: String, d: DesignScale) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            artwork(width: size.width, height: size.height, corner: 0)
+            Button { model.send(.togglePlayPause) } label: {
+                Image(systemName: playIcon)
+                    .font(.system(size: d(11), weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: d(28), height: d(28))
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .background(Circle().fill(Color.white.opacity(0.3)))
+                    .environment(\.colorScheme, .light)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playLabel)
+            .padding(.trailing, d(8))
+            .padding(.bottom, d(15))
+            BarGauge(progress: progress, color: .white, track: Color.white.opacity(0.35), height: d(3))
+                .padding(.horizontal, d(8))
+                .padding(.bottom, d(7))
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    /// Title 13.5/600, artist 11.5 fg2; L adds the 10 pt time row; M has a
+    /// 22 pt play button beside the 4 pt progress bar.
+    private func details(_ np: NowPlayingInfo, now: Date, progress: Double, playIcon: String, playLabel: String,
+                         palette: WidgetPalette, d: DesignScale) -> some View {
+        VStack(alignment: .leading, spacing: d(1)) {
+            Text(np.title).font(d.pro(13.5, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
+            Text(np.artist.isEmpty ? np.album : np.artist).font(d.pro(11.5)).foregroundStyle(palette.fg2).lineLimit(1)
+            if info.size == .large {
+                HStack {
+                    Text(WidgetFormat.duration(np.elapsed(at: now) ?? 0))
+                    Spacer(minLength: 0)
+                    Text(WidgetDesign.trackLength(np.duration))
+                }
+                .font(d.pro(10)).monospacedDigit().foregroundStyle(palette.fg2)
+                .padding(.top, d(5))
+            }
+            HStack(spacing: d(6)) {
+                if info.size == .medium {
+                    WidgetIconButton(systemName: playIcon, label: playLabel, size: d(22), iconSize: d(8.5),
+                                     foreground: palette.fg, background: palette.tile) { model.send(.togglePlayPause) }
+                }
+                progressBar(np, progress: progress, palette: palette, d: d)
+            }
+            .padding(.top, d(4))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// L: 32 pt play button over two 28 × 26 skip capsules, in a 62 pt column.
+    private func largeControls(playIcon: String, playLabel: String, palette: WidgetPalette, d: DesignScale) -> some View {
+        VStack(spacing: d(4)) {
+            WidgetIconButton(systemName: playIcon, label: playLabel, size: d(32), iconSize: d(11.5),
+                             foreground: palette.fg, background: palette.tile) { model.send(.togglePlayPause) }
+            HStack(spacing: d(4)) {
+                skipButton("backward.fill", "Previous track", palette, d: d) { model.send(.previousTrack) }
+                skipButton("forward.fill", "Next track", palette, d: d) { model.send(.nextTrack) }
+            }
+        }
+        .frame(width: d(62))
+    }
+
     /// Progress bar; click to seek when the duration is known.
-    private func progressBar(_ np: NowPlayingInfo, progress: Double, palette: WidgetPalette) -> some View {
+    private func progressBar(_ np: NowPlayingInfo, progress: Double, palette: WidgetPalette, d: DesignScale) -> some View {
         GeometryReader { geo in
-            BarGauge(progress: progress, color: palette.fg, track: palette.track, height: 4)
+            BarGauge(progress: progress, color: palette.fg, track: palette.track, height: d(4))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { location in
-                    guard let d = np.duration, d > 0, geo.size.width > 0 else { return }
-                    model.seek(to: d * Double(location.x / geo.size.width))
+                    guard let duration = np.duration, duration > 0, geo.size.width > 0 else { return }
+                    model.seek(to: duration * Double(location.x / geo.size.width))
                 }
         }
-        .frame(height: 10)
+        .frame(height: d(10))
         .accessibilityElement()
         .accessibilityLabel("Playback position")
         .accessibilityValue(WidgetFormat.percent(progress))
     }
 
-    private func skipButton(_ symbol: String, _ label: String, _ palette: WidgetPalette, action: @escaping () -> Void) -> some View {
+    private func skipButton(_ symbol: String, _ label: String, _ palette: WidgetPalette, d: DesignScale,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(palette.fg)
-                .frame(width: 28, height: 26)
+            Image(systemName: symbol).font(.system(size: d(9.5), weight: .bold)).foregroundStyle(palette.fg)
+                .frame(width: d(28), height: d(26))
                 .background(Capsule().fill(palette.tile))
                 .contentShape(Capsule())
         }
@@ -138,21 +184,23 @@ struct NowPlayingWidget: View {
         .accessibilityLabel(label)
     }
 
-    private func emptyState(_ palette: WidgetPalette, icon: String) -> some View {
+    /// Not designed on the canvas: keeps the M/L geometry (62 pt tile, title
+    /// and subtitle type) so the tile doesn't jump when music starts.
+    private func emptyState(_ palette: WidgetPalette, d: DesignScale, icon: String, subtitle: String) -> some View {
         WidgetCanvas { _ in
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(palette.tile)
-                    .frame(width: 62, height: 62)
-                    .overlay(Image(systemName: icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(palette.fg2))
+            HStack(spacing: d(10)) {
+                RoundedRectangle(cornerRadius: d(11), style: .continuous).fill(palette.tile)
+                    .frame(width: d(62), height: d(62))
+                    .overlay(Image(systemName: icon).font(.system(size: d(22), weight: .semibold)).foregroundStyle(palette.fg2))
                 if info.size != .small {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Not Playing").font(.pro(13.5, .semibold)).foregroundStyle(palette.fg)
-                        Text("Music or Spotify").font(.pro(11.5)).foregroundStyle(palette.fg2)
+                    VStack(alignment: .leading, spacing: d(1)) {
+                        Text("Not Playing").font(d.pro(13.5, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
+                        Text(subtitle).font(d.pro(11.5)).foregroundStyle(palette.fg2).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, d(9))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
         }
     }
