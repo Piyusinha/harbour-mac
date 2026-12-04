@@ -87,12 +87,17 @@ public enum DockItemContent: Codable, Hashable, Sendable {
     case spacer
     case widget(WidgetInstance)
     case extensionItem(ExtensionItemReference)
+    /// A minimised window shown as a small card before Trash (only when
+    /// "Minimise windows into application icon" is off). Live state: produced by
+    /// `DockLayoutEngine`, never stored (`DockEditor` drops it).
+    case minimizedWindow(MinimizedWindowReference)
 
     public var isWidget: Bool { if case .widget = self { return true }; return false }
     public var isTrash: Bool { if case .trash = self { return true }; return false }
     public var isDivider: Bool { if case .divider = self { return true }; return false }
+    public var isMinimizedWindow: Bool { if case .minimizedWindow = self { return true }; return false }
     /// Things that are "fixed furniture" and cannot be removed in edit mode.
-    public var isRemovable: Bool { !isTrash }
+    public var isRemovable: Bool { !isTrash && !isMinimizedWindow }
 }
 
 /// One slot in the dock.
@@ -125,6 +130,7 @@ public struct DockItem: Codable, Hashable, Identifiable, Sendable {
         case .spacer: return "Spacer"
         case .widget(let w): return w.kind
         case .extensionItem(let e): return e.name
+        case .minimizedWindow(let w): return w.title
         }
     }
 

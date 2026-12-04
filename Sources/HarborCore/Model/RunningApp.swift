@@ -39,10 +39,14 @@ public struct AppDecoration: Hashable, Sendable {
     public var isLaunching: Bool
     /// 0...1 progress from a download or an extension ("live progress").
     public var progress: Double?
+    /// Live status pill set by an extension ("Exporting · 42 %", a call timer, a build result).
+    public var status: AppStatus?
 
-    public init(isRunning: Bool = false, isActive: Bool = false, badge: String? = nil, needsAttention: Bool = false, isLaunching: Bool = false, progress: Double? = nil) {
+    public init(isRunning: Bool = false, isActive: Bool = false, badge: String? = nil, needsAttention: Bool = false, isLaunching: Bool = false,
+                progress: Double? = nil, status: AppStatus? = nil) {
         self.isRunning = isRunning; self.isActive = isActive; self.badge = badge
         self.needsAttention = needsAttention; self.isLaunching = isLaunching; self.progress = progress
+        self.status = status
     }
 
     public static let none = AppDecoration()

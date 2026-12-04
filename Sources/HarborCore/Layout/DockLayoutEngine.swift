@@ -31,13 +31,15 @@ public struct DockLayoutEngine: Sendable {
                      badges: [String: String] = [:],
                      attention: Set<String> = [],
                      progress: [String: Double] = [:],
+                     statuses: [String: AppStatus] = [:],
+                     minimizedWindows: [MinimizedWindowReference] = [],
                      showWidgets: Bool = true) -> [[DockEntry]] {
         func decoration(for ref: AppReference) -> AppDecoration {
             let match = running.first { $0.matches(ref) }
             let key = ref.bundleIdentifier ?? ref.path ?? ""
             return AppDecoration(isRunning: match != nil, isActive: match?.isActive ?? false, badge: badges[key],
                                  needsAttention: attention.contains(key), isLaunching: match.map { !$0.isFinishedLaunching } ?? false,
-                                 progress: progress[key])
+                                 progress: progress[key], status: statuses[key].flatMap { $0.isEmpty ? nil : $0 })
         }
 
         // Pinned apps up to the first divider/stack/trash form the "apps" section;
@@ -65,6 +67,18 @@ public struct DockLayoutEngine: Sendable {
         }
         if tailStart == layout.apps.count && layout.showRunningApps {
             appEntries.append(contentsOf: transientEntries(running: running, pinned: pinnedRefs + folderRefs, decoration: decoration))
+        }
+
+        if !minimizedWindows.isEmpty {
+            let place = MinimizedWindowShelf.placement(in: appEntries.map(\.item.content))
+            var cards = minimizedWindows.map {
+                DockEntry(item: DockItem(id: $0.entryID, content: .minimizedWindow($0), isPinned: false), isTransient: true, shelf: .apps)
+            }
+            if place.needsDivider {
+                let divider = DockItem(id: UUID.deterministic(from: "minimized-windows-divider"), content: .divider, isPinned: false)
+                cards.insert(DockEntry(item: divider, isTransient: true, shelf: .apps), at: 0)
+            }
+            appEntries.insert(contentsOf: cards, at: place.index)
         }
 
         let widgetEntries = showWidgets ? layout.widgets.map { DockEntry(item: $0, shelf: .widgets) } : []

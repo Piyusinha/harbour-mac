@@ -210,3 +210,17 @@ public final class InMemoryKeyValueStore: KeyValueStoring {
 }
 
 public enum FakeServiceError: Error, Equatable { case unavailable, notAuthorized }
+
+public final class FakeHotKeyService: GlobalHotKeyRegistering {
+    public private(set) var registered: [HotKeyCombo: () -> Void] = [:]
+    /// Combos that fail with `alreadyTaken`.
+    public var taken: Set<HotKeyCombo> = []
+    public init() {}
+    public func register(_ combo: HotKeyCombo, handler: @escaping () -> Void) throws -> HarborSubscription {
+        if taken.contains(combo) || registered[combo] != nil { throw HotKeyError.alreadyTaken(combo.displayString) }
+        registered[combo] = handler
+        return HarborSubscription { [weak self] in self?.registered[combo] = nil }
+    }
+    /// Simulates a key press.
+    public func press(_ combo: HotKeyCombo) { registered[combo]?() }
+}

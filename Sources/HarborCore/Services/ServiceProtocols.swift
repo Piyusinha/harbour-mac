@@ -105,6 +105,13 @@ public protocol LaunchAtLoginControlling: AnyObject {
     func setEnabled(_ enabled: Bool) throws
 }
 
+/// System-wide keyboard shortcuts (Carbon `RegisterEventHotKey` on macOS).
+public protocol GlobalHotKeyRegistering: AnyObject {
+    /// Registers `combo`; `handler` runs on the main thread when it is pressed.
+    /// Cancel the subscription to unregister. Throws `HotKeyError`.
+    func register(_ combo: HotKeyCombo, handler: @escaping () -> Void) throws -> HarborSubscription
+}
+
 /// Simple per-extension key-value storage.
 public protocol KeyValueStoring: AnyObject {
     func value(forKey key: String) -> JSONValue?

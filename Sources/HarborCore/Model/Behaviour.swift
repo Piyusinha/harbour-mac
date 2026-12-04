@@ -48,13 +48,15 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
     /// Clicking an app whose windows are all minimised brings the last one back
     /// (macOS "Minimise windows into application icon").
     public var minimizeIntoIcon: Bool
+    /// System-wide shortcuts: ⌥⌘D shows/hides Harbor, ⌥⇧⌘D toggles edit mode.
+    public var globalHotKeys: Bool
 
     public init(position: DockPosition = .bottom, hideSystemDock: Bool = true, autoHide: AutoHideMode = .fullScreenOnly,
                 revealDelay: Double = 0.15, hideDelay: Double = 0.6, multiDisplay: MultiDisplayMode = .mainOnly,
                 launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, previewHoverDelay: Double = 0.45,
                 clickAction: ClickAction = .activate, bounceOnLaunch: Bool = true, bounceOnAttention: Bool = true,
                 showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8,
-                minimizeIntoIcon: Bool = true) {
+                minimizeIntoIcon: Bool = true, globalHotKeys: Bool = true) {
         self.position = position; self.hideSystemDock = hideSystemDock; self.autoHide = autoHide
         self.revealDelay = revealDelay; self.hideDelay = hideDelay; self.multiDisplay = multiDisplay
         self.launchAtLogin = launchAtLogin; self.windowPreviewsOnHover = windowPreviewsOnHover
@@ -63,6 +65,7 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
         self.showInAllSpaces = showInAllSpaces; self.keepAboveFullScreen = keepAboveFullScreen
         self.reduceMotion = reduceMotion; self.edgeOffset = edgeOffset
         self.minimizeIntoIcon = minimizeIntoIcon
+        self.globalHotKeys = globalHotKeys
     }
 
     public static let `default` = DockBehaviour()
@@ -90,5 +93,6 @@ extension DockBehaviour {
         reduceMotion = try c.decodeIfPresent(Bool.self, forKey: .reduceMotion) ?? d.reduceMotion
         edgeOffset = try c.decodeIfPresent(Double.self, forKey: .edgeOffset) ?? d.edgeOffset
         minimizeIntoIcon = try c.decodeIfPresent(Bool.self, forKey: .minimizeIntoIcon) ?? d.minimizeIntoIcon
+        globalHotKeys = try c.decodeIfPresent(Bool.self, forKey: .globalHotKeys) ?? d.globalHotKeys
     }
 }
