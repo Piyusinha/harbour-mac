@@ -97,3 +97,58 @@ existentials captured by `Task.detached`/`@Sendable` callbacks; drop routing whe
 released over an app tile (tiles only accept files, so the drop may be refused rather than falling
 through to the dock body); `.sheet`/`.popover` focus in the borderless panel; overload resolution for
 `.named(...)` coordinate spaces is assumed to behave as in common SwiftUI code.
+
+## Design fidelity (canvas `66675ca0…`: Dock, AppIcon, Main, Styles, States, LiveDock boards)
+Every visible difference found between the boards and the code, and what happened to it.
+
+Fixed
+- **Slab padding/rim**: canvas pads `pad / pad / pad+2` (extra 2 pt on the edge side for the
+  running dots) with a 1 pt border *outside* the padding. Code had symmetric `pad` and counted the
+  rim inside. `DockSceneLayout` and `DockGeometry.Metrics` now add `rimWidth` (1) on every side and
+  `edgeExtraPadding` (2) on the edge side (tested). Applied on left/right docks too (dots sit there).
+- **Slab shadow** `0 24px 60px` had y = 12 → 24; pop-up shadow likewise. Slab inner rim was
+  0.55/0.15 → canvas 0.65 top / 0.18 bottom. Pop-ups lacked the `inset 0 1px 0 white 50 %` highlight.
+- **Tooltip** lacked its `blur(20px)` backdrop; now a visual-effect layer under the 82 % fill.
+  Label appears 80 ms after hover settles (States: "Hover") instead of immediately.
+- **Text colours** approximated #1C1C1E / #6C6C70; now exact.
+- **Launch bounce**: canvas is three decaying hops of 22/13/6 pt (60 pt icon) at 170 ms up/down;
+  code hopped 42 % of the icon every 620 ms. `BounceAnimation` now uses the canvas hops (period
+  0.34 s), repeating while launching; attention runs the three hops once (tested). Launch timeout
+  lands on a hop boundary.
+- **Badge**: canvas pill is `round(0.32 s)` tall, `round(0.19 s)` SF Pro semibold (not rounded),
+  `round(0.07 s)` side padding, offset `0.06 s` up *and* right, no white rim, capped at 99+ (States).
+  Code used 0.34 s/0.2 s rounded font, 0.04 s vertical offset, a rim and no cap. Now
+  `DockIconDecorationMetrics` + `DockBadgeText` (tested).
+- **Progress ring** was 50 % of the icon with a 6.5 % stroke; canvas is 22.5/56 with a 3/56 stroke.
+  **Progress bar** insets now 7/56 sides, 5/56 bottom (tested).
+- **Folder tile**: canvas is a full-size squircle of white 32 % over a blur, 3×3 grid with 13 %
+  padding and 4.5 % gaps, the standard icon shadow. Code drew an 84 % inset tile at white 55 %.
+- **Remove button**: SF "minus" glyph → canvas 6 × 1.5 pt white bar on the 20 pt graphite circle.
+- **Drag lift** (States): scale 1.1, −6°, `0 14px 18px` 35 % shadow (was 1.08, no tilt).
+  **Drop target** glows blue and grows to 1.15 (was a black 18 % overlay).
+- **Stack fan**: canvas puts thumbnails (34 pt, r 7) on the stack side with a dark
+  `rgba(30,30,34,.72)` r 7 label beyond, tilting 3/6/9/12° and stepping out 0/4/10/18 pt at a 36 pt
+  pitch. Code had 46 pt icons left, black 55 % capsules, quadratic offset (`StackFanGeometry`, tested).
+- **Stack list footer**: system `Divider` → 1 pt `popLine` hairline with canvas spacing; folder pop-up
+  bottom padding 14 (was 16).
+- **Window previews**: canvas has no title row and exactly one blue 3 pt ring (frontmost, or the
+  hovered card); code had an app-name title and a ring only on hover. Placeholder card fill is white.
+- **Right-click menus** (LiveDock): "Options" and "View content as" are section headers, not
+  submenus; widget menu starts with the widget name.
+- Pop-up gap is the canvas 22 pt on every edge (was 18 on vertical docks); magnify spring 160 ms.
+
+Already matching: material fills/borders/dividers/dots for light/dark/clear/tinted, gap 0.16 s,
+padding 0.17 s, row gap 0.22 s, radius = widget radius + padding, divider 0.7 s × 1 pt,
+dot 4 pt at 0.12 s, tooltip 13 pt/r 8/4×10, folder pop-up 316 wide r 28 with 4 columns and 52 pt
+icons, stack pop-up 272 r 24, remove buttons 20 pt at −7/−7, wiggle ±1.3°, badges hidden and dots
+hidden in edit mode, preview cards 200 × 128 r 12 in a r 26 container with 14 pt padding.
+
+Left (need data or features outside this scope)
+- Folder pop-up "Open in Files" footer: `AppFolder` is a virtual app group with no folder path.
+- LiveDock status pills above the dock ("Exporting · 42 %", call timer, build tick/cross chip):
+  `AppDecoration` only carries `progress`; needs a label/state field in HarborCore models + SDK.
+- Minimised windows shown as small cards in the dock after a divider (LiveDock): needs a window
+  feed in `DockStore`.
+- Wiggle is an oscillation (system-like) rather than the canvas's static ±1.3° tilt.
+- macOS 26 native glass tints are an approximation of the CSS fills; check on Tahoe.
+- Context-menu shortcuts (⌘N, ⌘H, ⌘Q) and "New Window"/"Open at Login" items are not wired.
