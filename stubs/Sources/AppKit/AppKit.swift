@@ -500,13 +500,13 @@ open class NSWindow: NSResponder, NSAppearanceCustomization, NSUserInterfaceItem
     public enum OrderingMode: Int, Sendable { case above = 1, below = -1, out = 0 }
     public enum ToolbarStyle: Int, Sendable { case automatic, expanded, preference, unified, unifiedCompact }
 
-    public static let didBecomeKeyNotification = Notification.Name("NSWindowDidBecomeKeyNotification")
-    public static let didResignKeyNotification = Notification.Name("NSWindowDidResignKeyNotification")
-    public static let willCloseNotification = Notification.Name("NSWindowWillCloseNotification")
-    public static let didMoveNotification = Notification.Name("NSWindowDidMoveNotification")
-    public static let didResizeNotification = Notification.Name("NSWindowDidResizeNotification")
-    public static let didChangeScreenNotification = Notification.Name("NSWindowDidChangeScreenNotification")
-    public static let didChangeOcclusionStateNotification = Notification.Name("NSWindowDidChangeOcclusionStateNotification")
+    nonisolated public static let didBecomeKeyNotification = Notification.Name("NSWindowDidBecomeKeyNotification")
+    nonisolated public static let didResignKeyNotification = Notification.Name("NSWindowDidResignKeyNotification")
+    nonisolated public static let willCloseNotification = Notification.Name("NSWindowWillCloseNotification")
+    nonisolated public static let didMoveNotification = Notification.Name("NSWindowDidMoveNotification")
+    nonisolated public static let didResizeNotification = Notification.Name("NSWindowDidResizeNotification")
+    nonisolated public static let didChangeScreenNotification = Notification.Name("NSWindowDidChangeScreenNotification")
+    nonisolated public static let didChangeOcclusionStateNotification = Notification.Name("NSWindowDidChangeOcclusionStateNotification")
 
     public init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) { super.init() }
     public init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool, screen: NSScreen?) { super.init() }
@@ -656,13 +656,13 @@ open class NSApplication: NSResponder {
     public struct PresentationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let autoHideDock = PresentationOptions(rawValue: 1 << 0), hideDock = PresentationOptions(rawValue: 1 << 1), autoHideMenuBar = PresentationOptions(rawValue: 1 << 2), hideMenuBar = PresentationOptions(rawValue: 1 << 3), fullScreen = PresentationOptions(rawValue: 1 << 10) }
 
-    public static let didBecomeActiveNotification = Notification.Name("NSApplicationDidBecomeActiveNotification")
-    public static let didResignActiveNotification = Notification.Name("NSApplicationDidResignActiveNotification")
-    public static let didFinishLaunchingNotification = Notification.Name("NSApplicationDidFinishLaunchingNotification")
-    public static let willTerminateNotification = Notification.Name("NSApplicationWillTerminateNotification")
-    public static let didChangeScreenParametersNotification = Notification.Name("NSApplicationDidChangeScreenParametersNotification")
-    public static let didHideNotification = Notification.Name("NSApplicationDidHideNotification")
-    public static let didUnhideNotification = Notification.Name("NSApplicationDidUnhideNotification")
+    nonisolated public static let didBecomeActiveNotification = Notification.Name("NSApplicationDidBecomeActiveNotification")
+    nonisolated public static let didResignActiveNotification = Notification.Name("NSApplicationDidResignActiveNotification")
+    nonisolated public static let didFinishLaunchingNotification = Notification.Name("NSApplicationDidFinishLaunchingNotification")
+    nonisolated public static let willTerminateNotification = Notification.Name("NSApplicationWillTerminateNotification")
+    nonisolated public static let didChangeScreenParametersNotification = Notification.Name("NSApplicationDidChangeScreenParametersNotification")
+    nonisolated public static let didHideNotification = Notification.Name("NSApplicationDidHideNotification")
+    nonisolated public static let didUnhideNotification = Notification.Name("NSApplicationDidUnhideNotification")
 
     open class var shared: NSApplication { fatalError() }
     open var delegate: NSApplicationDelegate? { get { nil } set {} }

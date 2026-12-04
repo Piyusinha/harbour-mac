@@ -7,8 +7,10 @@ presets, an edit mode with a widget gallery, and a plug-in system for new widget
 > **Status (morning of 2026-12-05): first complete draft, never compiled on a Mac.**
 > The code was written overnight in a Linux cloud container. `HarborCore` (the domain logic)
 > compiles and its **194 unit tests pass** on Linux with Swift 6.0.3. Every other file
-> (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has only been **syntax-checked** and
-> reviewed by hand in two passes (about 40 fixes). Expect a round of compile fixes on the first macOS build.
+> (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has been **syntax-checked**, reviewed by
+> hand in two passes (about 40 fixes), and **type-checked against hand-written SDK stand-ins**
+> (`scripts/stub-typecheck.sh`; the stubs are from memory, so this is not a macOS build).
+> Expect a round of compile fixes on the first macOS build.
 
 ## Build and run
 
@@ -31,6 +33,7 @@ brew install xcodegen && xcodegen && open Harbor.xcodeproj
 
 # Tests
 swift test                    # HarborCore tests (also run on Linux: scripts/linux-check.sh)
+scripts/stub-typecheck.sh     # Linux only: type-check every module against SDK stand-ins (stubs/)
 ```
 
 On first launch Harbor shows onboarding (preset, look, permissions, hide the system Dock).

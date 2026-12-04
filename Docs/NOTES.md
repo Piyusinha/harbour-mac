@@ -6,6 +6,8 @@ Running log kept while building Harbor overnight (2026-12-04/05). Newest at the 
 - Built in a Linux cloud container without Xcode. `HarborCore` is compiled and unit-tested with
   Swift 6.0.3 on Linux. Every other module is only **syntax-checked** (`swiftc -parse`), not
   type-checked: expect some compile errors on first macOS build. See README "Known issues".
+- Since then every module is also type-checked against hand-written SDK stand-ins
+  (`scripts/stub-typecheck.sh`, `stubs/`); see Docs/notes/stub-typecheck.md for limits.
 
 ## Open-source research (inspiration, no GPL code copied)
 - **DockDoor** (GPL-3, ejbills/DockDoor): dock hover window previews. Uses AX to list windows,
