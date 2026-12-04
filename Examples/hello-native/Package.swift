@@ -8,7 +8,8 @@ import PackageDescription
 let package = Package(
     name: "HelloWidget",
     platforms: [.macOS(.v14)],
-    dependencies: [.package(path: "../..")],   // the Harbor repository
+    // `name:` lets `.product(package: "Harbor")` resolve whatever the clone folder is called.
+    dependencies: [.package(name: "Harbor", path: "../..")],   // the Harbor repository
     targets: [
         .target(name: "HelloWidget", dependencies: [.product(name: "HarborSDK", package: "Harbor")]),
     ]
