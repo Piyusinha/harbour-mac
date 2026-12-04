@@ -95,3 +95,76 @@ Remaining risks:
   thread; if scripts misbehave, move `scriptQueue` work back to `DispatchQueue.main`.
 - Now Playing still starts while only the pet is visible and never stops (shared model, no demand count).
 
+
+## Design fidelity
+
+Compared against the canvas (`project/Widget.dc.html`, catalog board `project/Widgets.dc.html`), every
+family at S/M/L (80/172/264 × 80 at an 80 pt unit) in light/dark/glass. "Fixed" items are in code now.
+
+All widgets
+- Scaling: `WidgetCanvas` laid content out at 80 pt and enlarged it with `scaleEffect`, which scales
+  rendered text as a bitmap (soft type at large icon sizes). Fixed: content is laid out at its final size;
+  every canvas length and font goes through `DesignScale` (`WidgetRenderInfo.scale` × 72/80, i.e. unit/80,
+  see `WidgetDesign.designScale`), fonts through the SDK's `Font.widgetText`/`widgetRounded(scale:)`.
+- Letter spacing used fixed points (0.5/0.6); now em × size from the canvas (`DesignScale.tracking`).
+- Rings were drawn edge to edge with a 6 pt stroke; the canvas uses a 40-unit viewBox, r = 16, stroke 4
+  (4.5 for L stats), i.e. path 80 % of the box. Fixed in `RingGauge` (`WidgetDesign.Ring`).
+- Left: tile backgrounds/shadows per tone come from `HarborDesign.WidgetToneBackground` (outside this
+  scope). Its light fill is a white→#F2F2F7 gradient and the dark fill a #2C2C30→#1C1C1E gradient; the
+  canvas uses flat rgba(255,255,255,0.9) / rgba(28,28,30,0.92) and no drop shadow on glass. Corner radius
+  (25 % of the height) matches.
+
+Analog clock
+- S/M/L layout, face, ticks, hands and seconds hand matched already.
+- M: the AM/PM suffix was SF Pro regular; canvas inherits rounded 600. Fixed.
+- L: up to three world clocks could be listed; the canvas shows two (London, Tokyo). Fixed (max 2).
+
+Digital clock
+- S caption ("PM · THU") and the tile's AM/PM label were SF Pro; the canvas block is SF Rounded. Fixed.
+- Tracking −0.02em on the S time, tiles 73 × 62 / 11 pt corners / 44 pt bold, hairline at 31 pt: matched.
+
+Now Playing
+- Placeholder artwork radii were fixed 30/40 pt and layered differently from the CSS (warm highlight on
+  top). Fixed: stops at 42 %/58 % of the tile, warm highlight above the violet glow.
+- S play button lacked the frosted blur (backdrop-filter). Fixed (ultra-thin material under 30 % white).
+- Icon glyphs were larger than the canvas SVGs (S 14, M 11, L 15, skip 13 pt boxes). Fixed.
+- L showed "0:00" as the length when the player reports none; now "–:––" (`WidgetDesign.trackLength`).
+- Empty/loading state (not on the canvas): keeps the 62 pt tile and the title/subtitle type sizes.
+
+Calendar
+- The date column used SwiftUI's natural line height (~1.2) instead of CSS line-height 1, so it stood
+  ~12 pt taller. Fixed by framing each line to its font size.
+- Week strip distributed circles evenly; the canvas uses space-between (edge to edge). Fixed.
+- Event bars used 1.5 pt corners; canvas 2 pt on a 3 pt bar (capsule). Fixed.
+- Without the calendar permission the widget said "No more events today" and reported `.ready`; it now
+  says access is off and reports `.error`. Empty day: "No more events / Enjoy the rest of today".
+- Left: the canvas shows absolute times ("2:00 PM"); we keep relative text for soon events ("in 15 min").
+
+Weather
+- Sky followed only the forecast's day/night; the canvas draws the night sky in the dark tone. Fixed:
+  night sky in the dark tone or at night (`WidgetDesign.weatherUsesNightSky`).
+- Icons: S 18 pt (was 15), M 48 pt (was 40), L 20 pt boxes; symbols are now sized to the box.
+- M/L subtitle always read "Condition · H L" and got squeezed; now the long form only when it fits,
+  else the bare condition, as on the canvas ("Mostly Sunny"). Hourly labels are "8PM" (no space).
+- Hourly columns are spread edge to edge (space-between) instead of equal widths.
+- Loading showed "Loading…" text; now a redacted skeleton of the real layout.
+- Left: hourly icons still approximate day as 06–18 local (no hourly `is_day` in `WeatherReport.Hour`,
+  outside this scope); the canvas's dark tone uses moon icons for all hours.
+
+System stats
+- Rings: see "All widgets". L temperature ring progress used °C/100; the canvas uses °C × 1.2 %. Fixed
+  (`WidgetDesign.temperatureRingFraction`).
+- M "Temp" row showed "47°"; the canvas shows "47°C". Fixed (L ring keeps "47°").
+- Loading/permission placeholder ring was centred in M/L; it now sits where the CPU ring will appear.
+- Single-metric variants (`cpu`, `memory`, …) are not on the canvas; they reuse the S ring.
+
+Focus timer
+- L had Skip and Reset pills; the canvas has only Reset and the extra pill overflowed 264 pt. Fixed:
+  Reset only, Skip is an accessibility action.
+- Ring stroke and pill geometry (24 pt start/pause, 22 pt reset) now scale with the unit.
+
+Pixel pet / GIF
+- L Feed pill was placed with a guessed 52 pt width; now pinned top-right with the canvas's 9 pt inset.
+- L walk range ended 12 pt from the right; the canvas stops at x 205 (20 pt). Fixed.
+- Sprite, sand, text and Feed geometry now scale with the unit (pixel = 3 canvas pt).
+- GIF: same full-bleed frame; the chooser prompt now scales.
