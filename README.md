@@ -8,7 +8,7 @@ presets, an edit mode with a widget gallery, and a plug-in system for new widget
 > The code was written overnight in a Linux cloud container. `HarborCore` (the domain logic)
 > compiles and its **194 unit tests pass** on Linux with Swift 6.0.3. Every other file
 > (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has only been **syntax-checked** and
-> reviewed by hand twice. Expect a round of compile fixes on the first macOS build.
+> reviewed by hand in two passes (about 40 fixes). Expect a round of compile fixes on the first macOS build.
 
 ## Build and run
 
@@ -146,8 +146,8 @@ Behaviour to verify:
 - Maximised windows can extend under the dock: macOS lets no third-party app reserve screen space.
 - Badges come from the hidden system Dock via Accessibility; "needs attention" isn't available.
 - If `~/.Trash` can't be read, Trash state is polled from Finder every 30 s (Automation prompt).
-- Now Playing's AppleScript fallback runs on the main thread every 2 s while Music/Spotify run.
-- Dragging a widget from the gallery onto the dock isn't wired yet; use the Add button.
+- Now Playing's AppleScript fallback polls every 2 s on a background queue while Music/Spotify run.
+- Dropping a gallery widget exactly over an app icon may be refused; drop it on empty dock space.
 - Per-widget settings for units, city and focus durations fall back to the extension-wide values.
 - After a crash the watchdog removes the long auto-hide delay; full restore happens on next launch.
 - A rebuilt native extension bundle loads only after restarting Harbor.
