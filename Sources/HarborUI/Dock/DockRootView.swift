@@ -70,7 +70,7 @@ public struct DockRootView: View {
         }
     }
 
-    private func scene(rows: [[DockEntry]], metrics: DockGeometry.Metrics) -> DockSceneLayout {
+    private func sceneLayout(rows: [[DockEntry]], metrics: DockGeometry.Metrics) -> DockSceneLayout {
         let items = rows.map { row in
             row.map { e in
                 DockSceneLayout.Item(mainExtent: mainExtent(e.item.content, metrics: metrics),
@@ -97,57 +97,68 @@ public struct DockRootView: View {
 
     public var body: some View {
         GeometryReader { geo in
-            let rows = store.rows(forDisplay: displayID)
-            let rowMode = store.space(forDisplay: displayID).layout.rowMode
-            let metrics = fittedMetrics(rows: rows, rowMode: rowMode)
-            let layout = scene(rows: rows, metrics: metrics)
-            let style = DockTileStyle(appearance: appearance, palette: palette, metrics: metrics, position: position,
-                                      isEditing: store.isEditing, reduceMotion: reduceMotion)
-
-            ZStack(alignment: .topLeading) {
-                dockBody(layout: layout, metrics: metrics)
-
-                ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
-                    ForEach(Array(row.enumerated()), id: \.element.id) { i, entry in
-                        if layout.items.indices.contains(r), layout.items[r].indices.contains(i) {
-                            itemView(entry: entry, row: r, index: i, rect: layout.items[r][i], scale: layout.scales[r][i],
-                                     style: style, layout: layout, rows: rows)
-                        }
-                    }
-                }
-
-                tooltip(layout: layout, rows: rows)
-                popupLayer(layout: layout, rows: rows)
-                editToolbar(layout: layout)
-            }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            .coordinateSpace(name: DockCoordinateSpace.panel)
-            .contentShape(Rectangle())
-            .onContinuousHover(coordinateSpace: .named(DockCoordinateSpace.panel)) { phase in
-                switch phase {
-                case .active(let p): model.pointer = p
-                case .ended: model.pointer = nil; model.scheduleClosePreviews()
-                }
-            }
-            .animation(reduceMotion ? nil : DesignTokens.Motion.magnify, value: layout)
-            .animation(reduceMotion ? .easeInOut(duration: 0.15) : DesignTokens.Motion.reveal, value: bridge.isRevealed)
-            .onPreferenceChange(InteractiveRegionsKey.self) { floatingRegions = $0 }
-            .onChange(of: regions(layout: layout), initial: true) { _, new in bridge.report(regions: new) }
-            .onChange(of: pinnedOpen, initial: true) { _, new in bridge.report(pinnedOpen: new) }
-            .onChange(of: hoveredEntryID(layout: layout, rows: rows)) { _, newID in
-                handleHoverChange(newID, rows: rows)
-            }
-            .onChange(of: store.attention, initial: true) { _, new in
-                model.syncAttention(behaviour.bounceOnAttention ? new : [])
-            }
-            .onChange(of: store.runningApps) { _, _ in settleLaunchBounces(rows: rows) }
-            .onChange(of: geo.size, initial: true) { _, s in measuredSize = s }
-            .onChange(of: store.isEditing) { _, editing in if !editing { model.close() } }
-            .sheet(isPresented: $model.showingGallery) {
-                WidgetGallerySheet(store: store, registry: registry, isPresented: $model.showingGallery)
-            }
+            scene(size: geo.size)
         }
         .environment(\.colorScheme, palette.colorScheme)
+    }
+
+    /// The whole dock scene for a panel of `size` (split out of `body` to keep
+    /// type-checking fast).
+    @ViewBuilder private func scene(size: CGSize) -> some View {
+        let rows = store.rows(forDisplay: displayID)
+        let rowMode = store.space(forDisplay: displayID).layout.rowMode
+        let metrics = fittedMetrics(rows: rows, rowMode: rowMode)
+        let layout = sceneLayout(rows: rows, metrics: metrics)
+        let style = DockTileStyle(appearance: appearance, palette: palette, metrics: metrics, position: position,
+                                  isEditing: store.isEditing, reduceMotion: reduceMotion)
+
+        ZStack(alignment: .topLeading) {
+            dockBody(layout: layout, metrics: metrics)
+
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                ForEach(Array(row.enumerated()), id: \.element.id) { i, entry in
+                    if layout.items.indices.contains(r), layout.items[r].indices.contains(i) {
+                        itemView(entry: entry, row: r, index: i, rect: layout.items[r][i], scale: layout.scales[r][i],
+                                 style: style, layout: layout, rows: rows)
+                    }
+                }
+            }
+
+            tooltip(layout: layout, rows: rows)
+            popupLayer(layout: layout, rows: rows)
+            editToolbar(layout: layout)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .coordinateSpace(name: DockCoordinateSpace.panel)
+        .contentShape(Rectangle())
+        .onContinuousHover(coordinateSpace: .named(DockCoordinateSpace.panel)) { phase in
+            switch phase {
+            case .active(let p): model.pointer = p
+            case .ended: model.pointer = nil; model.scheduleClosePreviews()
+            }
+        }
+        .animation(reduceMotion ? nil : DesignTokens.Motion.magnify, value: layout)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : DesignTokens.Motion.reveal, value: bridge.isRevealed)
+        .onPreferenceChange(InteractiveRegionsKey.self) { floatingRegions = $0 }
+        .onChange(of: regions(layout: layout), initial: true) { _, new in bridge.report(regions: new) }
+        .onChange(of: pinnedOpen, initial: true) { _, new in bridge.report(pinnedOpen: new) }
+        .onChange(of: hoveredEntryID(layout: layout, rows: rows)) { _, newID in
+            handleHoverChange(newID, rows: rows)
+        }
+        .onChange(of: store.attention, initial: true) { _, new in
+            model.syncAttention(behaviour.bounceOnAttention ? new : [])
+        }
+        .onChange(of: store.runningApps) { _, _ in settleLaunchBounces(rows: rows) }
+        .onChange(of: size, initial: true) { _, s in measuredSize = s }
+        .onChange(of: store.isEditing) { _, editing in if !editing { model.close() } }
+        .onChange(of: bridge.pointerInside) { _, inside in
+            // The panel stops receiving events once the pointer leaves the
+            // dock, so hover-ended may never arrive; the host tells us instead.
+            if !inside { model.pointer = nil; model.scheduleClosePreviews() }
+        }
+        .sheet(isPresented: $model.showingGallery) {
+            WidgetGallerySheet(store: store, registry: registry, isPresented: $model.showingGallery)
+        }
     }
 
     private var pinnedOpen: Bool { store.isEditing || model.isPinnedOpen }
@@ -371,19 +382,20 @@ public struct DockRootView: View {
 
     @ViewBuilder private func editToolbar(layout: DockSceneLayout) -> some View {
         if store.isEditing {
-            let body = layout.body
-            let anchor: CGPoint
-            switch position {
-            case .bottom: anchor = CGPoint(x: body.midX, y: body.minY - 16)
-            case .left: anchor = CGPoint(x: body.maxX + 16, y: body.minY)
-            case .right: anchor = CGPoint(x: body.minX - 16, y: body.minY)
-            }
-            anchored(at: anchor, alignment: position == .bottom ? .bottom : (position == .left ? .topLeading : .topTrailing)) {
+            anchored(at: toolbarAnchor(body: layout.body), alignment: position == .bottom ? .bottom : (position == .left ? .topLeading : .topTrailing)) {
                 EditModeToolbar(store: store, registry: registry)
                     .dockInteractiveRegion()
             }
             .transition(.opacity.combined(with: .move(edge: position == .bottom ? .bottom : .top)))
             .zIndex(30)
+        }
+    }
+
+    private func toolbarAnchor(body: Rect) -> CGPoint {
+        switch position {
+        case .bottom: return CGPoint(x: body.midX, y: body.minY - 16)
+        case .left: return CGPoint(x: body.maxX + 16, y: body.minY)
+        case .right: return CGPoint(x: body.minX - 16, y: body.minY)
         }
     }
 

@@ -1,0 +1,45 @@
+# XcodeGen spec (https://github.com/yonaskolb/XcodeGen) — an alternative to
+# opening Package.swift directly. `brew install xcodegen && xcodegen` creates
+# Harbor.xcodeproj with a proper app target, Info.plist and entitlements, which
+# is the easiest way to get stable code signing (Accessibility permission sticks).
+name: Harbor
+options:
+  bundleIdPrefix: app.harbor
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ENABLE_HARDENED_RUNTIME: YES
+packages:
+  HarborPackage:
+    path: .
+targets:
+  Harbor:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/HarborApp
+        excludes:
+          - Info.plist
+          - Harbor.entitlements
+      - path: Examples
+        type: folder
+        buildPhase: resources
+        optional: true
+    dependencies:
+      - package: HarborPackage
+        product: HarborKit
+    # The app target compiles the HarborApp sources itself and links every other
+    # module through the local package's HarborKit library product.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.harbor.Harbor
+        PRODUCT_NAME: Harbor
+        INFOPLIST_FILE: Sources/HarborApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/HarborApp/Harbor.entitlements
+        CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS: ["-Xlinker", "-export_dynamic"]
+        LD_RUNPATH_SEARCH_PATHS: ["@executable_path/../Frameworks"]

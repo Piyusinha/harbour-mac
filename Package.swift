@@ -24,6 +24,9 @@ let package = Package(
         // `-undefined dynamic_lookup`, resolving SDK symbols from the running
         // Harbor executable (which is linked with `-export_dynamic`). See Docs/EXTENSIONS.md.
         .library(name: "HarborSDK", targets: ["HarborSDK"]),
+        // Every module, for the XcodeGen app target (project.yml) that compiles HarborApp itself.
+        .library(name: "HarborKit", targets: ["HarborCore", "HarborSDK", "HarborPlatform", "HarborDesign", "HarborWidgets",
+                                              "HarborExtensionHost", "ClaudeStatusPlugin", "HarborUI"]),
     ],
     targets: [
         .target(name: "HarborCore"),

@@ -61,6 +61,10 @@ final class AppContainer {
         hostAdapter = StoreExtensionHostAdapter(store: store)
         registry.hostDelegate = hostAdapter
         registry.developerMode = store.settings.developerMode
+        if let examples = Bundle.main.resourceURL?.appendingPathComponent("Examples", isDirectory: true),
+           FileManager.default.fileExists(atPath: examples.path) {
+            registry.examplesDirectory = examples
+        }
     }
 
     /// Async start-up work (extension discovery and activation).

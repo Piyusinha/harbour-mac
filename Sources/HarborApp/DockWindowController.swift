@@ -135,6 +135,7 @@ final class DockWindowController: NSObject {
         let p = NSEvent.mouseLocation
         let inside = pointerInRegions(p)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        if bridge.pointerInside != inside { bridge.pointerInside = inside }
         evaluateAutoHide()
     }
 

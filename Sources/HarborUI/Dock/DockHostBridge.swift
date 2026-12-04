@@ -12,6 +12,8 @@ public final class DockHostBridge: ObservableObject {
     @Published public var isRevealed = true
     /// The panel's size, set by the host (also measured by the view as a fallback).
     @Published public var panelSize: CGSize = .zero
+    /// Whether the pointer is inside an interactive region (set by the host).
+    @Published public var pointerInside = false
 
     /// Called with the interactive regions in SwiftUI panel coordinates (top-left origin).
     public var onInteractiveRegionsChange: (([CGRect]) -> Void)?
