@@ -46,3 +46,16 @@ Owner: widgets work (HarborWidgets, HarborPlatform/{Media,Stats,Weather,Calendar
   services arrive as nil and widgets show "allow …" error states.
 - `WeatherService.cityOverride` is set by casting `ExtensionServices.weather` to `WeatherService`;
   a fake/other implementation simply ignores the city setting.
+
+## Review B
+
+Fixed:
+- Weather and Calendar refresh loops ended only on cancellation; they now exit once the model is released.
+- Focus timer `skip()` now publishes the change.
+
+Remaining risks:
+- PetModel starts a stats subscription and never stops it while hidden.
+- Per-widget config overrides are ignored for extension-wide settings (units, city, focus durations).
+- NowPlaying AppleScript fallback runs on the main thread; `media-control --debounce=150` flag unverified;
+  the service replays `nil` first so the widget briefly shows "Nothing playing".
+- ClaudeSessionsModel uses an unqualified `Clock` (reviewer C's scope).

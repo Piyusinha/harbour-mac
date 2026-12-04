@@ -49,3 +49,17 @@
 - Dragging a gallery preview into the dock needs the dock (worker 4) to accept `NSString` drops starting
   with `harbor-widget:` and decode them with `WidgetDragPayload(string:)`.
 - `CFPreferencesCopyAppValue("persistent-apps", "com.apple.dock")` requires a non-sandboxed app (Harbor is).
+
+## Review B
+
+Fixed:
+- About pane's Developer mode toggle now sets `ExtensionRegistry.developerMode` (which drives folder
+  watching and calls back into `store.setDeveloperMode`); before, it only changed the store setting.
+- Edit-mode "Add Divider" inserted beside the existing divider and was collapsed by normalization; it now
+  inserts before Trash.
+- MiniDockPreview geometry is explicitly `CGFloat`.
+
+Remaining risks:
+- Gallery opens as a `.sheet` from a non-activating panel; its search field may not take focus.
+- `DockStore.canUndo`/`canRedo` are not `@Published`, so toolbar buttons may not refresh promptly.
+- Dock still needs to accept `harbor-widget:` drag payloads from the gallery.
