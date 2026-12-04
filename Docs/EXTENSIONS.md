@@ -45,36 +45,60 @@ Examples live in [`Examples/`](../Examples): `uptime` (JSON script), `battery` (
 |---|---|---|
 | `id` | yes | reverse-DNS, unique. `harbor.*` is reserved for built-ins. |
 | `name`, `version` | yes | `version` is semver (`1.2.0`, `2.0.0-beta.1`). |
-| `runtime` | yes | `script`, `web` or `native`. |
+| `runtime` | no | `script`, `web` or `native`. If omitted it is inferred from `entry`: `.html` → web, `.sh`/`.py`/`.js`/`.rb`/… → script, anything else → native. |
+| `kind` | no | `widget`, `stack` or `tool`: the label on gallery cards and in the permission sheet. Default: Widget if it has widgets, else Tool. |
+| `minHarborVersion` | no | oldest Harbor that can run it (alias: `minHarbor`). Too new → **Incompatible**. |
 | `entry` | yes* | script file, HTML file or `.bundle`, relative to the folder; `..` and absolute paths are rejected. |
 | `permissions` | no | see below. Anything undeclared is blocked. |
 | `widgets` | one of | each needs a unique `kind`, `sizes` ⊆ `S`,`M`,`L`, a `defaultSize` from that list. `refreshInterval` (seconds, ≥ 1) drives script widgets. |
 | `dockItems` | one of | icon-sized items (native only). |
-| `settings` | no | generates a form in Settings. Types: `text`, `number`, `toggle`, `choice` (+`choices`), `color` (hex), `path`, `secret`. |
+| `settings` | no | generates a form in Settings. Types: `text`, `number`, `toggle`, `choice` (+`choices`), `color` (hex), `path`, `secret`. Aliases: `int`/`integer`/`double` → number, `bool`/`boolean` → toggle, `string` → text. |
 
 Validation errors (shown in Settings with a red **Error** pill) block loading; warnings don't.
+
+**Short form** (as drawn on the SDK design board): an extension with one widget can skip `widgets` and give
+`sizes` (+ optional `defaultSize`, default the first size) and `"refresh": {"every": seconds}` at the top level.
+Harbor turns that into one widget with kind `main`, named after the extension:
+
+```json
+{
+  "id": "com.tidepool.clipboard-shelf", "name": "Clipboard shelf", "version": "1.4.0",
+  "kind": "stack", "entry": "ClipboardShelf", "sizes": ["S", "M", "L"], "minHarbor": "0.3",
+  "permissions": ["clipboard", "accessibility"], "refresh": { "every": 2 },
+  "settings": [ { "key": "limit", "type": "int", "default": 20, "label": "Items to keep" } ]
+}
+```
+
+An explicit `widgets` array always wins over the short form, and Harbor always writes the canonical form.
 
 ## Sizes
 
 In the dock a widget is one row tall; the size sets its width: **S** = 1 cell, **M** = 2 cells, **L** = 3 cells
 (plus the gaps between them), like WidgetKit families laid on their side. The cell is the dock's widget unit
-(≈ 1.2 × icon size in two-row mode). Corners are concentric with the dock; Harbor draws the background
+(≈ 1.2 × icon size in two-row mode). At an 80 pt row: S = 80 × 80, M = 172 × 80, L = 264 × 80.
+Corner radius is 25 % of the height, so tiles stay concentric with the dock; Harbor draws the background
 for the chosen tone (Light, Dark, Glass, Colorful) and insets your content by `metrics.padding`.
+A size your widget doesn't list falls back to the nearest one it does (ties go to the smaller size).
 
 ## Lifecycle
 
-Every widget moves through: **placeholder → loading → ready**, or **empty** / **error**.
+Every widget moves through: **placeholder → loading → ready**, or **empty** / **error**. Harbor draws every
+state except *ready* itself, so a slow or broken extension never breaks the dock. Your view stays alive
+(invisible) in those states so it can report the next phase.
 
-- *placeholder*: shown instantly, your view redacted with a shimmer.
-- *loading*: your content dimmed with a spinner.
-- *empty*: your content hidden, a message shown (e.g. "Nothing playing").
-- *error*: an error card with **Retry** (which reloads the extension).
+- *placeholder* (before the first load): a skeleton tile, a rounded square plus three bars from M up.
+- *loading* (your load is running): a spinner, plus "Loading…" from M up.
+- *empty*: a grey tray icon beside your message (e.g. "Nothing playing").
+- *error*: a red warning icon, "Couldn't load" and your message, and a **Retry** capsule that reloads the extension.
+- *ready*: your view.
 
 Report the phase: SwiftUI `.widgetPhase(.empty("Nothing playing"))`; web `harbor.empty("…")`;
 script: print `{"empty": "…"}` or `{"error": "…"}` (a failing script becomes an error automatically).
+Native extensions can let `WidgetLoader` do it (see below).
 
-Extension status (Settings › Extensions): **On**, **Off**, **Needs permission**, **Update**, **Incompatible**
-(`minHarborVersion` too new), **Error** (invalid manifest or failed to load).
+In Settings › Extensions › Installed each extension shows a pill (**Installed**, **Update**, **Needs permission**,
+**Disabled**, **Incompatible**, **Error**) and one action: Open, Update, Review…, Enable or Retry.
+
 
 ## Permissions
 
@@ -191,11 +215,36 @@ struct MyView: View {
 `SimpleExtension(manifest:widget:)` is a shortcut for one-view extensions. Modifiers:
 `.widgetPhase(_)`, `.widgetBadge(_)`, `.widgetContentMarginsDisabled()` (edge-to-edge art).
 
+**Loading data**: `WidgetLoader` runs an async load and reports placeholder → loading → ready/empty/error for you
+(a thrown error's description becomes the error message; Retry reloads the extension and runs it again):
+
+```swift
+func makeWidgetView(kind: String, context: WidgetContext) -> AnyView? {
+    AnyView(WidgetLoader(id: context.size, load: {
+        let items = try await shelf.items()
+        return items.isEmpty ? .empty("Copy something to fill the shelf") : .value(items)
+    }) { items in ShelfView(items: items) })
+}
+```
+
+**Design-board names**: the SDK board sketches the protocol as `init(context:)`, `load() async throws -> TileState`
+and `tile(size:state:)`. In this SDK that is `activate(context:)` + `makeWidgetView(kind:context:)` +
+`WidgetLoader`/`.widgetPhase`; `TileSize` and `TileState` are type aliases of `WidgetSize` (`.small`/`.medium`/`.large`)
+and `WidgetPhase`. There is no `onTap`/`onDrop` yet: taps go to your SwiftUI view, dock items use
+`performDockItemAction`, and file drops are handled by the dock.
+
+**Folder layout**: the board shows `~/Library/Harbor/Extensions/<name>.harborext` built with `swift build`. Harbor
+currently uses `~/Library/Application Support/Harbor/Extensions/<folder>` and loads a prebuilt `.bundle`
+(see Building).
+
 **Building**: see `Examples/hello-native/build.sh`. The bundle is compiled against Harbor's modules but
 linked with `-undefined dynamic_lookup`, so SDK symbols resolve from the running Harbor (linked with
 `-export_dynamic`) and there is exactly one copy of each SDK type. Consequences: build with the same Swift
 compiler as Harbor; the SDK major version must match (`HarborSDKInfo.version`); a loaded bundle can't be
 unloaded, so after rebuilding a native extension restart Harbor (developer mode warns about this).
+
+**Developer mode** (Settings › Extensions › "Reload extensions when files change"): script and web extensions
+reload in place when a file in their folder changes; their tiles carry a blue **DEV** tag while it is on.
 
 ## Claude Code status (optional built-in)
 

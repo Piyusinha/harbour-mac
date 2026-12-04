@@ -6,6 +6,7 @@
   "description": "Template for a compiled SwiftUI extension. Run build.sh first.",
   "icon": "swift",
   "runtime": "native",
+  "kind": "widget",
   "entry": "HelloWidget.bundle",
   "permissions": [],
   "widgets": [
