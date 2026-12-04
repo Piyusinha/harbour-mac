@@ -26,11 +26,16 @@ struct BehaviourSettingsPane: View {
             } header: {
                 Text("System Dock")
             } footer: {
-                Text("Quitting Harbor from the menu bar always brings the system Dock back. If Harbor quits unexpectedly, it restores the Dock the next time it starts.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Quitting Harbor from the menu bar always brings the system Dock back. If Harbor quits unexpectedly, a small watchdog brings it back straight away.")
+                    Text("Under the hood: defaults write com.apple.dock autohide -bool true, then autohide-delay, then killall Dock.")
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
             }
 
             Section("Harbor") {
-                Picker("Automatically hide", selection: store.bindBehaviour(\.autoHide)) {
+                Picker("Automatically hide and show Harbor", selection: store.bindBehaviour(\.autoHide)) {
                     Text("Never").tag(AutoHideMode.never)
                     Text("Always").tag(AutoHideMode.always)
                     Text("When a window overlaps").tag(AutoHideMode.whenOverlapped)
@@ -73,7 +78,8 @@ struct BehaviourSettingsPane: View {
                 Text(DisplayAssignmentResolver.label(for: store.behaviour.multiDisplay).detail)
                     .font(.caption).foregroundStyle(.secondary)
                 if store.behaviour.multiDisplay == .perDisplay {
-                    DisplayAssignmentList(store: store)
+                    Text("Choose which Space each display shows in Spaces › Switching.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

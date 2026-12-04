@@ -2,7 +2,7 @@ import SwiftUI
 import HarborCore
 import HarborSDK
 
-/// Appearance: glass material, tint, opacity, icon size, magnification, widget look.
+/// Appearance: glass material, tint, opacity and widget look (sizes live in Layout, as in the design).
 struct AppearanceSettingsPane: View {
     @ObservedObject var store: DockStore
 
@@ -28,7 +28,7 @@ struct AppearanceSettingsPane: View {
                 }
             }
 
-            Section("Dock") {
+            Section {
                 Picker("Material", selection: store.bindAppearance(\.material)) {
                     ForEach(DockMaterial.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
@@ -36,7 +36,7 @@ struct AppearanceSettingsPane: View {
 
                 LabeledContent {
                     HStack(spacing: 12) {
-                        ColorSwatchRow(colors: RGBAColor.tintSwatches, selection: tintSelection)
+                        ColorSwatchRow(colors: SettingsSwatches.dockTints, selection: tintSelection)
                         ColorPicker("Custom tint", selection: SettingsColor.binding(store.bindAppearance(\.tint)), supportsOpacity: false)
                             .labelsHidden()
                     }
@@ -51,40 +51,21 @@ struct AppearanceSettingsPane: View {
                     } minimumValueLabel: { Text("Clear").font(.caption) } maximumValueLabel: { Text("Solid").font(.caption) }
                     .frame(maxWidth: 260)
                 }
-
-                Toggle("Reduce transparency", isOn: store.bindAppearance(\.reduceTransparency))
-            }
-
-            Section("Size") {
-                LabeledContent("Icon size") {
-                    Slider(value: store.bindAppearance(\.iconSize), in: DockAppearance.iconSizeRange, step: 2) {
-                        Text("Icon size")
-                    } minimumValueLabel: { Text("Small").font(.caption) } maximumValueLabel: { Text("Large").font(.caption) }
-                    .frame(maxWidth: 260)
-                    .accessibilityValue("\(Int(appearance.iconSize)) points")
-                }
-                Picker("Magnification", selection: store.bindAppearance(\.magnification)) {
-                    Text("Off").tag(MagnificationLevel.off)
-                    Text("Small").tag(MagnificationLevel.small)
-                    Text("Medium").tag(MagnificationLevel.medium)
-                    Text("Large").tag(MagnificationLevel.large)
-                }
-                .pickerStyle(.segmented)
+            } header: {
+                Text("Dock")
+            } footer: {
+                Text("For solid glass, turn on Increase contrast in Accessibility.")
             }
 
             Section("Icons and widgets") {
-                Picker("Widget style", selection: store.bindAppearance(\.widgetTone)) {
-                    Text("Match dock").tag(WidgetTone.automatic)
-                    Text("Light").tag(WidgetTone.light)
-                    Text("Dark").tag(WidgetTone.dark)
-                    Text("Glass").tag(WidgetTone.glass)
-                    Text("Colourful").tag(WidgetTone.colorful)
-                }
-                Picker("Open app indicator", selection: store.bindAppearance(\.runningIndicator)) {
-                    Text("Dot").tag(RunningIndicatorStyle.dot)
-                    Text("Line").tag(RunningIndicatorStyle.line)
-                    Text("Glow").tag(RunningIndicatorStyle.glow)
-                    Text("None").tag(RunningIndicatorStyle.none)
+                Toggle("Widgets match the dock material", isOn: widgetMatchBinding)
+                if !WidgetMaterialMatch.matchesDock(appearance.widgetTone) {
+                    Picker("Widget style", selection: store.bindAppearance(\.widgetTone)) {
+                        Text("Light").tag(WidgetTone.light)
+                        Text("Dark").tag(WidgetTone.dark)
+                        Text("Glass").tag(WidgetTone.glass)
+                        Text("Colourful").tag(WidgetTone.colorful)
+                    }
                 }
                 Toggle("Show names on hover", isOn: store.bindAppearance(\.showLabelsOnHover))
                 Toggle("Show badges", isOn: store.bindAppearance(\.showBadges))
@@ -92,6 +73,17 @@ struct AppearanceSettingsPane: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Appearance")
+    }
+
+    private var widgetMatchBinding: Binding<Bool> {
+        Binding(
+            get: { WidgetMaterialMatch.matchesDock(store.appearance.widgetTone) },
+            set: { on in
+                store.updateAppearance {
+                    $0.widgetTone = WidgetMaterialMatch.tone(matching: on, current: $0.widgetTone, material: $0.material)
+                }
+            }
+        )
     }
 
     /// Selecting a swatch also switches the material to Tinted, as in the design.

@@ -1,7 +1,7 @@
 import SwiftUI
 import HarborCore
 
-/// Layout: rows, position, edge distance, which sections show.
+/// Layout: rows, position, edge distance, icon size and magnification, which sections show.
 struct LayoutSettingsPane: View {
     @ObservedObject var store: DockStore
 
@@ -30,10 +30,36 @@ struct LayoutSettingsPane: View {
                     }
                 }
             }
+            Section("Size") {
+                LabeledContent("Icon size") {
+                    Slider(value: store.bindAppearance(\.iconSize), in: DockAppearance.iconSizeRange, step: 2) {
+                        Text("Icon size")
+                    } minimumValueLabel: { Text("Small").font(.caption) } maximumValueLabel: { Text("Large").font(.caption) }
+                    .frame(maxWidth: 260)
+                    .accessibilityValue("\(Int(store.appearance.iconSize)) points")
+                }
+                Toggle("Magnification", isOn: magnificationOn)
+                LabeledContent("Magnification amount") {
+                    Slider(value: magnificationAmount, in: 0...1, step: 0.5) {
+                        Text("Magnification amount")
+                    } minimumValueLabel: { Text("Min").font(.caption) } maximumValueLabel: { Text("Max").font(.caption) }
+                    .frame(maxWidth: 260)
+                    .accessibilityValue(store.appearance.magnification.rawValue.capitalized)
+                }
+                .disabled(!MagnificationControl.isOn(store.appearance.magnification))
+            }
             Section {
+                Toggle("Show dividers between sections", isOn: store.bindAppearance(\.showDividers))
+                Toggle("Show indicators for open apps", isOn: indicatorsOn)
+                if IndicatorControl.isShown(store.appearance.runningIndicator) {
+                    Picker("Indicator style", selection: store.bindAppearance(\.runningIndicator)) {
+                        Text("Dot").tag(RunningIndicatorStyle.dot)
+                        Text("Line").tag(RunningIndicatorStyle.line)
+                        Text("Glow").tag(RunningIndicatorStyle.glow)
+                    }
+                }
                 Toggle("Show open apps that aren't in the dock", isOn: store.bindLayout(\.showRunningApps))
                 Toggle("Show recent apps", isOn: store.bindLayout(\.showRecentApps))
-                Toggle("Show dividers between sections", isOn: store.bindAppearance(\.showDividers))
             } header: {
                 Text("Details")
             } footer: {
@@ -47,5 +73,26 @@ struct LayoutSettingsPane: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Layout")
+    }
+
+    private var magnificationOn: Binding<Bool> {
+        Binding(
+            get: { MagnificationControl.isOn(store.appearance.magnification) },
+            set: { on in store.updateAppearance { $0.magnification = MagnificationControl.toggled(on, current: $0.magnification) } }
+        )
+    }
+
+    private var magnificationAmount: Binding<Double> {
+        Binding(
+            get: { MagnificationControl.amount(for: store.appearance.magnification) },
+            set: { value in store.updateAppearance { $0.magnification = MagnificationControl.level(forAmount: value) } }
+        )
+    }
+
+    private var indicatorsOn: Binding<Bool> {
+        Binding(
+            get: { IndicatorControl.isShown(store.appearance.runningIndicator) },
+            set: { on in store.updateAppearance { $0.runningIndicator = IndicatorControl.toggled(on, current: $0.runningIndicator) } }
+        )
     }
 }

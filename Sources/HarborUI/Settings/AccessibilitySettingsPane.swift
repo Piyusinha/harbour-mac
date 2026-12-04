@@ -11,7 +11,7 @@ struct AccessibilitySettingsPane: View {
     var body: some View {
         Form {
             Section {
-                SettingsPaneHeader(pane: .accessibility, subtitle: "Harbor follows your macOS accessibility settings and lets you go further.")
+                SettingsPaneHeader(pane: .accessibility, subtitle: "Harbor follows the system settings automatically; nothing extra to turn on.")
             }
             Section {
                 Toggle(isOn: store.bindBehaviour(\.reduceMotion)) {
@@ -20,11 +20,13 @@ struct AccessibilitySettingsPane: View {
                 }
                 Toggle(isOn: store.bindAppearance(\.reduceTransparency)) {
                     Text("Increase contrast")
-                    Text("Uses solid glass with stronger borders so icons and text stand out.")
+                    Text("Glass becomes a solid surface with darker outlines and stronger dividers. It still follows Light, Dark or your tint.")
                 }
                 Toggle("Show names on hover", isOn: store.bindAppearance(\.showLabelsOnHover))
             } header: {
                 Text("Harbor")
+            } footer: {
+                Text("Use these to go further than your macOS settings, for Harbor only.")
             }
             Section {
                 LabeledContent("Reduce motion", value: workspace.accessibilityDisplayShouldReduceMotion ? "On" : "Off")

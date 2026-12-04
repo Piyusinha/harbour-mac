@@ -48,6 +48,21 @@ struct SpacesSettingsPane: View {
             }
 
             Section {
+                Picker("Docks on multiple displays", selection: store.bindBehaviour(\.multiDisplay)) {
+                    ForEach(MultiDisplayMode.allCases, id: \.self) { mode in
+                        Text(DisplayAssignmentResolver.label(for: mode).title).tag(mode)
+                    }
+                }
+                if store.behaviour.multiDisplay == .perDisplay {
+                    DisplayAssignmentList(store: store)
+                }
+            } header: {
+                Text("Switching")
+            } footer: {
+                Text("With a separate dock on each display, every screen can show its own Space.")
+            }
+
+            Section {
                 Toggle(isOn: ownAppearanceBinding) {
                     Text("\u{201C}\(store.activeSpace.name)\u{201D} has its own look")
                     Text("When on, Appearance changes apply only to this Space.")
