@@ -30,8 +30,15 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
 
     /// Watches extension folders and hot-reloads on change.
     public var developerMode: Bool = false {
-        didSet { if developerMode != oldValue { updateWatching() } }
+        didSet {
+            guard developerMode != oldValue else { return }
+            updateWatching()
+            developerModeChanged?(developerMode)
+        }
     }
+
+    /// Called when developer mode is toggled (persist it, e.g. `DockStore.setDeveloperMode`).
+    public var developerModeChanged: ((Bool) -> Void)?
 
     /// Folder of bundled examples (e.g. `Harbor.app/Contents/Resources/Examples`).
     public var examplesDirectory: URL? {

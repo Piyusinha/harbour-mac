@@ -116,7 +116,7 @@ public struct ExtensionsSettingsView: View {
             .padding(.top, 4)
         }
         Section("Developer") {
-            Toggle(isOn: Binding(get: { registry.developerMode }, set: { registry.developerMode = $0; registry.objectWillChange.send() })) {
+            Toggle(isOn: Binding(get: { registry.developerMode }, set: { registry.objectWillChange.send(); registry.developerMode = $0 })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reload extensions when their files change")
                     Text("Edit an extension in its folder and see it update in the dock. Native bundles need a restart.")
