@@ -158,7 +158,7 @@ public final class DockStore: ObservableObject {
         return e
     }
 
-    /// Applies a mutation through `DockEditor`. Errors are surfaced in `lastError`.
+    /// Applies a mutation through `DockEditor`. Errors are surfaced through `reportError(_:)`.
     @discardableResult
     public func edit(space spaceID: UUID? = nil, _ body: (inout DockEditor) throws -> Void) -> Bool {
         let sid = spaceID ?? settings.activeSpaceID
@@ -166,7 +166,7 @@ public final class DockStore: ObservableObject {
         do {
             try body(&e)
         } catch {
-            lastError = Self.describe(error)
+            reportError(Self.describe(error))
             return false
         }
         editors[sid] = e
@@ -225,12 +225,12 @@ public final class DockStore: ObservableObject {
         scheduleSave()
         if before.hideSystemDock != after.hideSystemDock {
             do { try services.systemDock.setSystemDockHidden(after.hideSystemDock) }
-            catch { lastError = "Couldn't change the system Dock: \(error.localizedDescription)" }
+            catch { reportError("Couldn't change the system Dock: \(error.localizedDescription)") }
         }
         if before.minimizeIntoIcon != after.minimizeIntoIcon { syncMinimizedWindowsMonitor() }
         if before.launchAtLogin != after.launchAtLogin {
             do { try services.launchAtLogin.setEnabled(after.launchAtLogin) }
-            catch { lastError = "Couldn't change Launch at Login: \(error.localizedDescription)" }
+            catch { reportError("Couldn't change Launch at Login: \(error.localizedDescription)") }
         }
     }
 
@@ -272,7 +272,7 @@ public final class DockStore: ObservableObject {
     }
 
     public func deleteSpace(_ id: UUID) {
-        guard settings.spaces.count > 1 else { lastError = "You need at least one Dock Space."; return }
+        guard settings.spaces.count > 1 else { reportError("You need at least one Dock Space."); return }
         editors[id] = nil
         settings.spaces.removeAll { $0.id == id }
         if settings.activeSpaceID == id { settings.activeSpaceID = settings.spaces[0].id }
@@ -370,7 +370,8 @@ public final class DockStore: ObservableObject {
     public func setDeveloperMode(_ on: Bool) { settings.developerMode = on; scheduleSave() }
     public func clearError() { lastError = nil }
 
-    /// Surfaces a user-facing error (shown by the app shell as a banner/alert).
+    /// Surfaces a user-facing error (shown by the app shell as a banner/alert) and logs it.
+    /// Every user-visible failure goes through here so it is logged consistently.
     public func reportError(_ message: String) {
         services.logger.warning(message, category: "dock")
         lastError = message
@@ -397,7 +398,7 @@ public final class DockStore: ObservableObject {
 
     public func saveNow() {
         do { try store.save(settings) }
-        catch { lastError = "Couldn't save settings: \(error.localizedDescription)" }
+        catch { reportError("Couldn't save settings: \(error.localizedDescription)") }
     }
 
     private static func describe(_ error: Error) -> String {
