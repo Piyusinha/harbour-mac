@@ -1,0 +1,64 @@
+import Foundation
+
+public enum AutoHideMode: String, Codable, CaseIterable, Hashable, Sendable {
+    /// Always visible; windows are not resized around it.
+    case never
+    /// Hide after the pointer leaves; reveal at the screen edge.
+    case always
+    /// Hide only when a window would overlap the dock.
+    case whenOverlapped
+    /// Hide when the frontmost app is full screen (default for all modes).
+    case fullScreenOnly
+}
+
+public enum MultiDisplayMode: String, Codable, CaseIterable, Hashable, Sendable {
+    /// One dock on the main display.
+    case mainOnly
+    /// The same dock mirrored on every display.
+    case mirrored
+    /// A separate dock (and Space) per display.
+    case perDisplay
+    /// The dock follows the display with the pointer.
+    case followPointer
+}
+
+public enum ClickAction: String, Codable, CaseIterable, Hashable, Sendable {
+    case activate, activateOrHide, activateOrMinimize, showPreviews
+}
+
+/// How Harbor behaves (System Settings → Behaviour).
+public struct DockBehaviour: Codable, Hashable, Sendable {
+    public var position: DockPosition
+    public var hideSystemDock: Bool
+    public var autoHide: AutoHideMode
+    public var revealDelay: Double
+    public var hideDelay: Double
+    public var multiDisplay: MultiDisplayMode
+    public var launchAtLogin: Bool
+    public var windowPreviewsOnHover: Bool
+    public var previewHoverDelay: Double
+    public var clickAction: ClickAction
+    public var bounceOnLaunch: Bool
+    public var bounceOnAttention: Bool
+    public var showInAllSpaces: Bool
+    public var keepAboveFullScreen: Bool
+    public var reduceMotion: Bool
+    /// Distance from the screen edge in points.
+    public var edgeOffset: Double
+
+    public init(position: DockPosition = .bottom, hideSystemDock: Bool = true, autoHide: AutoHideMode = .fullScreenOnly,
+                revealDelay: Double = 0.15, hideDelay: Double = 0.6, multiDisplay: MultiDisplayMode = .mainOnly,
+                launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, previewHoverDelay: Double = 0.45,
+                clickAction: ClickAction = .activate, bounceOnLaunch: Bool = true, bounceOnAttention: Bool = true,
+                showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8) {
+        self.position = position; self.hideSystemDock = hideSystemDock; self.autoHide = autoHide
+        self.revealDelay = revealDelay; self.hideDelay = hideDelay; self.multiDisplay = multiDisplay
+        self.launchAtLogin = launchAtLogin; self.windowPreviewsOnHover = windowPreviewsOnHover
+        self.previewHoverDelay = previewHoverDelay; self.clickAction = clickAction
+        self.bounceOnLaunch = bounceOnLaunch; self.bounceOnAttention = bounceOnAttention
+        self.showInAllSpaces = showInAllSpaces; self.keepAboveFullScreen = keepAboveFullScreen
+        self.reduceMotion = reduceMotion; self.edgeOffset = edgeOffset
+    }
+
+    public static let `default` = DockBehaviour()
+}
