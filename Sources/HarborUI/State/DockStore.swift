@@ -9,7 +9,9 @@ import HarborCore
 /// into `@Published` properties, and persists changes with a short debounce.
 @MainActor
 public final class DockStore: ObservableObject {
-    @Published public private(set) var settings: HarborSettings
+    @Published public private(set) var settings: HarborSettings {
+        didSet { refreshUndoState() }
+    }
     @Published public var isEditing = false
     @Published public private(set) var runningApps: [RunningAppInfo] = []
     @Published public private(set) var badges: [String: String] = [:]
@@ -105,8 +107,18 @@ public final class DockStore: ObservableObject {
         return true
     }
 
-    public var canUndo: Bool { editors[settings.activeSpaceID]?.canUndo ?? false }
-    public var canRedo: Bool { editors[settings.activeSpaceID]?.canRedo ?? false }
+    /// Published (not computed from the private editors) so toolbars refresh
+    /// reliably; kept in sync whenever `settings` changes.
+    @Published public private(set) var canUndo = false
+    @Published public private(set) var canRedo = false
+
+    private func refreshUndoState() {
+        let editor = editors[settings.activeSpaceID]
+        let undo = editor?.canUndo ?? false, redo = editor?.canRedo ?? false
+        if canUndo != undo { canUndo = undo }
+        if canRedo != redo { canRedo = redo }
+    }
+
     public func undo() { edit { $0.undo() } }
     public func redo() { edit { $0.redo() } }
 
@@ -192,8 +204,8 @@ public final class DockStore: ObservableObject {
 
     public func deleteSpace(_ id: UUID) {
         guard settings.spaces.count > 1 else { lastError = "You need at least one Dock Space."; return }
-        settings.spaces.removeAll { $0.id == id }
         editors[id] = nil
+        settings.spaces.removeAll { $0.id == id }
         if settings.activeSpaceID == id { settings.activeSpaceID = settings.spaces[0].id }
         settings.displayAssignments = settings.displayAssignments.filter { $0.value != id }
         scheduleSave()
@@ -262,8 +274,8 @@ public final class DockStore: ObservableObject {
 
     /// Replaces everything (used by import and "Reset Harbor").
     public func replaceSettings(_ new: HarborSettings) {
-        settings = new
         editors.removeAll()
+        settings = new
         scheduleSave()
     }
 
