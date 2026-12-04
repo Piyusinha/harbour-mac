@@ -52,14 +52,16 @@ struct PixelPetWidget: View {
                 case .large: return minX + (maxX - minX) * CGFloat(state.x)
                 }
             }()
+            // Sprite top: 13 pt above the bottom plus the 27 pt sprite; bob 2 pt on frame 1.
+            let spriteY: CGFloat = ref.height - 40 + ((state.frame == 1 && state.activity != .sleep) ? -2 : 0)
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(palette.sand).frame(height: 17).frame(maxHeight: .infinity, alignment: .bottom)
                 PixelSprite(grid: grid, pixel: 3, bodyColor: WidgetPalette.crab, detailColor: palette.fg)
                     .scaleEffect(x: info.size == .large ? CGFloat(state.direction) : 1, y: 1)
-                    .offset(x: x, y: ref.height - 13 - 27 + (state.frame == 1 && state.activity != .sleep ? -2 : 0))
+                    .offset(x: x, y: spriteY)
                     .animation(info.reduceMotion ? nil : .linear(duration: 0.9), value: state.x)
                 decoration(state, palette: palette)
-                    .offset(x: x + spriteW - 4, y: ref.height - 13 - 27 - 14)
+                    .offset(x: x + spriteW - 4, y: ref.height - 54)
                 if info.size != .small {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(state.name).font(.pro(13, .semibold)).foregroundStyle(palette.fg)

@@ -12,6 +12,8 @@ struct CalendarWidget: View {
         TimelineView(.everyMinute) { tl in
             let now = tl.date
             let tile = CalendarTileModel(now: now, events: model.events, locale: Locale.current)
+            let nextText: String = tile.nextEvent.map { ". Next: " + $0.title } ?? ""
+            let a11yLabel: String = "\(tile.weekdayLong), \(tile.monthName) \(tile.dayNumber)" + nextText
             WidgetCanvas { _ in
                 HStack(spacing: 10) {
                     VStack(spacing: 0) {
@@ -34,7 +36,7 @@ struct CalendarWidget: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("\(tile.weekdayLong), \(tile.monthName) \(tile.dayNumber)" + (tile.nextEvent.map { ". Next: \($0.title)" } ?? "")))
+            .accessibilityLabel(Text(a11yLabel))
         }
         .onAppear { model.start() }
         .widgetPhase(.ready)
