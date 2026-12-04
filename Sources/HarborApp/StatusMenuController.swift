@@ -97,7 +97,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    @objc private func toggleEdit() { store.isEditing.toggle() }
+    @objc private func toggleEdit() {
+        // Editing a dock hidden with ⌥⌘D / "Hide Harbor" would show nothing.
+        if windows.hidden && !store.isEditing { windows.setHidden(false) }
+        store.isEditing.toggle()
+    }
     @objc private func addWidget() { auxiliary.showGallery() }
     @objc private func openSettings() { auxiliary.showSettings() }
     @objc private func dismissError() { store.clearError() }

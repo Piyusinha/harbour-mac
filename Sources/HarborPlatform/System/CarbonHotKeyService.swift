@@ -46,10 +46,13 @@ public final class CarbonHotKeyService: GlobalHotKeyRegistering {
         }
         Self.entries[id] = Entry(ref: ref, handler: handler)
         return HarborSubscription {
-            DispatchQueue.main.async {
+            let unregister = {
                 guard let entry = Self.entries.removeValue(forKey: id) else { return }
                 _ = UnregisterEventHotKey(entry.ref)
             }
+            // Synchronously on the main thread: re-registering the same combination
+            // right after cancelling (settings change) must not find it still taken.
+            if Thread.isMainThread { unregister() } else { DispatchQueue.main.async(execute: unregister) }
         }
     }
 
