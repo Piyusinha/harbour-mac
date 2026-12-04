@@ -6,9 +6,17 @@ public struct ExtensionUserState: Codable, Hashable, Sendable {
     public var grantedPermissions: Set<String>
     public var deniedPermissions: Set<String>
     public var settings: [String: JSONValue]
-    public init(isEnabled: Bool = true, grantedPermissions: Set<String> = [], deniedPermissions: Set<String> = [], settings: [String: JSONValue] = [:]) {
+    /// When recent failures (activation errors, script timeouts/crashes, web
+    /// page crashes) happened, oldest first; trimmed to `ExtensionFailurePolicy.window`.
+    public var recentFailures: [Date]
+    /// Harbor turned the extension off because it failed too often
+    /// (`isEnabled` is false while this is set). Cleared by Re-enable.
+    public var stoppedResponding: Bool
+    public init(isEnabled: Bool = true, grantedPermissions: Set<String> = [], deniedPermissions: Set<String> = [], settings: [String: JSONValue] = [:],
+                recentFailures: [Date] = [], stoppedResponding: Bool = false) {
         self.isEnabled = isEnabled; self.grantedPermissions = grantedPermissions
         self.deniedPermissions = deniedPermissions; self.settings = settings
+        self.recentFailures = recentFailures; self.stoppedResponding = stoppedResponding
     }
 }
 
@@ -79,6 +87,8 @@ extension ExtensionUserState {
         grantedPermissions = try c.decodeIfPresent(Set<String>.self, forKey: .grantedPermissions) ?? []
         deniedPermissions = try c.decodeIfPresent(Set<String>.self, forKey: .deniedPermissions) ?? []
         settings = try c.decodeIfPresent([String: JSONValue].self, forKey: .settings) ?? [:]
+        recentFailures = (try? c.decodeIfPresent([Date].self, forKey: .recentFailures)) ?? []
+        stoppedResponding = try c.decodeIfPresent(Bool.self, forKey: .stoppedResponding) ?? false
     }
 }
 

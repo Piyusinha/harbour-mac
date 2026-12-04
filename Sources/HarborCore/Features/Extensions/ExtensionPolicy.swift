@@ -121,6 +121,9 @@ public enum WebBridgeMessage: Equatable, Sendable {
     case log(String)
     case phase(WidgetPhaseMessage)
     case store(key: String, value: JSONValue?)
+    /// `console.log/info/warn/error/debug`, uncaught errors and unhandled rejections
+    /// (forwarded by the bridge script for the developer log panel).
+    case console(level: LogLevel, message: String)
 
     public enum WidgetPhaseMessage: Equatable, Sendable { case ready, loading, empty(String), error(String) }
 
@@ -135,6 +138,9 @@ public enum WebBridgeMessage: Equatable, Sendable {
             guard let u = o["url"]?.stringValue else { return nil }
             return .openURL(u)
         case "log": return .log(o["message"]?.stringValue ?? "")
+        case "console":
+            return .console(level: ExtensionLogBuffer.level(forConsoleMethod: o["level"]?.stringValue ?? "log"),
+                            message: o["message"]?.stringValue ?? "")
         case "phase":
             switch o["value"]?.stringValue {
             case "ready"?: return .phase(.ready)

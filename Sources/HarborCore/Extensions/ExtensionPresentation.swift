@@ -61,9 +61,12 @@ public enum ExtensionPillTone: String, Hashable, Sendable {
 /// The one action button an installed-list row offers.
 public enum ExtensionRowAction: String, Hashable, Sendable {
     case update, retry, enable, review, open
+    /// Turn back on an extension Harbor stopped after repeated failures.
+    case reenable
 
     public var title: String {
         switch self {
+        case .reenable: return "Re-enable"
         case .update: return "Update"
         case .retry: return "Retry"
         case .enable: return "Enable"
@@ -107,11 +110,20 @@ public extension ExtensionStatus {
         case .error: return .retry
         }
     }
+
+    /// Like `rowAction(isBuiltin:isEnabled:)`, but an extension Harbor stopped after
+    /// repeated failures offers Re-enable, and one paused by Safe Mode offers nothing.
+    func rowAction(isBuiltin: Bool, isEnabled: Bool, stoppedResponding: Bool, pausedBySafeMode: Bool = false) -> ExtensionRowAction? {
+        if pausedBySafeMode { return nil }
+        if stoppedResponding, ExtensionFailurePolicy.standard.isStoppedStatus(self) { return .reenable }
+        return rowAction(isBuiltin: isBuiltin, isEnabled: isEnabled)
+    }
 }
 
 /// The secondary line under an extension's name in the installed list.
 public enum ExtensionRowNote {
     public static func text(manifest m: ExtensionManifest, status: ExtensionStatus, isBuiltin: Bool, lastError: String? = nil) -> String {
+        if ExtensionFailurePolicy.standard.isStoppedStatus(status) { return ExtensionFailurePolicy.standard.stoppedNote }
         if let lastError, !lastError.isEmpty { return lastError }
         switch status {
         case .error(let message), .incompatible(let message):
@@ -128,6 +140,11 @@ public enum ExtensionRowNote {
             return [m.author, "version \(m.version)"].compactMap { $0 }.joined(separator: " · ")
         }
     }
+}
+
+public extension ExtensionRowNote {
+    /// The note for a folder extension paused for this session by Safe Mode.
+    static let pausedBySafeMode = "Paused for Safe Mode. It runs again after a normal restart."
 }
 
 private extension String {

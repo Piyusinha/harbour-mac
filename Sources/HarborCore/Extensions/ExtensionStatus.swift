@@ -52,6 +52,8 @@ public struct ExtensionStatusResolver: Sendable {
         let issues = validator.validate(m).filter { $0.severity == .error }
         if let incompatible = issues.first(where: { $0.field == "minHarborVersion" }) { return .incompatible(incompatible.message) }
         if let first = issues.first { return .error(first.description) }
+        // Turned off by Harbor after repeated failures: an error with a Re-enable action.
+        if state.stoppedResponding && !state.isEnabled { return .error(ExtensionFailurePolicy.standard.stoppedStatus) }
         if let loadError { return .error(loadError) }
         guard state.isEnabled else { return .disabled }
         let missing = missingPermissions(m, state: state)
