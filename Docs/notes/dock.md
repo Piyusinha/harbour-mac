@@ -295,7 +295,7 @@ SIGTERM/SIGINT/SIGHUP) saves, then restores the exact snapshot and removes it.
 | # | Bug | Fix | Residual risk |
 |---|---|---|---|
 | 1 | Harbor is never active and the panel is not key, so `NSHostingView` would spend the first click on focusing the window: icons needed two clicks. | `DockHostingView` overrides `acceptsFirstMouse` → `true`. | Verify single-click launch on a Mac. |
-| 2 | A folder/stack pop-up opened by a click never closed when the user clicked elsewhere (clicks go to other apps), and `popup != nil` pins the dock open, so an auto-hiding dock stayed up forever. | Global mouse-down monitor → `DockHostBridge.reportOutsideClick()` → `model.close()` (only bumps while a pop-up is open). | Clicks on Harbor's own windows (Settings) don't close it; Esc doesn't either. |
+| 2 | A folder/stack pop-up opened by a click never closed when the user clicked elsewhere (clicks go to other apps), and `popup != nil` pins the dock open, so an auto-hiding dock stayed up forever. | Global mouse-down monitor → `DockHostBridge.reportOutsideClick()` → `model.close()` (only bumps while a pop-up is open). | Clicks on Harbor's own windows (Settings) don't close it. (Esc now does: see Accessibility review.) |
 | 3 | Pop-ups are drawn inside the panel and clipped by it. A stack in list view (up to 12 × 46 pt rows + chrome ≈ 650 pt) and folders over 16 apps were taller than the 438 pt above the icons; on side docks the 380 pt headroom clipped window previews (~712 pt wide) and the stack grid (382 pt). | Stack lists scroll past 320 pt, folders over 16 apps scroll at 344 pt; `DockGeometry.popupHeadroom(for:)` = 460 bottom / 720 sides; side-dock pop-ups are clamped with their estimated height via `DockGeometry.clampedPopupCenter` (tests). | Fan labels are unbounded in width; heights are estimates. |
 | 4 | Edit toolbar "Add Widget" presented a `.sheet` on the borderless, non-activating dock panel (attached to the panel's top edge, no keyboard focus). | Toolbar takes `onAddWidget`; the dock passes the host's gallery window. | — |
 | 5 | Hiding the system Dock restarts it and changes every screen's `visibleFrame`; `DockWindowManager` compared whole `DisplayInfo`s and rebuilt every panel (flicker, lost pop-up/hover state) at launch and after onboarding. Conversely, switching Mirrored ↔ Separate Spaces kept panels whose Space mapping is fixed at creation, so the change did nothing until a display change. | Same display → `controller.update(display:)` in place; rebuild when `spaceDisplayID` for the mode differs. | — |
@@ -311,3 +311,96 @@ Other residual risks to check on a Mac: SwiftUI hover tracking in a non-key pane
 inactive app (DockDoor relies on the same); whether `ignoresMouseEvents` toggling at 10 Hz
 is fast enough for quick flicks into the dock; `frontmostIsFullScreen` treats a window the
 exact size of the screen as full screen.
+
+## Accessibility review (two passes, 2026-12-04)
+
+Goal: every Harbor surface usable with VoiceOver and the keyboard alone, honouring Reduce Motion,
+Reduce Transparency and Increase Contrast, with text at WCAG AA (4.5:1, 3:1 for non-text parts).
+Pure logic lives in `Core/Features/Accessibility/` and is tested (`AccessibilityTests.swift`,
+`WidgetAccessibilityTests.swift`); views only apply it. Nothing below has been heard through VoiceOver
+yet: Harbor has never run.
+
+**Contrast method.** Glass has no fixed colour, so `ContrastMath.worstCaseRatio` flattens every
+translucent layer over a black-to-white backdrop sweep and keeps the lowest ratio. Solvers then change
+colours by the least amount: `minimumScrim` (a smoke layer), `darkening`/`legibleFill` (a fill behind
+white text), `legibleText` (a coloured label mixed toward black or white, whichever needs less).
+
+### Pass 1: dock, design system, keyboard (commits 53829c7, ce2c0d1, d3da082)
+
+- Dock items: the name is the label and the live state is the value (`DockItemSpokenDescription`:
+  running/frontmost/opening, badge spoken as "3 notifications", progress %, status pill symbol and text,
+  "not kept in Dock"), so state changes don't repeat the name. Open is the default action; Show Windows,
+  Hide, Quit, Keep in Dock, Empty Trash, Edit Widget, and in edit mode Move Left/Right and Remove are
+  named actions (moves and removals are announced). The dock is one labelled container (toolbar role on
+  the hosting view) with the dock menu as actions; pop-ups and edit tools read first; the tooltip is hidden.
+- Fixed: `.position` was applied before the hit shape and accessibility modifiers, so every tile's hit
+  and VoiceOver frame was the whole panel.
+- Keyboard: ⌃F3 (`HarborHotKeyAction.focusDock`) makes the non-activating panel key without activating
+  Harbor and focuses the frontmost app's icon. Arrows follow the dock's axis (`DockKeyboardNavigation`,
+  no wrap), ⌥-arrows reorder in edit mode, Return/Space open, Delete removes in edit mode, Escape closes
+  the pop-up, then edit mode, then hands the keyboard back. Focus ring: 3 pt white inside 3 pt blue.
+- Reduce Motion (Harbor switch or macOS): no magnification, no drag tilt or springs, opacity-only pop-up
+  transitions, a soft pulse instead of the launch bounce, steady attention glow, ticking clock hand.
+- Contrast: tooltip solid with a border under Increase Contrast and solid under Reduce Transparency; pop-over
+  and glass honour Harbor's own switches too; Glass-tone widgets get a computed smoke layer
+  (`WidgetToneLegibility.glassScrimOpacity`); Colourful stops darken for light accents; badge red
+  #E0241A; status pill colours darkened for white text. Label sizes follow the system text size
+  (`DockTextScale`). `HarborAccessibilityOptions` merges Harbor's switches, NSWorkspace and SwiftUI.
+
+### Pass 2: widgets, pop-ups, edit mode, settings and extensions
+
+- **Widgets.** `WidgetSpokenSummary` gives each built-in widget a label and a live value: Clock ("10:13 PM,
+  Tuesday, November 14; London 22:13…"), Now Playing (title by artist, playing/paused, "1 minute 23 seconds
+  of 4 minutes 3 seconds"; durations are spelled out because VoiceOver reads "12:30" as a time), Calendar
+  (date, next event and how many more), Weather (city, temperature, condition, high/low, next hours on L),
+  System Stats (the metrics the variant shows), Focus Timer (phase, running/paused/ready, time left,
+  session), the pet (mood, what it's doing, hunger, snacks), GIF (file, animated/still/paused). The
+  informational part is one element; duplicate text is hidden; controls stay labelled buttons and are also
+  actions on the summary (Play/Pause, Next/Previous track, Feed, Skip, Reset, Choose Image), because the
+  Small size hides most buttons. The track position is adjustable (VoiceOver adjust seeks 10 s).
+- **Widget motion.** Under Reduce Motion the GIF holds its first frame with a play badge (a click or the
+  "Play Animation" action plays it anyway); the pet stops walking, bobbing and flipping; the gallery's
+  previews honour the system setting as well as Harbor's.
+- **Widget contrast.** Red weekday and orange seconds are adjusted per tone (`WidgetToneLegibility.accentText`),
+  the "today" circle darkened, the weather widget's day sky darkened so white text (down to the 85 % hour
+  labels) passes, the Light tone's tile made opaque (at 92 % a dark dock showing through dropped its grey
+  text to 3.9:1) and the SDK's light secondary text raised from 60 % to 75 % (3.3:1 → 4.8:1). A test checks
+  every tone's text colours on every tone surface for every accent swatch.
+- **Pop-ups.** Folder, stack (list, grid, fan) and window-preview pop-ups take keyboard focus: arrows move
+  (`PopupKeyboardNavigation`, grid-aware), Return/Space open, Escape closes; the focused item gets the dock's
+  focus ring and window cards show their close/minimise buttons. A folder or stack opened with the mouse makes
+  the panel key so this works without ⌃F3, and hands the keyboard back when it closes (not when it closed by
+  opening something or by a click elsewhere, which already move the keyboard). With ⌃F3 focus, closing returns
+  focus to the icon that opened it. Pop-ups are labelled containers with header titles; stack files speak size
+  and age and offer Show in Finder; folder apps say "running" and offer Remove from Folder.
+- **Edit mode** makes the panel key, so ⌘Z/⇧⌘Z, Return (Done) and Escape work without ⌃F3. An Escape no view
+  handled reaches `DockPanel.cancelOperation` → `DockHostBridge.requestCancel()` → the same Escape ladder.
+  Widget style pop-over: header, rows read with their titles, selected default accent, legible Remove button.
+- **Settings, gallery, onboarding, extensions.** Pane headers, sheet and pop-over titles, preset and extension
+  names are headers. Status pills (`StatusPillStyle`, `HarborStatusPill`) carry a symbol per state and text in
+  the pill's hue solved to 4.5:1 in light and dark, with an outline under Increase Contrast; warning lines use
+  `HarborStatusLabel` instead of plain orange/red captions; the permission sheet writes the risk out. Extension
+  rows got a real "Show details" button (the row was only a tap gesture), labelled actions, and only the icon
+  dims when disabled. Buttons that act on something name it ("Allow Calendars", "Revoke Location"). Capsule
+  buttons: the prominent blue is darkened for white text, link/destructive text legible in dark mode; the
+  Discover banner's button sits on dark glass. The Accessibility pane shows live macOS values and lists the
+  keyboard commands.
+
+### Residual risks (check on a Mac, Docs/TESTING.md section 13)
+
+- SwiftUI on macOS may read a `.contain` container's value differently from iOS; the widget summaries are on
+  leaf elements to avoid depending on it, but the dock item's own value (from pass 1) wraps them.
+- Making the non-activating panel key for pop-ups and edit mode: the frontmost app should stay active and get
+  the keyboard back on Escape/close (`endKeyboardFocus` re-activates it). If an app refuses key status, the
+  order-out/in fallback runs. With several docks (one per display), each panel asks for key in edit mode;
+  the last one wins.
+- `cancelOperation` relies on Escape travelling the responder chain from `NSHostingView` to the panel when no
+  SwiftUI view is focused.
+- `.focusable` on Buttons in pop-ups may add a second focus stop when Full Keyboard Access is on.
+- Weather's darker day sky and the opaque Light tone change the canvas look slightly; the contrast tests pin
+  the minimum change, not the design.
+- Extension widgets (script, web, native) get the host's labels only; their content is the extension
+  author's responsibility (EXTENSIONS.md could ask for `accessibilityLabel`s).
+- Dynamic Type: only the dock's own labels scale; widget text follows the widget size (S/M/L) by design.
+- Not covered: VoiceOver rotor headings in Settings rely on SwiftUI's Form mapping; colour-blind simulation
+  was not run (states now carry symbols and words, so they shouldn't depend on hue).

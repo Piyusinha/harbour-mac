@@ -75,7 +75,7 @@ steps; ad-hoc builds are treated as a new app each time and macOS asks again.
 | 4.20 | Settings › Behaviour → each auto-hide mode (never, always, when overlapped, full screen) | Dock hides/reveals at the edge as described; a maximised window triggers "when overlapped" | `Core/Features/Dock/AutoHideController.swift`, `DockWindowController.evaluateAutoHide()` |
 | 4.21 | Settings › Layout → position Left, Right, Bottom | Dock moves to the edge, pop-ups open inward | `Core/Features/Dock/DockGeometry.swift`, `DockSceneLayout.swift` |
 | 4.22 | Settings › Layout → Rows: two | Apps on top, widgets below | `Core/Layout/DockLayoutEngine.swift` |
-| 4.23 | VoiceOver (⌘F5) over the dock | Each icon/widget is announced with actions | `DockTiles.swift` accessibility modifiers |
+| 4.23 | VoiceOver (⌘F5) over the dock | Each icon/widget is announced with actions (full checks: section 13) | `DockRootView.swift` item accessibility, `Core/Features/Accessibility/DockAccessibility.swift` |
 | 4.24 | Appearance → Material Tinted, turn on **Match wallpaper colour**; change the desktop picture; switch Spaces with different pictures | The glass takes the wallpaper's colour within a second of a Space switch, or within 3 minutes after a picture change; a black or white picture keeps your tint | `Core/Features/Dock/WallpaperTint.swift`, `Sources/HarborPlatform/Displays/WallpaperSampler.swift`, `Sources/HarborApp/WallpaperTintObserver.swift` |
 
 ## 5. Widgets
@@ -188,7 +188,35 @@ Folder…**): `cp -R Examples/uptime ~/Library/Application\ Support/Harbor/Exten
 | 12.4 | Start a real Claude Code session, submit a prompt, approve a tool | Working → Needs you → Done; terminal badge shows the waiting count when that option is on | `ClaudeSessionsModel.swift`, `ClaudeViews.swift` |
 | 12.5 | Quit Harbor, run Claude | Hook exits 0 instantly, Claude isn't slowed | `Examples/claude-hooks/harbor-hook.sh` |
 
-## 13. Wrap-up
+## 13. Accessibility
+
+Do this pass with VoiceOver on (⌘F5) unless a row says otherwise. Toggle the macOS switches in System Settings ›
+Accessibility › Display; Harbor's own switches are in Settings › Accessibility. Background:
+Docs/notes/dock.md → "Accessibility review".
+
+| # | Action | Expected | If it fails |
+|---|---|---|---|
+| 13.1 | VoiceOver: move onto the dock (VO-arrows) | "Harbor Dock, toolbar", then items; each says its name, then its state ("Mail, running, 3 notifications"); no tooltip text is read | `DockRootView.itemView` modifiers, `DockItemSpokenDescription` |
+| 13.2 | VO-⌘-Space on an app / Trash / widget | Actions menu: Show Windows, Hide, Quit, Keep in Dock / Empty Trash / Edit Widget | `DockRootView.itemActions` |
+| 13.3 | VoiceOver on each widget (Clock, Now Playing, Calendar, Weather, Stats, Focus, Pet, GIF) at S, M and L | One element with the widget's name and its content as value (e.g. "Now Playing, Midnight City by M83, playing, 1 minute 23 seconds of 4 minutes 3 seconds"); buttons read separately with labels; VO-⌘-Space lists Play/Pause, Next track… on the summary | `Core/Features/Accessibility/WidgetAccessibility.swift`, the widget's view in `Sources/HarborWidgets` |
+| 13.4 | Now Playing M/L: VoiceOver on "Playback position", VO-↑/↓ | Seeks ±10 s and the value updates | `NowPlayingWidget.progressBar` |
+| 13.5 | Open a folder, a stack (list, grid and fan) and window previews; VoiceOver into them | Labelled pop-up ("Utilities folder"), title is a heading, items have names (files also size/age, Show in Finder action) | `DockPopups.swift`, `WindowPreviewPopup.swift` |
+| 13.6 | VoiceOver off. With another app in front press ⌃F3 | That app stays active (its title bar stays lit); the frontmost app's icon in the dock gets a white+blue ring and its name label | `DockWindowController.focusFromKeyboard`, `DockRootView.beginKeyboardFocus` |
+| 13.7 | Arrows, Return on a folder, arrows inside, Return | Focus moves along the dock (↑/↓ switch rows in two-row mode); Return opens the folder with the first app ringed; arrows move in the grid; Return opens the app | `DockRootView.handleKey`, `PopupKeyboard.swift`, `PopupKeyboardNavigation` |
+| 13.8 | ⌃F3, open a folder, Escape, Escape | First Escape closes the pop-up and the ring returns to the folder icon; second gives the keyboard back to the app you were in | `DockRootView.popupChanged`, `handleEscape` |
+| 13.9 | Mouse only: click a stack, press ↓ then Escape; then click a folder and click an app in it | Keys work without ⌃F3; Escape closes and you can type in your previous app straight away; opening an app from the folder leaves that app in front (no flash back to the old one) | `DockRootView.popupChanged`, `closePopupOpeningSomething`, `DockWindowController.endKeyboardFocus` |
+| 13.10 | Edit mode from the right-click menu: ⌘Z, ⇧⌘Z, Escape | Undo/redo work and Escape leaves edit mode without ⌃F3; the previous app gets the keyboard back | `DockRootView.editingChanged`, `DockPanel.cancelOperation` |
+| 13.11 | ⌃F3 in edit mode: ⌥-→, Delete | Item moves (VoiceOver announces "…, position 4 of 9"); Delete removes it and focus moves to the neighbour | `DockRootView.moveFromKeyboard`/`removeFromKeyboard` |
+| 13.12 | Hover an app with windows after ⌃F3 opened previews (Show Windows action); ← →, ⌘W, Return | Cards ring in turn and show close/minimise; ⌘W closes, Return brings the window forward | `WindowPreviewPopup.swift` |
+| 13.13 | Turn on Reduce Motion (macOS, then Harbor's switch with macOS off) | No magnification, bounce becomes a soft pulse, pop-ups fade, wiggle stops; clock second hand gone (minute updates); pet stands still in the middle; GIF shows its first frame with a play badge, a click plays it; gallery previews still | `HarborAccessibilityOptions`, `GIFWidget.swift`, `PixelPetWidget.swift`, `ClockWidgets.swift` |
+| 13.14 | Turn on Increase Contrast, then Reduce Transparency | Tooltip solid with a border; slab solid; Glass widgets solid dark; status pills in Settings/Extensions gain an outline | `HarborPopover.swift`, `WidgetToneBackground.swift`, `HarborStatusPill.swift` |
+| 13.15 | Contrast spot check: a white desktop picture, Glass widgets; then Light/Dark tones; Weather in daytime; Calendar | All widget text readable; red weekday and orange seconds visibly darker on Light, lighter on Dark; weather sky a deeper blue than the canvas | `WidgetToneLegibility`, `WidgetAccessibilityTests` (the maths) |
+| 13.16 | Settings with VoiceOver: VO-U (rotor) → Headings in each pane; Permissions and Extensions panes | Pane titles are headings; status pills read "Status: Allowed"; buttons name their target ("Allow Calendars", "Show details for Uptime") | `SettingsComponents.swift`, `PermissionsSettingsPane.swift`, `ExtensionsSettingsView.swift` |
+| 13.17 | Settings with the keyboard only (System Settings › Keyboard › Keyboard navigation on): Tab through Extensions | Every row's action and its "Show details" chevron are reachable; Return/Space activate them | `ExtensionsSettingsView.row` |
+| 13.18 | Grayscale (Display › Color filters › Grayscale) in Settings › Permissions and Extensions | Each status is still clear from its symbol and word (check, triangle, octagon, minus, arrow) | `StatusPillStyle.symbolName` |
+| 13.19 | Gallery (Add Widget) and onboarding with VoiceOver and keyboard | Gallery: search field labelled, size picker "Widget size", previews say name/size/tone with an Add to Dock action, Escape closes. Onboarding: step title is a heading, "Step 1 of 3", Allow buttons name the permission, Return continues, Escape goes back | `WidgetGallerySheet.swift`, `OnboardingView.swift` |
+
+## 14. Wrap-up
 
 - Quit Harbor from the menu bar: the system Dock must be exactly as before (`defaults read com.apple.dock`).
 - Note CPU use in Activity Monitor while idle (target: well under 1 %), and with System Stats and Now Playing on.
