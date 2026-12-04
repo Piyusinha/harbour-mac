@@ -58,6 +58,8 @@ struct FolderPopup: View {
                 }
             }
             .frame(width: 284)
+            // Canvas padding is 16 16 14.
+            .padding(.bottom, -2)
         }
     }
 }
@@ -106,11 +108,13 @@ struct StackPopup: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(stack.name).font(DesignTokens.Typography.popoverTitle).padding(.horizontal, 6).padding(.top, 2)
                         content(palette: palette)
-                        Divider().overlay(palette.popoverSeparator)
+                        // Canvas footer: 1 pt hairline, 10 pt above the link, 6/2 pt margins.
+                        Rectangle().fill(palette.popoverSeparator).frame(height: 1)
+                            .padding(.horizontal, 6).padding(.top, -2)
                         Button(action: onOpenFolder) {
                             Text("Open \(stack.name)").font(DesignTokens.Typography.link).foregroundStyle(palette.link)
                         }
-                        .buttonStyle(.plain).padding(.horizontal, 6).padding(.bottom, 2)
+                        .buttonStyle(.plain).padding(.horizontal, 6).padding(.top, 2).padding(.bottom, 2)
                     }
                     .frame(width: display == .grid ? 336 : 248)
                 }
@@ -157,7 +161,7 @@ struct StackPopup: View {
                             Spacer(minLength: 0)
                         }
                         .padding(6)
-                        .contentShape(Rectangle())
+                        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.popupRow, style: .continuous))
                     }
                     .buttonStyle(PopupItemButtonStyle())
                     .contextMenu { fileMenu(file) }
@@ -168,10 +172,12 @@ struct StackPopup: View {
         }
     }
 
-    /// Classic macOS fan: files rise in an arc next to the dock, newest nearest.
+    /// Classic macOS fan (States board, "Stack open"): files rise in an arc
+    /// beside the stack, newest nearest the dock, each tilted a little more.
+    /// Thumbnails sit on the stack side with a dark label capsule beyond them.
     private func fan(palette: MaterialPalette) -> some View {
         let files = Array(model.entries.prefix(10))
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .trailing, spacing: CGFloat(StackFanGeometry.rowPitch - StackFanGeometry.thumbnailSize)) {
             Button(action: onOpenFolder) {
                 Label("Open in Finder", systemImage: "arrow.up.forward.app")
                     .font(DesignTokens.Typography.link)
@@ -180,23 +186,30 @@ struct StackPopup: View {
             }
             .buttonStyle(.plain)
             ForEach(Array(files.enumerated().reversed()), id: \.element.id) { index, file in
-                let t = Double(index) / Double(max(1, files.count - 1))
-                Button { onOpenFile(file) } label: {
-                    HStack(spacing: 8) {
-                        AppIconView(image: IconProvider.shared.icon(forFile: file.path, size: 96), size: 46)
-                        Text(file.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(Color.black.opacity(0.55)))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .buttonStyle(.plain)
-                .offset(x: CGFloat(t * t) * 60)
-                .rotationEffect(.degrees(-t * 8), anchor: .bottomLeading)
-                .contextMenu { fileMenu(file) }
+                fanRow(file, geometry: StackFanGeometry.item(index))
             }
         }
         .padding(8)
+    }
+
+    private func fanRow(_ file: FileEntry, geometry g: StackFanGeometry.Item) -> some View {
+        let thumb = CGFloat(StackFanGeometry.thumbnailSize)
+        return Button { onOpenFile(file) } label: {
+            HStack(spacing: 8) {
+                Text(file.name).font(DesignTokens.Typography.fanLabel).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.fanLabel, style: .continuous)
+                        .fill(DesignTokens.Colors.fanLabel))
+                    .foregroundStyle(.white)
+                AppIconView(image: IconProvider.shared.icon(forFile: file.path, size: thumb * 2), size: thumb)
+                    .shadow(color: .black.opacity(0.28), radius: 5, x: 0, y: 4)
+            }
+        }
+        .buttonStyle(.plain)
+        .rotationEffect(.degrees(g.rotationDegrees), anchor: .trailing)
+        .offset(x: -CGFloat(g.shift))
+        .contextMenu { fileMenu(file) }
+        .accessibilityLabel(file.name)
     }
 
     @ViewBuilder private func fileMenu(_ file: FileEntry) -> some View {
@@ -233,7 +246,7 @@ private struct PopupItemButtonBody: View {
 
     var body: some View {
         label
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.popupRow, style: .continuous)
                 .fill(Color.primary.opacity(isPressed ? 0.14 : (hovering ? 0.07 : 0))))
             .onHover { hovering = $0 }
     }

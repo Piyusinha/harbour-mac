@@ -39,16 +39,19 @@ struct DockAppTile: View {
 
     var body: some View {
         let icon = IconProvider.shared.icon(for: app, size: style.iconRenderSize)
+        let deco = DockIconDecorationMetrics(iconSize: Double(size))
+        let badge = style.appearance.showBadges && !style.isEditing ? DockBadgeText.display(entry.decoration.badge) : nil
         BouncingContainer(launchStart: launchStart, attentionStart: attentionStart, iconSize: style.metrics.iconSize,
                           direction: style.awayFromEdge, disabled: style.reduceMotion) {
             AppIconView(image: icon, size: size)
                 .overlay(alignment: .topTrailing) {
-                    if let badge = entry.decoration.badge, !badge.isEmpty, style.appearance.showBadges, !style.isEditing {
-                        DockBadge(text: badge, iconSize: size).offset(x: size * 0.06, y: -size * 0.04)
+                    if let badge {
+                        DockBadge(text: badge, iconSize: size)
+                            .offset(x: CGFloat(deco.badgeOutset), y: -CGFloat(deco.badgeOutset))
                     }
                 }
                 .overlay {
-                    if let p = entry.decoration.progress { ProgressRing(progress: p, size: size * 0.5) }
+                    if let p = entry.decoration.progress { ProgressRing(progress: p, iconSize: size) }
                 }
                 .overlay {
                     if entry.decoration.needsAttention && !style.reduceMotion { AttentionGlow(size: size) }
@@ -80,7 +83,8 @@ struct BouncingContainer<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     /// Launch bounces stop after this long even if the app never reports "launched".
-    static var launchTimeout: TimeInterval { 12 }
+    /// Rounded up to a whole hop so the icon lands instead of snapping.
+    static var launchTimeout: TimeInterval { BounceAnimation.landingTime(stopRequestedAt: 12) }
 
     var body: some View {
         if disabled || (launchStart == nil && attentionStart == nil) {
@@ -114,7 +118,8 @@ struct RunningIndicator: View {
     var body: some View {
         switch style {
         case .dot:
-            Circle().fill(color).frame(width: 4, height: 4)
+            let d = CGFloat(DockIconDecorationMetrics.indicatorDiameter)
+            Circle().fill(color).frame(width: d, height: d)
         case .line:
             Capsule().fill(color)
                 .frame(width: position.isVertical ? 3 : (isActive ? 16 : 10), height: position.isVertical ? (isActive ? 16 : 10) : 3)
@@ -127,53 +132,66 @@ struct RunningIndicator: View {
     }
 }
 
+/// Red count pill at the icon's top-trailing corner (canvas: 32 % tall,
+/// 19 % type, 7 % side padding, `0 1px 3px` shadow).
 struct DockBadge: View {
     let text: String
     let iconSize: CGFloat
     var body: some View {
+        let m = DockIconDecorationMetrics(iconSize: Double(iconSize))
+        let shadow = DesignTokens.Shadow.badge
         Text(text)
             .font(DesignTokens.Typography.badge(iconSize: iconSize))
+            .monospacedDigit()
             .foregroundStyle(.white)
             .lineLimit(1)
-            .padding(.horizontal, max(4, iconSize * 0.08))
-            .frame(minWidth: max(18, iconSize * 0.34), minHeight: max(18, iconSize * 0.34))
+            .padding(.horizontal, CGFloat(m.badgeHorizontalPadding))
+            .frame(minWidth: CGFloat(m.badgeDiameter), minHeight: CGFloat(m.badgeDiameter))
             .background(Capsule().fill(DesignTokens.Colors.badge))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-            .shadow(color: DesignTokens.Shadow.badge.color, radius: DesignTokens.Shadow.badge.radius, x: 0, y: DesignTokens.Shadow.badge.y)
+            .shadow(color: shadow.color, radius: shadow.radius, x: 0, y: shadow.y)
             .fixedSize()
             .accessibilityHidden(true)
     }
 }
 
-/// Circular progress over an icon (exports, installs), as on the design canvas.
+/// Circular progress over an icon (exports, installs). Canvas (LiveDock, 56 pt
+/// icon): 22.5 pt disc of black 45 %, 3 pt white-30 % track, white arc.
 struct ProgressRing: View {
     let progress: Double
-    let size: CGFloat
+    let iconSize: CGFloat
     var body: some View {
+        let m = DockIconDecorationMetrics(iconSize: Double(iconSize))
+        let line = CGFloat(m.progressRingLineWidth)
         ZStack {
             Circle().fill(Color.black.opacity(0.45))
-            Circle().stroke(Color.white.opacity(0.3), lineWidth: size * 0.13)
+            Circle().stroke(Color.white.opacity(0.3), lineWidth: line)
             Circle().trim(from: 0, to: CGFloat(progress.clamped(to: 0...1)))
-                .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
-        .frame(width: size, height: size)
-        .animation(.linear(duration: 0.3), value: progress)
+        .frame(width: CGFloat(m.progressRingDiameter), height: CGFloat(m.progressRingDiameter))
+        .animation(.linear(duration: 0.5), value: progress)
         .accessibilityHidden(true)
     }
 }
 
-/// Bar progress along the bottom of an icon (downloads on a stack).
+/// Bar progress along the bottom of an icon (downloads on a stack). Canvas:
+/// 7 pt side insets, 5 pt from the bottom, 6 pt tall, black-35 % track.
 struct ProgressBar: View {
     let progress: Double
-    let width: CGFloat
+    let iconSize: CGFloat
     var body: some View {
+        let m = DockIconDecorationMetrics(iconSize: Double(iconSize))
+        let width = CGFloat(m.progressBarWidth)
+        let height = CGFloat(DockIconDecorationMetrics.progressBarHeight)
         ZStack(alignment: .leading) {
             Capsule().fill(Color.black.opacity(0.35))
-            Capsule().fill(Color.white).frame(width: max(6, width * CGFloat(progress.clamped(to: 0...1))))
+            Capsule().fill(Color.white).frame(width: max(height, width * CGFloat(progress.clamped(to: 0...1))))
         }
-        .frame(width: width, height: 6)
-        .animation(.linear(duration: 0.3), value: progress)
+        .frame(width: width, height: height)
+        .clipShape(Capsule())
+        .padding(.bottom, CGFloat(m.progressBarBottomInset))
+        .animation(.linear(duration: 0.5), value: progress)
         .accessibilityHidden(true)
     }
 }
@@ -194,32 +212,53 @@ struct AttentionGlow: View {
 
 // MARK: - Folder, stack, trash, divider
 
+/// A folder of apps: a frosted-glass icon tile with a 3 × 3 grid of mini icons
+/// (canvas AppIcon "folder": white 32 % over a blur, 13 % padding, 4.5 % gaps).
 struct DockFolderTile: View {
     let folder: AppFolder
     let size: CGFloat
     let style: DockTileStyle
 
     var body: some View {
-        let inner = size * 0.84
-        let cell = inner * 0.26
-        let gap = inner * 0.06
+        let m = DockIconDecorationMetrics(iconSize: Double(size))
+        let shape = SquircleShape()
         ZStack {
-            SquircleShape().fill(style.palette.isDark ? Color.white.opacity(0.16) : Color.white.opacity(0.55))
-            SquircleShape().strokeBorder(Color.white.opacity(0.6), lineWidth: 0.75)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: gap), count: 3), spacing: gap) {
-                ForEach(Array(folder.apps.prefix(9).enumerated()), id: \.offset) { _, app in
-                    AppIconView(image: IconProvider.shared.icon(for: app, size: cell * 2), size: cell)
-                }
-            }
-            .frame(width: inner * 0.9, height: inner * 0.9)
+            VisualEffectBackground(material: .hudWindow, blendingMode: .behindWindow, appearanceName: .aqua)
+                .clipShape(shape)
+            shape.fill(Color.white.opacity(0.32))
+            shape.strokeBorder(Color.white.opacity(0.5), lineWidth: 0.5)
             if folder.apps.isEmpty {
                 Image(systemName: folder.symbolName ?? "folder").font(.system(size: size * 0.36, weight: .medium))
                     .foregroundStyle(style.palette.isDark ? Color.white : Color.black.opacity(0.55))
+            } else {
+                miniGrid(m)
             }
         }
-        .frame(width: inner, height: inner)
         .frame(width: size, height: size)
-        .shadow(color: .black.opacity(0.15), radius: size * 0.04, x: 0, y: size * 0.02)
+        .compositingGroup()
+        .shadow(color: .black.opacity(DockIconDecorationMetrics.shadowOpacity), radius: CGFloat(m.shadowRadius), x: 0, y: CGFloat(m.shadowY))
+    }
+
+    private func miniGrid(_ m: DockIconDecorationMetrics) -> some View {
+        let cell = CGFloat(m.folderCell)
+        let gap = CGFloat(m.folderGap)
+        let apps = Array(folder.apps.prefix(9))
+        return VStack(spacing: gap) {
+            ForEach(0..<3, id: \.self) { r in
+                HStack(spacing: gap) {
+                    ForEach(0..<3, id: \.self) { c in
+                        let i = r * 3 + c
+                        if i < apps.count {
+                            AppIconView(image: IconProvider.shared.icon(for: apps[i], size: cell * 2), size: cell)
+                        } else {
+                            Color.clear.frame(width: cell, height: cell)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(CGFloat(m.folderPadding))
+        .frame(width: size, height: size, alignment: .topLeading)
     }
 }
 
@@ -233,7 +272,7 @@ struct DockStackTile: View {
         let path = (stack.path as NSString).expandingTildeInPath
         AppIconView(image: IconProvider.shared.icon(forFile: path, size: style.iconRenderSize), size: size)
             .overlay(alignment: .bottom) {
-                if let progress { ProgressBar(progress: progress, width: size * 0.76).padding(.bottom, size * 0.09) }
+                if let progress { ProgressBar(progress: progress, iconSize: size) }
             }
     }
 }
@@ -253,7 +292,7 @@ struct DockDividerView: View {
     let color: Color
     let vertical: Bool
     var body: some View {
-        RoundedRectangle(cornerRadius: 0.5).fill(color)
+        RoundedRectangle(cornerRadius: 1).fill(color)
             .frame(width: vertical ? length : 1, height: vertical ? 1 : length)
             .accessibilityHidden(true)
     }
@@ -288,17 +327,18 @@ struct Wiggle: ViewModifier {
     }
 }
 
+/// Edit-mode remove control (canvas: 20 pt graphite circle, 6 × 1.5 pt bar).
 struct RemoveBadgeButton: View {
     let label: String
     let action: () -> Void
     var body: some View {
+        let d = CGFloat(DockIconDecorationMetrics.removeButtonDiameter)
+        let shadow = DesignTokens.Shadow.removeButton
         Button(action: action) {
-            Image(systemName: "minus")
-                .font(.system(size: 10, weight: .heavy))
-                .foregroundStyle(.white)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(DesignTokens.Colors.removeButton))
-                .shadow(color: .black.opacity(0.35), radius: 1.5, x: 0, y: 1)
+            Circle().fill(DesignTokens.Colors.removeButton)
+                .overlay(Capsule().fill(Color.white).frame(width: 7.5, height: 1.5))
+                .frame(width: d, height: d)
+                .shadow(color: shadow.color, radius: shadow.radius, x: 0, y: shadow.y)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Remove \(label)")

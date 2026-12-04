@@ -264,16 +264,11 @@ public struct DockRootView: View {
             .overlay(alignment: .topLeading) {
                 if store.isEditing && entry.item.content.isRemovable && !entry.item.content.isDivider && !entry.isTransient {
                     RemoveBadgeButton(label: entry.item.displayName) { withAnimation { store.remove(entry.id) } }
-                        .offset(x: -7, y: -7)
+                        .offset(x: -CGFloat(DockIconDecorationMetrics.removeButtonOutset),
+                                y: -CGFloat(DockIconDecorationMetrics.removeButtonOutset))
                 }
             }
-            .overlay {
-                if model.dropTargetItem == entry.id {
-                    SquircleShape(cornerRadius: CGFloat(rect.height) * 0.24).fill(Color.black.opacity(0.18))
-                }
-            }
-            .scaleEffect(isDragged ? 1.08 : 1)
-            .shadow(color: .black.opacity(isDragged ? 0.3 : 0), radius: 10, y: 6)
+            .modifier(DockLiftEffect(isDragged: isDragged, isDropTarget: model.dropTargetItem == entry.id))
             .position(x: CGFloat(rect.midX) + dragOffset.width, y: CGFloat(rect.midY) + dragOffset.height)
             .zIndex(isDragged ? 10 : 0)
         // Split in two expressions to keep type-checking fast.
@@ -362,10 +357,12 @@ public struct DockRootView: View {
             let entry = rows[hit.row][hit.index]
             if Self.isMagnifiable(entry.item.content) {
                 let rect = layout.items[hit.row][hit.index]
-                anchored(at: farPoint(of: rect, gap: 12), alignment: farAlignment) {
+                anchored(at: farPoint(of: rect, gap: DockIconDecorationMetrics.tooltipGap), alignment: farAlignment) {
                     HarborTooltip(entry.item.displayName, material: appearance.material)
                 }
-                .transition(.opacity)
+                .id(entry.id)
+                // Canvas: the label fades in 80 ms after the pointer settles.
+                .transition(.opacity.animation(reduceMotion ? nil : DesignTokens.Motion.label))
             }
         }
     }
@@ -374,7 +371,7 @@ public struct DockRootView: View {
 
     @ViewBuilder private func popupLayer(layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
         if let popup = model.popup, let found = locate(popup.itemID, layout: layout, rows: rows) {
-            let anchor = clampedAnchor(farPoint(of: found.rect, gap: position == .bottom ? 22 : 18), estimatedWidth: estimatedWidth(popup))
+            let anchor = clampedAnchor(farPoint(of: found.rect, gap: DockIconDecorationMetrics.popupGap), estimatedWidth: estimatedWidth(popup))
             anchored(at: anchor, alignment: farAlignment) {
                 popupContent(popup, entry: found.entry)
                     .dockInteractiveRegion()
@@ -643,7 +640,7 @@ public struct DockRootView: View {
         case .stack(let stack):
             Button("Open \u{201C}\(stack.name)\u{201D}") { store.services.appControl.openFile((stack.path as NSString).expandingTildeInPath) }
             Divider()
-            Menu("View Content as") {
+            Section("View Content as") {
                 ForEach(StackDisplay.allCases, id: \.self) { d in
                     Button { updateStack(entry.id) { $0.display = d } } label: {
                         if stack.display == d { Label(d.rawValue.capitalized, systemImage: "checkmark") } else { Text(d.rawValue.capitalized) }
@@ -669,6 +666,7 @@ public struct DockRootView: View {
             }
             .disabled(!store.trashFull)
         case .widget(let w):
+            Text(entry.item.displayName)
             Menu("Size") {
                 ForEach(WidgetSize.allCases, id: \.self) { s in
                     Button { store.edit { try $0.setWidgetSize(id: entry.id, s) } } label: {
@@ -697,7 +695,8 @@ public struct DockRootView: View {
             Button("Open") { open(ref, itemID: entry.id) }
         }
         Divider()
-        Menu("Options") {
+        // Canvas: "Options" is a section header, not a submenu.
+        Section("Options") {
             if entry.isTransient {
                 Button("Keep in Dock") { store.pin(ref) }
             } else {
@@ -802,5 +801,23 @@ private struct FileDropModifier: ViewModifier {
         default:
             break
         }
+    }
+}
+
+/// Drag lift and file-drop highlight for a dock tile (States board): a dragged
+/// icon lifts (scale 1.1, −6°, `0 14px 18px` shadow); a drop target glows blue
+/// and grows slightly (scale 1.15).
+private struct DockLiftEffect: ViewModifier {
+    let isDragged: Bool
+    let isDropTarget: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: DesignTokens.Colors.accent.opacity(isDropTarget ? 0.95 : 0), radius: 5)
+            .scaleEffect(isDragged ? 1.1 : (isDropTarget ? 1.15 : 1))
+            .rotationEffect(.degrees(isDragged ? -6 : 0))
+            .shadow(color: .black.opacity(isDragged ? 0.35 : 0), radius: 9, y: 14)
+            .animation(.spring(response: 0.3, dampingFraction: 0.72), value: isDragged)
+            .animation(.easeOut(duration: 0.15), value: isDropTarget)
     }
 }

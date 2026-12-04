@@ -50,12 +50,22 @@ struct WindowPreviewPopup: View {
     let onDismiss: () -> Void
 
     @StateObject private var model = WindowPreviewModel()
+    @State private var hoveredWindow: UInt32?
+
+    /// Canvas: one card carries the blue ring: the hovered one, else the frontmost.
+    private func isSelected(_ window: WindowInfo, index: Int) -> Bool {
+        if let hoveredWindow { return hoveredWindow == window.windowID }
+        return index == 0 && !window.isMinimized
+    }
 
     var body: some View {
         let palette = MaterialPalette.forMaterial(material)
         HarborPopover(material: material, cornerRadius: DesignTokens.Radius.previewPopover, padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(appName).font(DesignTokens.Typography.popoverTitle).padding(.horizontal, 2)
+                // Canvas: the cards stand alone; the app name only labels the empty/loading states.
+                if model.isLoading || model.windows.isEmpty {
+                    Text(appName).font(DesignTokens.Typography.popoverTitle).padding(.horizontal, 2)
+                }
                 if model.isLoading {
                     HStack { ProgressView().controlSize(.small); Text("Loading windows…").font(DesignTokens.Typography.popoverMeta) }
                         .foregroundStyle(palette.popoverSecondary)
@@ -71,6 +81,11 @@ struct WindowPreviewPopup: View {
                                     Rectangle().fill(palette.popoverSeparator).frame(width: 1, height: 128)
                                 }
                                 WindowThumbnailCard(window: window, image: model.thumbnails[window.windowID], palette: palette,
+                                                    isSelected: isSelected(window, index: index),
+                                                    onHoverChange: { inside in
+                                                        if inside { hoveredWindow = window.windowID }
+                                                        else if hoveredWindow == window.windowID { hoveredWindow = nil }
+                                                    },
                                                     onFocus: { provider.focus(window); onDismiss() },
                                                     onMinimize: { provider.minimize(window); model.remove(window) },
                                                     onClose: { provider.close(window); model.remove(window) })
@@ -92,11 +107,15 @@ struct WindowThumbnailCard: View {
     let window: WindowInfo
     let image: NSImage?
     let palette: MaterialPalette
+    /// Draws the 3 pt blue selection ring.
+    var isSelected: Bool = false
+    var onHoverChange: (Bool) -> Void = { _ in }
     let onFocus: () -> Void
     let onMinimize: () -> Void
     let onClose: () -> Void
 
     @State private var hovering = false
+    private var selected: Bool { isSelected || hovering }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -106,7 +125,7 @@ struct WindowThumbnailCard: View {
                         Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     } else {
                         RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
-                            .fill(palette.isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                            .fill(palette.isDark ? Color.white.opacity(0.08) : Color.white)
                             .overlay(Image(systemName: "macwindow").font(.system(size: 28)).foregroundStyle(palette.popoverSecondary))
                     }
                 }
@@ -115,7 +134,7 @@ struct WindowThumbnailCard: View {
                 .opacity(window.isMinimized ? 0.6 : 1)
                 .overlay(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
-                        .strokeBorder(hovering ? DesignTokens.Colors.accent : Color.black.opacity(0.12), lineWidth: hovering ? 3 : 0.5)
+                        .strokeBorder(selected ? DesignTokens.Colors.previewSelection : Color.black.opacity(0.12), lineWidth: selected ? 3 : 0.5)
                 )
                 if hovering {
                     HStack(spacing: 6) {
@@ -135,11 +154,11 @@ struct WindowThumbnailCard: View {
             }
             .frame(width: 200, height: 128)
             Text(window.title.isEmpty ? "Untitled" : window.title)
-                .font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.tail)
+                .font(DesignTokens.Typography.previewTitle).lineLimit(1).truncationMode(.tail)
                 .frame(width: 200)
         }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHover { inside in hovering = inside; onHoverChange(inside) }
         .onTapGesture(perform: onFocus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.title.isEmpty ? "Untitled window" : window.title)
