@@ -8,7 +8,8 @@ import HarborSDK
 /// On macOS 26 it uses SwiftUI's native `glassEffect` (tinted per material);
 /// on earlier systems an `NSVisualEffectView` blur plus a tinted fill, a top
 /// specular highlight and a hairline rim approximate the same look. With
-/// Reduce Transparency it becomes an opaque, high-contrast surface.
+/// Reduce Transparency it becomes an opaque surface; with Increase Contrast
+/// (Harbor's switch or the system's) the rim darkens and the fill thickens.
 public struct GlassBackground: View {
     public var material: DockMaterial
     public var tint: RGBAColor
@@ -16,25 +17,37 @@ public struct GlassBackground: View {
     public var cornerRadius: CGFloat
     public var reduceTransparency: Bool
     public var showsShadow: Bool
+    public var increaseContrast: Bool
 
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
+    @Environment(\.colorSchemeContrast) private var systemContrast
 
     public init(material: DockMaterial, tint: RGBAColor, opacity: Double = 1, cornerRadius: CGFloat,
-                reduceTransparency: Bool = false, showsShadow: Bool = true) {
+                reduceTransparency: Bool = false, showsShadow: Bool = true, increaseContrast: Bool = false) {
         self.material = material; self.tint = tint; self.opacity = opacity; self.cornerRadius = cornerRadius
         self.reduceTransparency = reduceTransparency; self.showsShadow = showsShadow
+        self.increaseContrast = increaseContrast
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
-    private var palette: MaterialPalette { .forMaterial(material, tint: tint, opacity: opacity) }
+    private var highContrast: Bool { increaseContrast || systemContrast == .increased }
+    private var palette: MaterialPalette {
+        // Increase Contrast ignores a see-through glass opacity setting.
+        let p = MaterialPalette.forMaterial(material, tint: tint, opacity: highContrast ? 1 : opacity)
+        return highContrast ? p.withIncreasedContrast() : p
+    }
 
     public var body: some View {
         Group {
             if reduceTransparency || systemReduceTransparency {
                 shape.fill(solidColor)
-                    .overlay(shape.strokeBorder(palette.isDark ? Color.white.opacity(0.25) : Color.black.opacity(0.18), lineWidth: 1))
+                    .overlay(shape.strokeBorder(palette.isDark ? Color.white.opacity(highContrast ? 0.45 : 0.25)
+                                                              : Color.black.opacity(highContrast ? 0.4 : 0.18), lineWidth: 1))
             } else {
                 glass
+                    .overlay {
+                        if highContrast { shape.strokeBorder(palette.contrastRim, lineWidth: 1) }
+                    }
             }
         }
         .shadow(color: showsShadow ? DesignTokens.Shadow.dock.color : .clear, radius: DesignTokens.Shadow.dock.radius, x: 0, y: DesignTokens.Shadow.dock.y)
@@ -59,7 +72,7 @@ public struct GlassBackground: View {
     #if compiler(>=6.2)
     @available(macOS 26.0, *)
     private var nativeGlass: some View {
-        let o = opacity.clamped(to: 0.2...1)
+        let o = (highContrast ? 1 : opacity).clamped(to: 0.2...1)
         let glass: Glass
         switch material {
         case .clear: glass = .clear

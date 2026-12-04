@@ -44,6 +44,7 @@ struct DockAppTile: View {
         BouncingContainer(launchStart: launchStart, attentionStart: attentionStart, iconSize: style.metrics.iconSize,
                           direction: style.awayFromEdge, disabled: style.reduceMotion) {
             AppIconView(image: icon, size: size)
+                .dockIconStyle(style.appearance.iconStyle, tint: style.appearance.tint, isDark: style.palette.isDark)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         DockBadge(text: badge, iconSize: size)
@@ -250,6 +251,7 @@ struct DockFolderTile: View {
                         let i = r * 3 + c
                         if i < apps.count {
                             AppIconView(image: IconProvider.shared.icon(for: apps[i], size: cell * 2), size: cell)
+                                .dockIconStyle(style.appearance.iconStyle, tint: style.appearance.tint, isDark: style.palette.isDark)
                         } else {
                             Color.clear.frame(width: cell, height: cell)
                         }
@@ -271,6 +273,7 @@ struct DockStackTile: View {
     var body: some View {
         let path = (stack.path as NSString).expandingTildeInPath
         AppIconView(image: IconProvider.shared.icon(forFile: path, size: style.iconRenderSize), size: size)
+            .dockIconStyle(style.appearance.iconStyle, tint: style.appearance.tint, isDark: style.palette.isDark)
             .overlay(alignment: .bottom) {
                 if let progress { ProgressBar(progress: progress, iconSize: size) }
             }
@@ -309,7 +312,10 @@ struct DockSymbolTile: View {
 
 // MARK: - Edit mode chrome
 
-/// Small wiggle while editing (rotation alternates per item index).
+/// Edit-mode tilt, as on the canvas: a fixed −1.3° / +1.3° alternating per
+/// item (eased in over 0.2 s). Unless Reduce Motion is on, the tilt also
+/// "breathes" by a fraction of a degree so the dock reads as editable; the
+/// fixed tilt alone stays under Reduce Motion (it does not move).
 struct Wiggle: ViewModifier {
     let isOn: Bool
     let phase: Int
@@ -318,11 +324,13 @@ struct Wiggle: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if isOn && !reduceMotion {
             TimelineView(.animation) { t in
-                let s = sin(t.date.timeIntervalSinceReferenceDate * 2 * .pi * 3.2 + Double(phase) * 1.7)
-                content.rotationEffect(.degrees(DesignTokens.Motion.wiggleAngle * s))
+                content.rotationEffect(.degrees(DockIconDecorationMetrics.wiggleAngle(
+                    index: phase, time: t.date.timeIntervalSinceReferenceDate, animated: true)))
             }
         } else {
             content
+                .rotationEffect(.degrees(isOn ? DockIconDecorationMetrics.wiggleTilt(index: phase) : 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isOn)
         }
     }
 }

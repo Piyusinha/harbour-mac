@@ -25,6 +25,22 @@ public struct MaterialPalette: Equatable {
     /// Whether light-on-dark (true) or dark-on-light content is used in pop-ups.
     public var isDark: Bool
     public var colorScheme: ColorScheme { isDark ? .dark : .light }
+    /// Outline drawn around the slab with Increase Contrast.
+    public var contrastRim: Color { isDark ? Color.white.opacity(0.5) : Color.black.opacity(0.35) }
+
+    /// Increase Contrast: darker outline, stronger dividers and
+    /// indicators. Kept separate from Reduce Transparency, which makes the slab opaque.
+    public func withIncreasedContrast() -> MaterialPalette {
+        var p = self
+        p.border = contrastRim
+        p.divider = isDark ? Color.white.opacity(0.45) : Color.black.opacity(0.35)
+        p.indicator = isDark ? Color.white : Color.black.opacity(0.85)
+        p.tooltipBackground = isDark ? Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255) : Color.white
+        p.popoverBackground = isDark ? Color(red: 30 / 255, green: 30 / 255, blue: 34 / 255).opacity(0.95)
+                                     : Color(red: 250 / 255, green: 250 / 255, blue: 252 / 255).opacity(0.95)
+        p.popoverSecondary = isDark ? Color.white.opacity(0.8) : Color(red: 72 / 255, green: 72 / 255, blue: 74 / 255)
+        return p
+    }
 
     public static func forMaterial(_ material: DockMaterial, tint: RGBAColor = .systemBlue, opacity: Double = 1) -> MaterialPalette {
         let o = opacity.clamped(to: 0.2...1)

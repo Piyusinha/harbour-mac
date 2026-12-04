@@ -77,7 +77,7 @@ final class DockWindowController: NSObject {
         let behaviour = store.behaviour
         let appearance = store.appearance(forDisplay: spaceDisplayID)
         let space = store.space(forDisplay: spaceDisplayID)
-        let metrics = DockGeometry.Metrics(iconSize: appearance.iconSize, rowMode: space.layout.rowMode)
+        let metrics = DockGeometry.Metrics(appearance: appearance, rowMode: space.layout.rowMode)
         let rows = store.rows(forDisplay: spaceDisplayID).map { $0.map(\.item.content) }
         var depth = metrics.bodyDepth(rows)
         if behaviour.position.isVertical {

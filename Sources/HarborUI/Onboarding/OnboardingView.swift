@@ -158,7 +158,7 @@ public struct OnboardingView: View {
                         .padding(.horizontal, 14).padding(.vertical, 4)
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4])).foregroundStyle(.white.opacity(0.8)))
                         .opacity(hideSystemDock ? 1 : 0.35)
-                    MiniDockPreview(appearance: store.appearance, layout: store.activeSpace.layout, scale: 0.25)
+                    MiniDockPreview(appearance: store.effectiveAppearance, layout: store.activeSpace.layout, scale: 0.25)
                 }
                 .padding(.bottom, 12)
             }

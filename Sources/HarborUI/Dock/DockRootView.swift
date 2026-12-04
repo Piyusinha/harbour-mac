@@ -23,6 +23,7 @@ public struct DockRootView: View {
     @State private var measuredSize: CGSize = .zero
     @State private var floatingRegions: [CGRect] = []
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.colorSchemeContrast) private var systemContrast
 
     public init(store: DockStore, registry: ExtensionRegistry, displayID: String?, bridge: DockHostBridge = DockHostBridge()) {
         self.store = store
@@ -33,23 +34,28 @@ public struct DockRootView: View {
 
     // MARK: Derived
 
-    private var appearance: DockAppearance { store.appearance(forDisplay: displayID) }
+    /// Light/Dark already resolved against the system when "Follow system appearance" is on.
+    private var appearance: DockAppearance { store.effectiveAppearance(forDisplay: displayID) }
     private var behaviour: DockBehaviour { store.behaviour }
     private var position: DockPosition { behaviour.position }
     private var reduceMotion: Bool { behaviour.reduceMotion || systemReduceMotion }
-    private var palette: MaterialPalette { .forMaterial(appearance.material, tint: appearance.tint, opacity: appearance.glassOpacity) }
+    private var increaseContrast: Bool { appearance.increaseContrast || systemContrast == .increased }
+    private var palette: MaterialPalette {
+        let p = MaterialPalette.forMaterial(appearance.material, tint: appearance.tint, opacity: appearance.glassOpacity)
+        return increaseContrast ? p.withIncreasedContrast() : p
+    }
 
     private var panelSize: CGSize { bridge.panelSize == .zero ? measuredSize : bridge.panelSize }
 
     /// Icon size after shrinking to fit the display.
     private func fittedMetrics(rows: [[DockEntry]], rowMode: RowMode) -> DockGeometry.Metrics {
         let requested = appearance.iconSize.clamped(to: DockAppearance.iconSizeRange)
-        let base = DockGeometry.Metrics(iconSize: requested, rowMode: rowMode)
+        let base = DockGeometry.Metrics(appearance: appearance, iconSize: requested, rowMode: rowMode)
         let available = Double(position.isVertical ? panelSize.height : panelSize.width) - 24
         guard available > 0 else { return base }
         let length = rows.map { row in mainLengths(row, metrics: base).reduce(0, +) + base.itemGap * Double(max(0, row.count - 1)) }.max() ?? 0
         let fitted = DockGeometry.fittedIconSize(requested: requested, contentLength: length + 2 * base.padding, available: available)
-        return DockGeometry.Metrics(iconSize: fitted, rowMode: rowMode)
+        return base.withIconSize(fitted)
     }
 
     private func mainLengths(_ row: [DockEntry], metrics: DockGeometry.Metrics) -> [Double] {
@@ -186,7 +192,8 @@ public struct DockRootView: View {
     @ViewBuilder private func dockBody(layout: DockSceneLayout, metrics: DockGeometry.Metrics) -> some View {
         let body = layout.body
         GlassBackground(material: appearance.material, tint: appearance.tint, opacity: appearance.glassOpacity,
-                        cornerRadius: CGFloat(metrics.cornerRadius), reduceTransparency: appearance.reduceTransparency)
+                        cornerRadius: CGFloat(metrics.cornerRadius), reduceTransparency: appearance.reduceTransparency,
+                        increaseContrast: appearance.increaseContrast)
             .frame(width: CGFloat(body.width), height: CGFloat(body.height))
             .position(x: CGFloat(body.midX), y: CGFloat(body.midY))
         // Hit-testable layer for drops onto empty dock space and the dock's own menu.
@@ -314,6 +321,7 @@ public struct DockRootView: View {
             DockStackTile(stack: stack, size: size, style: style, progress: entry.decoration.progress)
         case .trash:
             DockTrashTile(isFull: store.trashFull, size: size)
+                .dockIconStyle(appearance.iconStyle, tint: appearance.tint, isDark: palette.isDark)
         case .divider:
             DockDividerView(length: CGFloat(style.metrics.dividerLength), color: palette.divider, vertical: position.isVertical)
         case .spacer:
@@ -514,13 +522,13 @@ public struct DockRootView: View {
                 switch behaviour.clickAction {
                 case .activate:
                     model.close()
-                    open(ref, itemID: nil)
+                    bringForward(ref, pid: running.processID)
                 case .activateOrHide:
                     model.close()
-                    if running.isActive { store.services.appControl.hide(processID: running.processID) } else { open(ref, itemID: nil) }
+                    if running.isActive { store.services.appControl.hide(processID: running.processID) } else { bringForward(ref, pid: running.processID) }
                 case .activateOrMinimize:
                     model.close()
-                    if running.isActive { minimizeAll(pid: running.processID) } else { open(ref, itemID: nil) }
+                    if running.isActive { minimizeAll(pid: running.processID) } else { bringForward(ref, pid: running.processID) }
                 case .showPreviews:
                     model.toggle(.windows(entry.id, pid: running.processID))
                 }
@@ -553,6 +561,17 @@ public struct DockRootView: View {
                 if let itemID { model.stopLaunchBounce(itemID) }
                 store.reportError("Couldn't open \(app.displayName): \(error.localizedDescription)")
             }
+        }
+    }
+
+    /// Activates a running app; with "Minimise windows into their app icon" on,
+    /// also restores a minimised window when the app has none on screen.
+    private func bringForward(_ app: AppReference, pid: Int32) {
+        open(app, itemID: nil)
+        guard behaviour.minimizeIntoIcon else { return }
+        let provider = store.services.windows
+        Task.detached(priority: .userInitiated) {
+            if let w = MinimizeIntoIcon.windowToRestore(provider.windows(forProcessID: pid), enabled: true) { provider.focus(w) }
         }
     }
 

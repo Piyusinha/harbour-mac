@@ -51,6 +51,10 @@ struct BehaviourSettingsPane: View {
                     Text("Minimises it if it's in front").tag(ClickAction.activateOrMinimize)
                     Text("Shows its windows").tag(ClickAction.showPreviews)
                 }
+                Toggle(isOn: store.bindBehaviour(\.minimizeIntoIcon)) {
+                    Text("Minimise windows into their app icon")
+                    Text("Clicking an app whose windows are all minimised brings one back.")
+                }
                 Toggle("Bounce when apps open", isOn: store.bindBehaviour(\.bounceOnLaunch))
                 Toggle("Bounce when apps need attention", isOn: store.bindBehaviour(\.bounceOnAttention))
                 Toggle("Open Harbor at login", isOn: store.bindBehaviour(\.launchAtLogin))

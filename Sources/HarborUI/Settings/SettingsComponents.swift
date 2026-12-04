@@ -102,8 +102,9 @@ struct MiniDockPreview: View {
     ]
 
     var body: some View {
+        let metrics = DockGeometry.Metrics(appearance: appearance, rowMode: layout.rowMode)
         let icon: CGFloat = CGFloat(appearance.iconSize) * scale
-        let unit: CGFloat = CGFloat(layout.rowMode == .two ? appearance.iconSize * 1.2 : appearance.iconSize) * scale
+        let unit: CGFloat = CGFloat(metrics.widgetUnit) * scale
         let gap: CGFloat = max(3, icon * 0.16)
         let pad: CGFloat = max(4, icon * 0.17)
         let tone = appearance.widgetTone.resolved(for: appearance.material)
@@ -123,6 +124,7 @@ struct MiniDockPreview: View {
                                                           Self.iconPalette[i % Self.iconPalette.count]],
                                                  startPoint: .top, endPoint: .bottom))
                             .frame(width: icon, height: icon)
+                            .dockIconStyle(appearance.iconStyle, tint: appearance.tint, isDark: appearance.material == .dark)
                     }
                 }
             }
@@ -132,7 +134,9 @@ struct MiniDockPreview: View {
         }
         .padding(pad)
         .background(GlassBackground(material: appearance.material, tint: appearance.tint,
-                                    opacity: appearance.glassOpacity, cornerRadius: unit * 0.25 + pad))
+                                    opacity: appearance.glassOpacity, cornerRadius: CGFloat(metrics.cornerRadius) * scale,
+                                    reduceTransparency: appearance.reduceTransparency,
+                                    increaseContrast: appearance.increaseContrast))
         .accessibilityElement()
         .accessibilityLabel("Preview of a \(appearance.material.displayName.lowercased()) dock with \(layout.rowMode == .two ? "two rows" : "one row")")
     }

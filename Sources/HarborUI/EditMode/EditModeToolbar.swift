@@ -140,5 +140,5 @@ public struct EditModeToolbar: View {
     }
 
     /// Light glass, except dark when the dock itself is dark (keeps contrast).
-    private var toolbarMaterial: DockMaterial { store.appearance.material == .dark ? .dark : .light }
+    private var toolbarMaterial: DockMaterial { store.effectiveAppearance.material == .dark ? .dark : .light }
 }

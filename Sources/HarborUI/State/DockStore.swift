@@ -21,6 +21,9 @@ public final class DockStore: ObservableObject {
     @Published public private(set) var trashFull = false
     @Published public private(set) var displays: [DisplayInfo] = []
     @Published public private(set) var lastError: String?
+    /// Whether macOS is in Dark Mode. Set by the app shell (HarborApp observes
+    /// `NSApp.effectiveAppearance`); drives `followSystemAppearance`.
+    @Published public private(set) var systemIsDark = false
 
     public let services: DockServices
     private let store: SettingsStoring
@@ -73,6 +76,20 @@ public final class DockStore: ObservableObject {
     public func space(forDisplay displayID: String?) -> DockSpace { settings.space(forDisplay: displayID) }
     public func appearance(forDisplay displayID: String?) -> DockAppearance { settings.appearance(for: space(forDisplay: displayID)) }
     public var appearance: DockAppearance { settings.appearance(for: activeSpace) }
+
+    /// The appearance to draw on a display: like `appearance(forDisplay:)`, with
+    /// Light/Dark resolved against the system when `followSystemAppearance` is on.
+    /// Settings panes edit `appearance`; only rendering uses this.
+    public func effectiveAppearance(forDisplay displayID: String?) -> DockAppearance {
+        appearance(forDisplay: displayID).resolved(systemIsDark: systemIsDark)
+    }
+    /// `effectiveAppearance` for the active Space (previews, toolbars).
+    public var effectiveAppearance: DockAppearance { appearance.resolved(systemIsDark: systemIsDark) }
+
+    /// Called by the app shell when the system appearance changes.
+    public func setSystemIsDark(_ dark: Bool) {
+        if systemIsDark != dark { systemIsDark = dark }
+    }
 
     /// Rows to draw on a display.
     public func rows(forDisplay displayID: String? = nil) -> [[DockEntry]] {

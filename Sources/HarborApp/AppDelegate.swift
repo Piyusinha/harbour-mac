@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var auxiliary: AuxiliaryWindows?
     private var statusMenu: StatusMenuController?
     private var watchdog: CrashWatchdog?
+    private var systemAppearance: SystemAppearanceObserver?
     private var signalSources: [DispatchSourceSignal] = []
     private var didRestoreDock = false
 
@@ -35,7 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             catch { store.reportError("Couldn't hide the system Dock: \(error.localizedDescription)") }
         }
 
-        // 3. Windows.
+        // 3. Follow the system's Light/Dark appearance (DockAppearance.followSystemAppearance).
+        systemAppearance = SystemAppearanceObserver { [weak store] dark in store?.setSystemIsDark(dark) }
+
+        // 4. Windows.
         let auxiliary = AuxiliaryWindows(store: store, registry: container.registry)
         self.auxiliary = auxiliary
         let windows = DockWindowManager(store: store, registry: container.registry)
@@ -66,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         container?.store.saveNow()
         container?.registry.deactivateAll()
         windows?.stop()
+        systemAppearance?.stop()
         do { try container?.services.systemDock.restoreOriginalState() }
         catch { container?.logger.error("Restoring the system Dock failed: \(error)", category: "app") }
         watchdog?.markCleanExit()

@@ -19,8 +19,12 @@ struct AccessibilitySettingsPane: View {
                     Text("Turns off magnification, bouncing and wiggle; pop-ups fade instead of sliding.")
                 }
                 Toggle(isOn: store.bindAppearance(\.reduceTransparency)) {
+                    Text("Reduce transparency")
+                    Text("Glass becomes a solid surface. It still follows Light, Dark or your tint.")
+                }
+                Toggle(isOn: store.bindAppearance(\.increaseContrast)) {
                     Text("Increase contrast")
-                    Text("Glass becomes a solid surface with darker outlines and stronger dividers. It still follows Light, Dark or your tint.")
+                    Text("Darker outlines, stronger dividers and running indicators, and full-strength glass.")
                 }
                 Toggle("Show names on hover", isOn: store.bindAppearance(\.showLabelsOnHover))
             } header: {

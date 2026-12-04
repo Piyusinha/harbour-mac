@@ -22,6 +22,11 @@ struct LayoutSettingsPane: View {
                     Text("Right").tag(DockPosition.right)
                 }
                 .pickerStyle(.segmented)
+                Picker("Widget row height", selection: widgetRowHeight) {
+                    ForEach(WidgetRowHeightControl.options, id: \.self) { Text(WidgetRowHeightControl.label($0)).tag($0) }
+                }
+                .disabled(store.activeSpace.layout.rowMode == .one)
+                .help("In two-row docks, how tall the widget row is compared with the icons. One-row docks use the icon size.")
                 LabeledContent("Distance from screen edge") {
                     HStack {
                         Slider(value: store.bindBehaviour(\.edgeOffset), in: 0...40, step: 1) { Text("Distance from screen edge") }
@@ -86,6 +91,13 @@ struct LayoutSettingsPane: View {
         Binding(
             get: { MagnificationControl.amount(for: store.appearance.magnification) },
             set: { value in store.updateAppearance { $0.magnification = MagnificationControl.level(forAmount: value) } }
+        )
+    }
+
+    private var widgetRowHeight: Binding<Double> {
+        Binding(
+            get: { WidgetRowHeightControl.nearestOption(store.appearance.widgetRowHeight) },
+            set: { value in store.updateAppearance { $0.widgetRowHeight = value } }
         )
     }
 

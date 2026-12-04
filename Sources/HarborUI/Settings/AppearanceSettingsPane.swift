@@ -8,12 +8,13 @@ struct AppearanceSettingsPane: View {
 
     var body: some View {
         let appearance = store.appearance
+        let preview = store.effectiveAppearance
         Form {
             Section {
                 SettingsPaneHeader(pane: .appearance, subtitle: "Choose the glass, colour and size of your dock.")
                 ZStack {
                     WallpaperGradient(style: 0)
-                    MiniDockPreview(appearance: appearance, layout: store.activeSpace.layout, scale: 0.42)
+                    MiniDockPreview(appearance: preview, layout: store.activeSpace.layout, scale: 0.42)
                         .padding(12)
                 }
                 .frame(height: 150)
@@ -51,13 +52,25 @@ struct AppearanceSettingsPane: View {
                     } minimumValueLabel: { Text("Clear").font(.caption) } maximumValueLabel: { Text("Solid").font(.caption) }
                     .frame(maxWidth: 260)
                 }
+
+                Toggle(isOn: store.bindAppearance(\.followSystemAppearance)) {
+                    Text(FollowSystemAppearanceCopy.title)
+                    Text(FollowSystemAppearanceCopy.subtitle)
+                }
+                if let note = FollowSystemAppearanceCopy.note(followSystem: appearance.followSystemAppearance, material: appearance.material) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Dock")
             } footer: {
-                Text("For solid glass, turn on Increase contrast in Accessibility.")
+                Text("For solid glass, turn on Reduce transparency in Accessibility.")
             }
 
             Section("Icons and widgets") {
+                Picker("Icon style", selection: store.bindAppearance(\.iconStyle)) {
+                    ForEach(DockIconStyle.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 Toggle("Widgets match the dock material", isOn: widgetMatchBinding)
                 if !WidgetMaterialMatch.matchesDock(appearance.widgetTone) {
                     Picker("Widget style", selection: store.bindAppearance(\.widgetTone)) {
@@ -66,6 +79,9 @@ struct AppearanceSettingsPane: View {
                         Text("Glass").tag(WidgetTone.glass)
                         Text("Colourful").tag(WidgetTone.colorful)
                     }
+                }
+                Picker("Corner style", selection: store.bindAppearance(\.cornerStyle)) {
+                    ForEach(DockCornerStyle.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
                 Toggle("Show names on hover", isOn: store.bindAppearance(\.showLabelsOnHover))
                 Toggle("Show badges", isOn: store.bindAppearance(\.showBadges))
