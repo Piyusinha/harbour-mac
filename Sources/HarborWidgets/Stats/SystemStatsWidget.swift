@@ -54,7 +54,8 @@ struct SystemStatsWidget: View {
                 WidgetCanvas { _ in placeholder(palette) }.widgetPhase(.loading)
             }
         }
-        .onAppear { model.start() }
+        .onAppear { model.addDemand() }
+        .onDisappear { model.removeDemand() }
     }
 
     private func placeholder(_ palette: WidgetPalette) -> some View {

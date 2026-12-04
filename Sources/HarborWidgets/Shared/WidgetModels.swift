@@ -60,10 +60,24 @@ final class SystemStatsModel: ObservableObject {
     let isAvailable: Bool
     private let service: SystemStatsProviding?
     private var subscription: Subscription?
+    /// Visible consumers (stats widgets, the pet). Sampling runs only while > 0.
+    private var demand = 0
 
     init(service: SystemStatsProviding?) {
         self.service = service
         isAvailable = service != nil
+    }
+
+    /// Call when a consumer appears; balance with `removeDemand()`.
+    func addDemand() {
+        demand += 1
+        start()
+    }
+
+    /// Call when a consumer disappears; sampling stops when none is left.
+    func removeDemand() {
+        demand = max(0, demand - 1)
+        if demand == 0 { stop() }
     }
 
     func start() {
@@ -304,7 +318,7 @@ final class PetModel: ObservableObject {
     func appear() {
         visibleCount += 1
         guard ticker == nil else { return }
-        stats?.start()
+        stats?.addDemand()
         music?.start()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.step() }
@@ -316,7 +330,10 @@ final class PetModel: ObservableObject {
 
     func disappear() {
         visibleCount = max(0, visibleCount - 1)
-        if visibleCount == 0 { ticker?.invalidate(); ticker = nil; persist() }
+        guard visibleCount == 0, ticker != nil else { return }
+        ticker?.invalidate(); ticker = nil
+        stats?.removeDemand()   // stop sampling CPU while no pet is visible
+        persist()
     }
 
     func feed() {
@@ -340,5 +357,9 @@ final class PetModel: ObservableObject {
         storage?.set(.string(s), forKey: Self.storageKey)
     }
 
-    func stop() { ticker?.invalidate(); ticker = nil; persist() }
+    func stop() {
+        if ticker != nil { stats?.removeDemand() }
+        ticker?.invalidate(); ticker = nil; visibleCount = 0
+        persist()
+    }
 }
