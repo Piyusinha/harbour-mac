@@ -3,9 +3,14 @@ import Foundation
 /// Runs an extension script and returns its stdout.
 ///
 /// - Executable files run directly (shebang honoured); others run through `/bin/sh`.
+///   The script gets no arguments and a scrubbed environment (`ExtensionPolicy.scriptEnvironment`).
 /// - stdout and stderr are drained concurrently so a chatty script can't
-///   deadlock on a full pipe.
-/// - The process is terminated after `timeout` seconds.
+///   deadlock on a full pipe; each is capped (`maxOutputBytes`, `maxErrorBytes`).
+///   Past the cap the script is killed and the output kept so far is used.
+/// - After `timeout` seconds the script gets SIGTERM, then SIGKILL a second later.
+/// - Foundation starts the script in its own process group; Harbor signals the
+///   whole group, so children (`sleep 999 &`, a backgrounded server) die with it
+///   and can't keep the pipes, and the run, open.
 enum ScriptRunner {
     enum Failure: LocalizedError {
         case launch(String)
@@ -28,63 +33,139 @@ enum ScriptRunner {
         var stdout: Data
         /// Shown in the developer log panel (a script may write diagnostics here and still succeed).
         var stderr: Data
+        /// stdout or stderr hit its cap and the script was stopped.
+        var truncated = false
     }
+
+    static let maxOutputBytes = 256 * 1024
+    static let maxErrorBytes = 64 * 1024
 
     static func run(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10) async throws -> Data {
         try await runCapturing(script: script, workingDirectory: workingDirectory, environment: environment, timeout: timeout).stdout
     }
 
-    static func runCapturing(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10) async throws -> Output {
+    static func runCapturing(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10,
+                             maxOutputBytes: Int = ScriptRunner.maxOutputBytes, maxErrorBytes: Int = ScriptRunner.maxErrorBytes) async throws -> Output {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Output, Error>) in
             DispatchQueue.global(qos: .utility).async {
-                let process = Process()
-                if FileManager.default.isExecutableFile(atPath: script.path) {
-                    process.executableURL = script
-                } else {
-                    process.executableURL = URL(fileURLWithPath: "/bin/sh")
-                    process.arguments = [script.path]
-                }
-                process.currentDirectoryURL = workingDirectory
-                process.environment = environment
-                let out = Pipe(), err = Pipe()
-                process.standardOutput = out
-                process.standardError = err
-                process.standardInput = FileHandle.nullDevice
-
-                do { try process.run() } catch {
-                    continuation.resume(throwing: Failure.launch(error.localizedDescription))
-                    return
-                }
-
-                // Boxes: these values are written from other queues (Dispatch
-                // closures are @Sendable, so captured vars can't be mutated).
-                let timedOut = LockedValue(false)
-                let errData = LockedValue(Data())
-                let killer = DispatchWorkItem {
-                    if process.isRunning { timedOut.set(true); process.terminate() }
-                }
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
-
-                let group = DispatchGroup()
-                group.enter()
-                DispatchQueue.global(qos: .utility).async {
-                    errData.set(err.fileHandleForReading.readDataToEndOfFile())
-                    group.leave()
-                }
-                let outData = out.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                group.wait()
-                killer.cancel()
-
-                if timedOut.value {
-                    continuation.resume(throwing: Failure.timedOut(timeout))
-                } else if process.terminationStatus != 0 && outData.isEmpty {
-                    continuation.resume(throwing: Failure.exit(process.terminationStatus, String(data: errData.value, encoding: .utf8) ?? ""))
-                } else {
-                    continuation.resume(returning: Output(stdout: outData, stderr: errData.value))
-                }
+                continuation.resume(with: Result {
+                    try runSync(script: script, workingDirectory: workingDirectory, environment: environment, timeout: timeout,
+                                maxOutputBytes: maxOutputBytes, maxErrorBytes: maxErrorBytes)
+                })
             }
         }
+    }
+
+    private static func runSync(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval,
+                                maxOutputBytes: Int, maxErrorBytes: Int) throws -> Output {
+        let process = Process()
+        if FileManager.default.isExecutableFile(atPath: script.path) {
+            process.executableURL = script
+        } else {
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = [script.path]
+        }
+        process.currentDirectoryURL = workingDirectory
+        process.environment = environment
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        process.standardInput = FileHandle.nullDevice
+
+        let group = ProcessGroupKiller()
+        // When the script itself exits, kill whatever it left running in its group
+        // (they would otherwise hold stdout open and outlive Harbor's interest).
+        process.terminationHandler = { _ in group.leaderExited() }
+
+        do { try process.run() } catch {
+            throw Failure.launch(error.localizedDescription)
+        }
+        group.adopt(process.processIdentifier)
+        if !process.isRunning { group.leaderExited() }
+
+        // Boxes: these values are written from other queues (Dispatch
+        // closures are @Sendable, so captured vars can't be mutated).
+        let timedOut = LockedValue(false)
+        let killer = DispatchWorkItem {
+            guard process.isRunning || group.isKnown else { return }
+            timedOut.set(true)
+            group.signal(SIGTERM)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { group.signal(SIGKILL) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+
+        let errResult = LockedValue((Data(), false))
+        let drained = DispatchGroup()
+        drained.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errResult.set(drain(err.fileHandleForReading, cap: maxErrorBytes) { group.signal(SIGKILL) })
+            drained.leave()
+        }
+        let (outData, outTruncated) = drain(out.fileHandleForReading, cap: maxOutputBytes) { group.signal(SIGKILL) }
+        process.waitUntilExit()
+        drained.wait()
+        killer.cancel()
+        let (errData, errTruncated) = errResult.value
+
+        if timedOut.value && !(outTruncated || errTruncated) {
+            throw Failure.timedOut(timeout)
+        } else if process.terminationStatus != 0 && outData.isEmpty {
+            throw Failure.exit(process.terminationStatus, String(decoding: errData.prefix(4096), as: UTF8.self))
+        }
+        return Output(stdout: outData, stderr: errData, truncated: outTruncated || errTruncated)
+    }
+
+    /// Reads until EOF, keeping at most `cap` bytes; calls `overflow` once when the
+    /// cap is passed and keeps reading (discarding) so the writer is never blocked.
+    static func drain(_ handle: FileHandle, cap: Int, overflow: () -> Void) -> (Data, Bool) {
+        var data = Data()
+        var truncated = false
+        while true {
+            let chunk = handle.availableData
+            if chunk.isEmpty { break }
+            guard !truncated else { continue }
+            if data.count + chunk.count > cap {
+                data.append(chunk.prefix(cap - data.count))
+                truncated = true
+                overflow()
+            } else {
+                data.append(chunk)
+            }
+        }
+        return (data, truncated)
+    }
+}
+
+/// Signals a script's process group (or just the script, if it isn't a group
+/// leader — never Harbor's own group).
+final class ProcessGroupKiller: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pid: pid_t = 0
+    private var ownGroup = false
+    private var exited = false
+
+    var isKnown: Bool { lock.lock(); defer { lock.unlock() }; return pid > 0 }
+
+    func adopt(_ pid: pid_t) {
+        let pgid = getpgid(pid)
+        lock.lock()
+        self.pid = pid
+        ownGroup = pgid == pid && pgid != getpgrp()
+        lock.unlock()
+    }
+
+    /// The script exited: kill what it left behind in its group.
+    func leaderExited() {
+        lock.lock(); exited = true; lock.unlock()
+        signal(SIGKILL)
+    }
+
+    func signal(_ sig: Int32) {
+        lock.lock(); let pid = pid, ownGroup = ownGroup, exited = exited; lock.unlock()
+        guard pid > 0 else { return }
+        // A group id stays reserved while any member lives, so killpg is safe after the
+        // leader exits; a bare pid may be reused once reaped, so it is only signalled before.
+        if ownGroup { _ = killpg(pid, sig) } else if !exited { _ = kill(pid, sig) }
     }
 }
 

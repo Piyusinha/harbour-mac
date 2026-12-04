@@ -64,6 +64,10 @@ final class ScriptExtension: HarborExtension, MonitoredExtension {
                     }
                     throw failure
                 }
+                if output.truncated {
+                    self.monitor?.logLines("Output passed the \(ScriptRunner.maxOutputBytes / 1024) KB limit; the script was stopped and its output cut",
+                                           level: .warning, source: .stderr)
+                }
                 if !output.stderr.isEmpty {
                     self.monitor?.logLines(String(decoding: output.stderr.prefix(16_384), as: UTF8.self), level: .warning, source: .stderr)
                 }
