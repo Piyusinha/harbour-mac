@@ -21,21 +21,16 @@ public final class EventKitCalendarService: CalendarProviding {
 
     public var authorization: PermissionState {
         switch EKEventStore.authorizationStatus(for: .event) {
-        case .fullAccess: return .granted
+        case .fullAccess: return .granted   // `.authorized` (deprecated) is an alias of `.fullAccess`
         case .notDetermined: return .notDetermined
         case .denied, .restricted, .writeOnly: return .denied
-        case .authorized: return .granted
         @unknown default: return .unknown
         }
     }
 
     public func requestAccess() async -> Bool {
         do {
-            if #available(macOS 14.0, *) {
-                return try await store.requestFullAccessToEvents()
-            } else {
-                return try await store.requestAccess(to: .event)
-            }
+            return try await store.requestFullAccessToEvents()   // macOS 14+ (deployment target)
         } catch {
             return false
         }
