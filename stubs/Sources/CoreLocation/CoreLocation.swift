@@ -24,7 +24,7 @@ public let kCLDistanceFilterNone: CLLocationDistance = -1
 
 public enum CLAuthorizationStatus: Int32, Sendable {
     case notDetermined = 0, restricted = 1, denied = 2, authorizedAlways = 3
-    @available(macOS, unavailable) case authorizedWhenInUse = 4
+    case authorizedWhenInUse = 4
     @available(macOS, deprecated: 10.15) public static var authorized: CLAuthorizationStatus { .authorizedAlways }
 }
 public enum CLAccuracyAuthorization: Int, Sendable { case fullAccuracy = 0, reducedAccuracy = 1 }

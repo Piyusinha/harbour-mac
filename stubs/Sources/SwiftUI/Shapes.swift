@@ -94,24 +94,28 @@ public struct Gradient: Hashable, Sendable {
     public init(colors: [Color]) { self.stops = [] }
 }
 public struct AnyGradient: Hashable, ShapeStyle { public init(_ gradient: Gradient) {} }
-public struct LinearGradient: ShapeStyle, _PrimitiveView {
+extension LinearGradient: _PrimitiveView {}
+public struct LinearGradient: ShapeStyle {
     public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) {}
     public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) {}
     public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) {}
 }
-public struct RadialGradient: ShapeStyle, _PrimitiveView {
+extension RadialGradient: _PrimitiveView {}
+public struct RadialGradient: ShapeStyle {
     public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {}
     public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {}
     public init(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) {}
 }
-public struct AngularGradient: ShapeStyle, _PrimitiveView {
+extension AngularGradient: _PrimitiveView {}
+public struct AngularGradient: ShapeStyle {
     public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) {}
     public init(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) {}
     public init(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) {}
     public init(gradient: Gradient, center: UnitPoint, angle: Angle = .zero) {}
     public init(colors: [Color], center: UnitPoint, angle: Angle = .zero) {}
 }
-public struct EllipticalGradient: ShapeStyle, _PrimitiveView {
+extension EllipticalGradient: _PrimitiveView {}
+public struct EllipticalGradient: ShapeStyle {
     public init(gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) {}
     public init(colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) {}
 }

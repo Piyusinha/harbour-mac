@@ -222,7 +222,7 @@ open class NSImageRep: NSObject, NSCopying, NSCoding {
     open var size: NSSize { get { .zero } set {} }
     open var pixelsWide: Int { get { 0 } set {} }
     open var pixelsHigh: Int { get { 0 } set {} }
-    open func draw(in rect: NSRect) -> Bool { false }
+    @discardableResult open func draw(in rect: NSRect) -> Bool { false }
 }
 
 open class NSBitmapImageRep: NSImageRep, NSSecureCoding {
@@ -288,8 +288,8 @@ open class NSResponder: NSObject, NSCoding {
     nonisolated public func encode(with coder: NSCoder) {}
     open var nextResponder: NSResponder? { get { nil } set {} }
     open var acceptsFirstResponder: Bool { false }
-    open func becomeFirstResponder() -> Bool { true }
-    open func resignFirstResponder() -> Bool { true }
+    @discardableResult open func becomeFirstResponder() -> Bool { true }
+    @discardableResult open func resignFirstResponder() -> Bool { true }
     open func mouseDown(with event: NSEvent) {}
     open func mouseUp(with event: NSEvent) {}
     open func mouseDragged(with event: NSEvent) {}
@@ -303,7 +303,7 @@ open class NSResponder: NSObject, NSCoding {
     open func flagsChanged(with event: NSEvent) {}
     open func cursorUpdate(with event: NSEvent) {}
     open func noResponder(for eventSelector: Selector) {}
-    open func presentError(_ error: Error) -> Bool { false }
+    @discardableResult open func presentError(_ error: Error) -> Bool { false }
     // NSAccessibility (informal protocol on NSResponder subclasses)
     open func setAccessibilityLabel(_ accessibilityLabel: String?) {}
     open func setAccessibilityRole(_ accessibilityRole: NSAccessibility.Role?) {}
@@ -578,7 +578,7 @@ open class NSWindow: NSResponder, NSAppearanceCustomization, NSUserInterfaceItem
     open func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {}
     open func setFrameOrigin(_ point: NSPoint) {}
     open func setContentSize(_ size: NSSize) {}
-    open func setFrameAutosaveName(_ name: String) -> Bool { true }
+    @discardableResult open func setFrameAutosaveName(_ name: String) -> Bool { true }
     open func contentRect(forFrameRect frameRect: NSRect) -> NSRect { frameRect }
     open func frameRect(forContentRect contentRect: NSRect) -> NSRect { contentRect }
     open func convertPoint(fromScreen point: NSPoint) -> NSPoint { point }
@@ -591,7 +591,7 @@ open class NSWindow: NSResponder, NSAppearanceCustomization, NSUserInterfaceItem
     open func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {}
     open func endSheet(_ sheetWindow: NSWindow) {}
     open func invalidateShadow() {}
-    open func makeFirstResponder(_ responder: NSResponder?) -> Bool { true }
+    @discardableResult open func makeFirstResponder(_ responder: NSResponder?) -> Bool { true }
     open var firstResponder: NSResponder? { nil }
     open func setAccessibilityTitle(_ title: String?) {}
 }
@@ -683,19 +683,19 @@ open class NSApplication: NSResponder {
     open func terminate(_ sender: Any?) {}
     open func reply(toApplicationShouldTerminate shouldTerminate: Bool) {}
     open func activationPolicy() -> ActivationPolicy { .regular }
-    open func setActivationPolicy(_ activationPolicy: ActivationPolicy) -> Bool { true }
+    @discardableResult open func setActivationPolicy(_ activationPolicy: ActivationPolicy) -> Bool { true }
     @available(macOS, deprecated: 14.0, message: "Use activate() instead")
     open func activate(ignoringOtherApps flag: Bool) {}
     open func activate() {}
     open func yieldActivation(to application: NSRunningApplication) {}
     open func hide(_ sender: Any?) {}
     open func unhide(_ sender: Any?) {}
-    open func runModal(for window: NSWindow) -> ModalResponse { .OK }
+    @discardableResult open func runModal(for window: NSWindow) -> ModalResponse { .OK }
     open func stopModal() {}
     open func abortModal() {}
-    open func requestUserAttention(_ requestType: NSApplication.RequestUserAttentionType) -> Int { 0 }
+    @discardableResult open func requestUserAttention(_ requestType: NSApplication.RequestUserAttentionType) -> Int { 0 }
     open func orderFrontStandardAboutPanel(_ sender: Any?) {}
-    open func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool { false }
+    @discardableResult open func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool { false }
     public enum RequestUserAttentionType: UInt, Sendable { case criticalRequest = 0, informationalRequest = 10 }
 }
 @MainActor @preconcurrency public var NSApp: NSApplication! { NSApplication.shared }
@@ -809,7 +809,7 @@ open class NSMenu: NSObject, NSCopying, NSCoding {
     open func removeAllItems() {}
     open func item(withTitle title: String) -> NSMenuItem? { nil }
     open func item(at index: Int) -> NSMenuItem? { nil }
-    open func popUp(positioning item: NSMenuItem?, at location: NSPoint, in view: NSView?) -> Bool { false }
+    @discardableResult open func popUp(positioning item: NSMenuItem?, at location: NSPoint, in view: NSView?) -> Bool { false }
     open func cancelTracking() {}
     open func update() {}
 }
@@ -894,7 +894,7 @@ open class NSSavePanel: NSPanel {
     open var showsHiddenFiles: Bool { get { false } set {} }
     open var isExtensionHidden: Bool { get { false } set {} }
     open var canSelectHiddenExtension: Bool { get { false } set {} }
-    open func runModal() -> NSApplication.ModalResponse { .OK }
+    @discardableResult open func runModal() -> NSApplication.ModalResponse { .OK }
     open func begin(completionHandler handler: @escaping (NSApplication.ModalResponse) -> Void) {}
     open func beginSheetModal(for window: NSWindow, completionHandler handler: @escaping (NSApplication.ModalResponse) -> Void) {}
 }
@@ -924,7 +924,7 @@ open class NSAlert: NSObject {
     open var accessoryView: NSView? { get { nil } set {} }
     open var window: NSWindow { fatalError() }
     @discardableResult open func addButton(withTitle title: String) -> NSButton { fatalError() }
-    open func runModal() -> NSApplication.ModalResponse { .alertFirstButtonReturn }
+    @discardableResult open func runModal() -> NSApplication.ModalResponse { .alertFirstButtonReturn }
     open func beginSheetModal(for sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {}
 }
 
@@ -1012,6 +1012,7 @@ open class NSWorkspace: NSObject, @unchecked Sendable {
     open func open(_ urls: [URL], withApplicationAt applicationURL: URL, configuration: NSWorkspace.OpenConfiguration, completionHandler: (@Sendable (NSRunningApplication?, Error?) -> Void)? = nil) {}
     open func openApplication(at applicationURL: URL, configuration: NSWorkspace.OpenConfiguration, completionHandler: (@Sendable (NSRunningApplication?, Error?) -> Void)? = nil) {}
     open func open(_ url: URL, configuration: NSWorkspace.OpenConfiguration) async throws -> NSRunningApplication { fatalError() }
+    open func open(_ urls: [URL], withApplicationAt applicationURL: URL, configuration: NSWorkspace.OpenConfiguration) async throws -> NSRunningApplication { fatalError() }
     open func openApplication(at applicationURL: URL, configuration: NSWorkspace.OpenConfiguration) async throws -> NSRunningApplication { fatalError() }
     open func activateFileViewerSelecting(_ fileURLs: [URL]) {}
     @discardableResult open func selectFile(_ fullPath: String?, inFileViewerRootedAtPath rootFullPath: String) -> Bool { true }

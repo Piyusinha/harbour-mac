@@ -86,7 +86,7 @@ rm -rf "$WORK/Sources"; mkdir -p "$WORK/Sources"
 REWRITTEN="$WORK/rewritten.txt"; : > "$REWRITTEN"
 for entry in "${HARBOR[@]}"; do
   name=${entry%%:*}
-  (cd "$ROOT/Sources/$name" && find . -name '*.swift') | while IFS= read -r rel; do
+  (cd "$ROOT/Sources/$name" && find . -name '*.swift' | sed 's#^\./##') | while IFS= read -r rel; do
     src="$ROOT/Sources/$name/$rel"; dst="$WORK/Sources/$name/$rel"
     mkdir -p "$(dirname "$dst")"
     if grep -qE '^#(if|elseif).*os\((macOS|Linux)\)|^import [A-Za-z]+\.[a-z]|@objc|#selector' "$src"; then

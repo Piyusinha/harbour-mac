@@ -267,9 +267,7 @@ public struct ContentTransition: Equatable, Sendable {
 
 // MARK: Color
 
-public struct Color: Hashable, CustomStringConvertible, Sendable, ShapeStyle, View {
-    public typealias Body = Never
-    public var body: Never { fatalError() }
+public struct Color: Hashable, CustomStringConvertible, Sendable, ShapeStyle {
     public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
     public init(_ colorSpace: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) {}
     public init(_ colorSpace: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) {}
@@ -330,3 +328,7 @@ public struct Font: Hashable, Sendable {
     public func leading(_ leading: Leading) -> Font { self }
 }
 public final class CTFont {}
+
+// View conformance in an extension so Color's own members are not inferred @MainActor
+// (the real SDK marks them nonisolated).
+extension Color: View { public typealias Body = Never; public var body: Never { fatalError() } }
