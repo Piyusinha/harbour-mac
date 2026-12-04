@@ -17,6 +17,7 @@ These names are fixed so modules can be written in parallel. Change them only to
 | `PermissionsService` | `PermissionsProviding` |
 | `LaunchAtLoginService` | `LaunchAtLoginControlling` |
 | `UserDefaultsKeyValueStore(suite: String, prefix: String)` | `KeyValueStoring` |
+| `CarbonHotKeyService` | `GlobalHotKeyRegistering` (Carbon `RegisterEventHotKey`) |
 | `IconProvider` (`static let shared`, `func icon(for app: AppReference, size: CGFloat) -> NSImage`, `func icon(forFile path: String, size: CGFloat) -> NSImage`) | — |
 
 ## HarborWidgets — data services live in HarborPlatform/… folders owned by the widgets work
@@ -53,7 +54,10 @@ public struct ExtensionRecord: Identifiable { manifest, status: ExtensionStatus,
 public struct WidgetCatalogEntry: Identifiable, Hashable { extensionID, extensionName, contribution: WidgetContribution }
 @MainActor public protocol ExtensionHostDelegate: AnyObject {
     func extensionSetBadge(_ badge: String?, bundleID: String); func extensionSetProgress(_ p: Double?, bundleID: String)
+    func extensionSetStatus(_ status: AppStatus?, bundleID: String)   // defaulted no-op; DockStore.setStatus
 }
+// HarborSDK: ExtensionHost.setStatus(_:forAppBundleID:extensionID:) (defaulted no-op),
+// ExtensionContext.setStatus(_:forAppBundleID:).
 ```
 Views exported for Settings: `ExtensionsSettingsView(registry:)`, `PermissionSheet(record:onDecision:)`.
 

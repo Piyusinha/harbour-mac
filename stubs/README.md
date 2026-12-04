@@ -19,6 +19,10 @@ macOS SDK.
 - `Darwin` adds the Mach/BSD APIs Glibc lacks plus a few documented adapters for places where
   Glibc's import differs from Darwin's (e.g. `SOCK_STREAM`'s type).
 - `IOKit_ps` stands for the `IOKit.ps` submodule (the script rewrites the import).
+- `Carbon` holds only the HIToolbox Carbon Event hot-key API (`RegisterEventHotKey`,
+  `InstallEventHandler`, `GetEventParameter`, `kVK_*`, modifier bits). Anonymous-enum constants
+  import as `Int`; `ItemCount`/`ByteCount` come from the MacTypes stub, so Harbor converts with
+  `ItemCount(…)`/`ByteCount(…)` and compiles whichever integer type the real SDK uses.
 - When the type-check fails, decide whether the stub or the app is wrong; prefer Apple's
   documented API. Add to the stubs faithfully — a permissive stub hides real errors.
 

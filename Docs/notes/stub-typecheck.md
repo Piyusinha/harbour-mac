@@ -11,7 +11,7 @@ scripts/stub-typecheck.sh                 # HarborApp and everything it depends 
 scripts/stub-typecheck.sh HarborUI        # one target (and its dependencies)
 KEEP_WARNINGS=1 scripts/stub-typecheck.sh # also print warnings
 STUB_TYPECHECK_STRICT=1 KEEP_WARNINGS=1 scripts/stub-typecheck.sh   # + complete concurrency checking (advisory)
-scripts/linux-check.sh                    # unchanged: HarborCore build + 281 tests, syntax check of the rest
+scripts/linux-check.sh                    # unchanged: HarborCore build + 302 tests, syntax check of the rest
 ```
 
 Status (2026-12-04): **all 9 targets type-check** — HarborCore, HarborSDK, HarborPlatform,

@@ -211,7 +211,10 @@ struct MyView: View {
 `HarborExtension` also offers `makeDockItemView`/`performDockItemAction` (icon-sized items) and
 `makeSettingsView` (custom settings; otherwise a form is generated from `manifest.settings`).
 `ExtensionContext` gives you `storage` (persisted key-value), `supportDirectory`, `settings` +
-`observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress` for app icons, `reloadWidgets()`.
+`observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress`/`setStatus` for app icons, `reloadWidgets()`.
+`setStatus(AppStatus(text: "Exporting · 42 %", tone: .accent), forAppBundleID: "com.apple.FinalCut")`
+shows a pill above the icon (`AppStatus(text: "", tone: .success, symbolName: "checkmark")` draws a corner
+chip; `nil` clears). Native extensions only for now; the web and script bridges don't expose it yet.
 `SimpleExtension(manifest:widget:)` is a shortcut for one-view extensions. Modifiers:
 `.widgetPhase(_)`, `.widgetBadge(_)`, `.widgetContentMarginsDisabled()` (edge-to-edge art).
 

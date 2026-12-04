@@ -145,13 +145,62 @@ hidden in edit mode, preview cards 200 × 128 r 12 in a r 26 container with 14 p
 
 Left (need data or features outside this scope)
 - Folder pop-up "Open in Files" footer: `AppFolder` is a virtual app group with no folder path.
-- LiveDock status pills above the dock ("Exporting · 42 %", call timer, build tick/cross chip):
-  `AppDecoration` only carries `progress`; needs a label/state field in HarborCore models + SDK.
-- Minimised windows shown as small cards in the dock after a divider (LiveDock): needs a window
-  feed in `DockStore`.
+  **Decision (live features pass): skipped.** A "Launchpad-style window" would duplicate the pop-up
+  itself; the footer stays out until folders can be backed by a real directory.
 - Wiggle is an oscillation (system-like) rather than the canvas's static ±1.3° tilt.
 - macOS 26 native glass tints are an approximation of the CSS fills; check on Tahoe.
-- Context-menu shortcuts (⌘N, ⌘H, ⌘Q) and "New Window"/"Open at Login" items are not wired.
+- "Open at Login" for other apps: **omitted**. `SMAppService` only manages the calling app and its
+  helpers; `LSSharedFileList` login items are deprecated (10.11) and no longer reliable; System Events'
+  `login item` scripting works but needs an Automation grant and a blocking Apple-event round trip to
+  show the checkmark every time the menu opens. Revisit if Apple adds API.
+
+Done in the live features pass (below): status pills, minimised-window cards, ⌘N/⌘H/⌘Q/⌥⌘⎋ hints,
+"New Window".
+
+## Live features pass (status pills, minimised windows, global shortcuts, New Window)
+Research (per the project rule; GPL = ideas only):
+- **soffes/HotKey** (MIT) `HotKeysController` and **sindresorhus/KeyboardShortcuts** (MIT) `HotKey.swift`:
+  one `InstallEventHandler` on `GetEventDispatcherTarget()` for `kEventHotKeyPressed`, hot keys
+  registered with `RegisterEventHotKey` and a four-char signature, the pressed id read back with
+  `GetEventParameter(kEventParamDirectObject, typeEventHotKeyID)`. `CarbonHotKeyService` adapts this
+  structure (attributed in the file). No Accessibility/Input Monitoring needed.
+- **DockDoor** (GPL-3, ideas only): tracks minimise/deminimise through per-app `AXObserver`s
+  (`kAXWindowMiniaturizedNotification`) and keeps thumbnails captured before a window was minimised,
+  because ScreenCaptureKit can't capture most minimised windows. Harbor polls instead (below) and
+  shows a window glyph when no thumbnail can be captured.
+- Searched GitHub for dock "New Window" implementations: none use a public API. Harbor presses the
+  app's own menu item through AX (`kAXMenuBarAttribute` → menus → items, `AXMenuItemCmdChar`).
+
+Decisions
+- **Status pills**: `AppStatus` (text ≤ 28 chars, tone neutral/accent/success/warning/critical, optional
+  SF Symbol) on `AppDecoration.status`. Extensions call `ExtensionContext.setStatus(_:forAppBundleID:)`
+  → `ExtensionHost.setStatus` (protocol requirement with a no-op default, so existing hosts compile)
+  → `ExtensionRegistry` → `ExtensionHostDelegate.extensionSetStatus` (also defaulted) → `DockStore.statuses`.
+  Text draws as a capsule 6 pt beyond the icon on the side away from the screen edge
+  (`DockStatusPillMetrics`, 24/12/10 pt at 56 pt, `DesignTokens.Colors.statusPill`); symbol-only statuses
+  draw as the canvas's 22 pt corner chip (top-trailing, top-leading when a badge is there). The pill
+  hides while the tooltip or a pop-up is shown for that icon, and in edit mode. Web/script bridges
+  don't expose it yet (their runtimes are owned by the extension-host work): add a `setStatus`
+  host message parsed with `AppStatus.parse`.
+- **Minimised windows**: only when `minimizeIntoIcon` is off. `MinimizedWindowsMonitor` (HarborCore,
+  tested with fakes) polls `WindowProviding.windows(forProcessID:)` for running apps every 2 s on a
+  utility queue, only while enabled; `refreshSoon()` after Harbor's own minimise/restore/close.
+  `MinimizedWindowShelf.merge` keeps the order windows were minimised in, max 8 cards.
+  `DockLayoutEngine` inserts them as transient `DockItemContent.minimizedWindow` entries before Trash
+  (adding a divider when none exists); `DockEditor` refuses and strips them, so they're never saved.
+  Clicking a card calls `WindowService.focus` (un-minimises + raises). Cost: one AX query and one
+  `CGWindowListCopyWindowInfo` per running app per tick; switch to AXObservers if it shows in profiles.
+- **Global shortcuts**: `DockBehaviour.globalHotKeys` (default on). ⌥⌘D = show/hide Harbor
+  (`DockWindowManager.setHidden`), ⌥⇧⌘D = edit mode (unhides first). ⌥⌘D is also macOS's own
+  "Turn Dock Hiding On/Off"; if the system keeps it, the user turns it off in Keyboard Shortcuts →
+  Launchpad & Dock (Settings footer says so). Conflicts (`eventHotKeyExistsErr`) show next to the toggle.
+- **New Window**: `AppControlling.openNewWindow(_:processID:)` (defaulted requirement).
+  `WorkspaceAppController` activates the app and presses "New Window"/"New Finder Window" or ⌘N in
+  File/Shell (`NewWindowMenu`, tested); without AX or a match, it reopens the app with
+  `NSWorkspace.OpenConfiguration(createsNewApplicationInstance = false)`, which creates a window only
+  for apps that have none. AppleScript ⌘N was rejected (Automation prompt, focus races).
+- **Shortcut hints**: `.keyboardShortcut` on the context-menu buttons (⌘N, ⌘H, ⌘Q, ⌥⌘⎋), which
+  shows them like the system Dock; they only act while the menu is open.
 
 ## Review N (pre-build compile review: Dock, State, HarborDesign, HarborApp)
 Read every file in scope after the design-fidelity and new-settings changes; checked each

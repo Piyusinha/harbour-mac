@@ -6,7 +6,7 @@ presets, an edit mode with a widget gallery, and a plug-in system for new widget
 
 > **Status (morning of 2026-12-05): first complete draft, never compiled on a Mac.**
 > The code was written overnight in a Linux cloud container. `HarborCore` (the domain logic)
-> compiles and its **194 unit tests pass** on Linux with Swift 6.0.3. Every other file
+> compiles and its **302 unit tests pass** on Linux with Swift 6.0.3. Every other file
 > (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has been **syntax-checked**, reviewed by
 > hand in two passes (about 40 fixes), and **type-checked against hand-written SDK stand-ins**
 > (`scripts/stub-typecheck.sh`; the stubs are from memory, so this is not a macOS build).
@@ -44,7 +44,7 @@ Permissions Harbor may ask for, and why:
 
 | Permission | Used for |
 |---|---|
-| Accessibility | badges read from the system Dock, window list, window previews, minimize/close |
+| Accessibility | badges read from the system Dock, window list, window previews, minimize/close, minimised-window cards, "New Window" |
 | Screen Recording | window preview thumbnails |
 | Automation (Music, Spotify, Finder) | Now Playing fallback, emptying the Trash |
 | Calendars | Calendar widget |
@@ -59,13 +59,18 @@ Tip: with ad-hoc signing macOS treats each build as a new app and asks again. Us
 - Liquid Glass dock (`glassEffect` on macOS 26, blur fallback) in Light, Dark, Clear and Tinted
   with any colour, glass opacity, icon size, magnification (off/small/medium/large, Dock-style
   cosine falloff), running indicators (dot/line/glow), hover labels, badges, launch and
-  attention bounce, live progress rings.
+  attention bounce, live progress rings, live status pills above icons set by extensions
+  ("Exporting · 42 %", a call timer, a build tick/cross chip).
 - One-row or two-row layout (apps on top, widgets below), bottom/left/right edge.
 - Running apps from `NSWorkspace`, real icons, unpinned running apps shown after pinned ones.
 - App folders (grid pop-up), file stacks such as Downloads (fan/grid/list, sort options), Trash
   (empty/full, drop files to trash, Empty Trash).
 - Drop files on an app to open them with it; drag apps from Finder to pin them.
-- Right-click menus (Keep in Dock, Show in Finder, Hide, Quit, Force Quit, window list).
+- Right-click menus (Keep in Dock, Show in Finder, New Window, Hide, Quit, Force Quit, window list)
+  with the system Dock's shortcut hints (⌘N, ⌘H, ⌘Q, ⌥⌘⎋).
+- Minimised windows as small cards before the Trash (when "Minimise windows into their app icon"
+  is off); click one to bring it back.
+- Global shortcuts: ⌥⌘D shows/hides Harbor, ⌥⇧⌘D toggles edit mode (Settings → Behaviour).
 - Window previews on hover (ScreenCaptureKit thumbnails, focus/minimize/close).
 - Auto-hide (never/always/when overlapped/full screen), separate dock per display, mirrored or
   follow-the-pointer modes, VoiceOver labels and actions.
@@ -154,3 +159,11 @@ Behaviour to verify:
 - Per-widget settings for units, city and focus durations fall back to the extension-wide values.
 - After a crash the watchdog removes the long auto-hide delay; full restore happens on next launch.
 - A rebuilt native extension bundle loads only after restarting Harbor.
+- ⌥⌘D is also macOS's "Turn Dock Hiding On/Off". If the system keeps it, turn that shortcut off in
+  System Settings → Keyboard → Keyboard Shortcuts → Launchpad & Dock.
+- Minimised-window cards show a window glyph when ScreenCaptureKit can't capture the minimised
+  window (most apps); the list is polled every 2 s while the option is on.
+- "New Window" presses the app's own New Window / ⌘N menu item through Accessibility; without
+  Accessibility it only reopens the app (a window appears only if it had none).
+- No "Open at Login" for other apps: macOS has no supported API for it (see Docs/notes/dock.md).
+- Status pills are available to native extensions only; web and script extensions can't set them yet.
