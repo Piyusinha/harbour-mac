@@ -11,8 +11,11 @@ import HarborSDK
 /// - The entry page is loaded from the extension folder with read access to that folder only.
 /// - Navigation away from the folder is cancelled (web links open in the browser).
 /// - Network loads are blocked by a content rule list unless the manifest declares
-///   (and the user granted) `network` for those hosts.
-/// - The page talks to Harbor only through `window.harbor` (postMessage bridge).
+///   (and the user granted) `network` for those hosts. If the list can't be compiled the
+///   extension doesn't start (fail closed). WebRTC is removed from the page (it would
+///   bypass the rule list).
+/// - The page talks to Harbor only through `window.harbor` (postMessage bridge); messages
+///   from subframes are ignored, and messages are size-capped and rate-limited.
 @MainActor
 final class WebExtension: HarborExtension, MonitoredExtension {
     let manifest: ExtensionManifest
@@ -36,7 +39,13 @@ final class WebExtension: HarborExtension, MonitoredExtension {
     func activate(context: ExtensionContext) async throws {
         self.context = context
         let hosts = ExtensionPolicy.allowedHosts(manifest: manifest, granted: context.grantedPermissions)
-        if let hosts { ruleList = await Self.compileRules(id: manifest.id, allowedHosts: hosts) }
+        if let hosts {
+            // Fail closed: without a rule list the page could reach any host.
+            guard let list = await Self.compileRules(id: manifest.id, allowedHosts: hosts) else {
+                throw ExtensionRegistryError.loadFailed("Couldn't set up network blocking for this page")
+            }
+            ruleList = list
+        }
     }
 
     func deactivate() { context = nil; ruleList = nil }
@@ -51,17 +60,10 @@ final class WebExtension: HarborExtension, MonitoredExtension {
                                      storage: storage, ruleList: ruleList, extensionContext: ctx, monitor: monitor))
     }
 
-    /// Blocks all http(s)/ws(s) loads except the allowed hosts.
+    /// Blocks all http(s)/ws(s) loads except the allowed hosts (`WebContentRules`, tested).
+    /// nil if a host is invalid or WebKit rejects the list.
     static func compileRules(id: String, allowedHosts: [String]) async -> WKContentRuleList? {
-        var rules: [[String: Any]] = [["trigger": ["url-filter": "^(https?|wss?)://"], "action": ["type": "block"]]]
-        for host in allowedHosts {
-            let wildcard = host.hasPrefix("*.")
-            let bare = wildcard ? String(host.dropFirst(2)) : host
-            let escaped = NSRegularExpression.escapedPattern(for: bare)
-            let pattern = wildcard ? "^(https?|wss?)://([^/]*\\.)?\(escaped)([:/]|$)" : "^(https?|wss?)://\(escaped)([:/]|$)"
-            rules.append(["trigger": ["url-filter": pattern], "action": ["type": "ignore-previous-rules"]])
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: rules), let json = String(data: data, encoding: .utf8) else { return nil }
+        guard let json = WebContentRules.json(allowedHosts: allowedHosts) else { return nil }
         return await withCheckedContinuation { continuation in
             WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "harbor.ext." + id, encodedContentRuleList: json) { list, _ in
                 continuation.resume(returning: list)
@@ -85,6 +87,8 @@ struct WebWidgetView: View {
     @Environment(\.harborWidget) private var render
     @State private var phase: WidgetPhase = .loading
     @State private var badge: String?
+    /// `harbor.openURL` budget, so a page can't flood the browser with tabs.
+    @State private var openURLBudget = TokenBucket(capacity: 3, perSecond: WebBridgeLimits.openURLsPerMinute / 60)
 
     var body: some View {
         WebWidgetRepresentable(entryURL: entryURL, folder: folder, info: bridgeInfo, ruleList: ruleList, onMessage: { message in
@@ -125,6 +129,10 @@ struct WebWidgetView: View {
         case .setStatus(let status, let bundleID):
             extensionContext.setStatus(status, forAppBundleID: bundleID)
         case .openURL(let s):
+            guard openURLBudget.take() else {
+                monitor?.log(.warning, source: .console, "harbor.openURL ignored: too many requests")
+                return
+            }
             if let url = URL(string: s) { extensionContext.open(url) }
         case .log(let m):
             extensionContext.logger.info(m, category: "web")
@@ -159,6 +167,7 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         let controller = WKUserContentController()
         controller.add(WeakScriptMessageHandler(context.coordinator), name: "harbor")
         controller.addUserScript(WKUserScript(source: Self.bridgeScript(info: info), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: Self.subframeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         if let ruleList { controller.add(ruleList) }
         config.userContentController = controller
 
@@ -186,6 +195,15 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         webView.stopLoading()
     }
 
+    /// Same WebRTC removal for subframes (same-folder iframes).
+    static let subframeScript = """
+    ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'].forEach(function (k) {
+      try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch (e) {}
+    });
+    """
+
+    /// Encodes values for the bridge script. JSON is a valid JS expression, so no
+    /// untrusted text is ever evaluated as code.
     static func json(_ value: [String: JSONValue]) -> String {
         guard let data = try? JSONEncoder().encode(value), let s = String(data: data, encoding: .utf8) else { return "{}" }
         return s
@@ -195,6 +213,10 @@ struct WebWidgetRepresentable: NSViewRepresentable {
     static func bridgeScript(info: [String: JSONValue]) -> String {
         """
         (function () {
+          // WebRTC would let the page reach any host, bypassing the network rule list.
+          ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'].forEach((k) => {
+            try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch (e) {}
+          });
           const post = (m) => {
             if (m.type === 'phase') { window.__harborPhaseUsed = true; }
             try { window.webkit.messageHandlers.harbor.postMessage(m); } catch (e) {}
@@ -261,6 +283,8 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         var onMessage: (WebBridgeMessage) -> Void
         var onProcessTerminated: () -> Void = {}
         var lastInfo: [String: JSONValue] = [:]
+        /// Bridge messages per second (burst 200); excess is dropped.
+        private var budget = TokenBucket(capacity: 200, perSecond: WebBridgeLimits.messagesPerSecond)
 
         init(folder: URL, onMessage: @escaping (WebBridgeMessage) -> Void) {
             self.folder = folder
@@ -268,7 +292,9 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let parsed = WebBridgeMessage.parse(message.body) else { return }
+            // Only the extension's own top-level page may talk to Harbor.
+            guard message.frameInfo.isMainFrame, budget.take(),
+                  let parsed = WebBridgeMessage.parse(message.body) else { return }
             DispatchQueue.main.async { self.onMessage(parsed) }
         }
 
@@ -277,6 +303,7 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         // completion-handler requirement.
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = navigationAction.request.url else { return .cancel }
+            // Files inside the extension folder only (symlinks resolved, so a link can't escape).
             if url.isFileURL, ExtensionPaths.isInside(url, folder: folder) { return .allow }
             if url.absoluteString == "about:blank" { return .allow }
             if navigationAction.navigationType == .linkActivated, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
