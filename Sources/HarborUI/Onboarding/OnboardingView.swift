@@ -4,7 +4,7 @@ import HarborCore
 import HarborSDK
 import HarborDesign
 
-/// First-run flow (Board 9): welcome + preset, look, permissions, system Dock.
+/// First-run flow (Board 9): three steps — welcome + preset, permissions, hide the system Dock.
 /// Every step is skippable and every choice can be changed later in Settings.
 public struct OnboardingView: View {
     @ObservedObject var store: DockStore
@@ -18,11 +18,10 @@ public struct OnboardingView: View {
     private let importedApps: [AppReference]
 
     enum Step: Int, CaseIterable {
-        case welcome, look, permissions, systemDock
+        case welcome, permissions, systemDock
         var title: String {
             switch self {
             case .welcome: return "Welcome to Harbor"
-            case .look: return "Choose a look"
             case .permissions: return "What Harbor needs"
             case .systemDock: return "Hide the system Dock"
             }
@@ -47,7 +46,6 @@ public struct OnboardingView: View {
             Group {
                 switch step {
                 case .welcome: welcome
-                case .look: look
                 case .permissions: permissionsStep
                 case .systemDock: systemDock
                 }
@@ -84,7 +82,7 @@ public struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(importedApps.isEmpty
                  ? "Pick a starting dock. You can change everything later."
-                 : "We found the apps in your current Dock. Pick a starting look; you can change everything later.")
+                 : "We copied the apps from your current Dock. Pick a starting look; you can change everything later.")
                 .foregroundStyle(.secondary)
 
             if !importedApps.isEmpty {
@@ -105,7 +103,7 @@ public struct OnboardingView: View {
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(Array(PresetCatalog.all.enumerated()), id: \.element.id) { index, preset in
                     Button { presetID = preset.id } label: {
                         VStack(alignment: .leading, spacing: 6) {
@@ -128,52 +126,25 @@ public struct OnboardingView: View {
         }
     }
 
-    private var look: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ZStack {
-                WallpaperGradient(style: 0)
-                MiniDockPreview(appearance: store.appearance, layout: store.activeSpace.layout, scale: 0.36)
-            }
-            .frame(height: 170)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            Picker("Material", selection: store.bindAppearance(\.material)) {
-                ForEach(DockMaterial.allCases, id: \.self) { Text($0.displayName).tag($0) }
-            }
-            .pickerStyle(.segmented)
-
-            HStack {
-                Text("Tint")
-                Spacer()
-                ColorSwatchRow(colors: RGBAColor.tintSwatches, selection: Binding(
-                    get: { store.appearance.tint },
-                    set: { c in if let c { store.updateAppearance { $0.tint = c; $0.material = .tinted } } }))
-            }
-            Picker("Rows", selection: store.bindRowMode) {
-                Text("One row").tag(RowMode.one)
-                Text("Two rows: apps above, widgets below").tag(RowMode.two)
-            }
-            .pickerStyle(.radioGroup)
-        }
-    }
-
     private var permissionsStep: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Only Accessibility is asked now. Other permissions wait until a widget needs them, and all of them are optional.")
+            Text("Only Accessibility is asked up front. Other permissions wait until a widget needs them.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach([SystemPermission.accessibility, .screenRecording, .automationMusic, .calendar, .location], id: \.self) { p in
-                        PermissionRow(permission: p, state: permissions.states[p] ?? .unknown,
-                                      onRequest: { permissions.request(p, using: store.services.permissions) },
-                                      onOpenSettings: { store.services.permissions.openSystemSettings(for: p) })
-                            .padding(.vertical, 8)
-                        Divider()
-                    }
+            VStack(spacing: 0) {
+                ForEach(OnboardingPermissions.list, id: \.self) { p in
+                    OnboardingPermissionRow(
+                        permission: p,
+                        state: permissions.states[p] ?? .unknown,
+                        onRequest: { permissions.request(p, using: store.services.permissions) },
+                        onOpenSettings: { store.services.permissions.openSystemSettings(for: p) }
+                    )
+                    .padding(.vertical, 9)
+                    if p != OnboardingPermissions.list.last { Divider() }
                 }
             }
-            Text("Harbor never asks twice in a row. A denied permission becomes a clear tile state with an Allow button, not a nag.")
-                .font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Text("Harbor never asks twice in a row. A denied permission turns into a clear tile state with an Allow button, not a nag.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -202,7 +173,7 @@ public struct OnboardingView: View {
             .toggleStyle(.switch)
 
             Label {
-                Text("Restore it any time: choose Quit Harbor from the menu bar, or turn this off in Settings › Behaviour. If Harbor ever quits unexpectedly, the system Dock comes back the next time Harbor starts.")
+                Text("Restore it any time from the menu bar or in Settings › Behaviour. If Harbor ever quits unexpectedly, the system Dock comes back within seconds.")
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "lifepreserver").foregroundStyle(Color.accentColor)
@@ -252,5 +223,51 @@ public struct OnboardingView: View {
     static func readSystemDockApps() -> [AppReference] {
         guard let raw = CFPreferencesCopyAppValue("persistent-apps" as CFString, "com.apple.dock" as CFString) as? [Any] else { return [] }
         return SystemDockImporter.apps(fromPersistentApps: raw)
+    }
+}
+
+/// One onboarding permission (design: chip, name, when it's asked, and Allow or Later).
+private struct OnboardingPermissionRow: View {
+    var permission: SystemPermission
+    var state: PermissionState
+    var onRequest: () -> Void
+    var onOpenSettings: () -> Void
+
+    private var askedNow: Bool { PermissionExplainer.info(for: permission).askedUpFront }
+
+    var body: some View {
+        let info = PermissionExplainer.info(for: permission)
+        HStack(spacing: 12) {
+            SettingsIconChip(symbolName: info.symbolName, color: info.color, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(OnboardingPermissions.title(for: permission)).font(.system(size: 13.5, weight: .semibold))
+                Text(OnboardingPermissions.note(for: permission)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            action
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if state == .granted {
+            Label("Allowed", systemImage: "checkmark.circle.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.green)
+        } else if !askedNow {
+            Text("Later")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .accessibilityLabel("Asked later")
+        } else if state == .denied {
+            Button("Open System Settings", action: onOpenSettings).controlSize(.small)
+        } else {
+            Button("Allow", action: onRequest)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
     }
 }
