@@ -11,7 +11,8 @@ import HarborCore
 ///    `/usr/bin/perl`; if it is installed we stream its JSON lines. This covers
 ///    every player (Music, Spotify, browsers, Podcasts…).
 /// 2. Otherwise we poll Apple Music and Spotify with AppleScript, only while
-///    one of them is running (needs the Automation permission per app).
+///    one of them is running (needs the Automation permission per app). Every
+///    NSAppleScript call runs on one dedicated serial queue, never the main thread.
 public final class NowPlayingService: NowPlayingProviding {
     public enum Backend: Equatable { case mediaControl(path: String), appleScript }
 
@@ -27,8 +28,10 @@ public final class NowPlayingService: NowPlayingProviding {
     private var merger = MediaControlStateMerger()
     private var restartAttempts = 0
 
-    // AppleScript state
-    private var pollTimer: Timer?
+    // AppleScript state (scriptQueue-confined). NSAppleScript is not thread-safe,
+    // so every script runs on this one serial queue, off the main thread.
+    private let scriptQueue = DispatchQueue(label: "app.harbor.nowplaying.applescript", qos: .utility)
+    private var pollTimer: DispatchSourceTimer?
     private var lastArtworkURL: String?
     private var lastArtwork: Data?
 
@@ -49,7 +52,7 @@ public final class NowPlayingService: NowPlayingProviding {
 
     deinit {
         streamProcess?.terminate()
-        pollTimer?.invalidate()
+        pollTimer?.cancel()
     }
 
     public var nowPlaying: NowPlayingInfo? { broadcaster.latest ?? nil }
@@ -71,7 +74,7 @@ public final class NowPlayingService: NowPlayingProviding {
     private func start() {
         switch backend {
         case .mediaControl(let path): workQueue.async { self.startStream(path: path) }
-        case .appleScript: DispatchQueue.main.async { self.startPolling() }
+        case .appleScript: scriptQueue.async { self.startPolling() }
         }
     }
 
@@ -80,8 +83,8 @@ public final class NowPlayingService: NowPlayingProviding {
             self.streamProcess?.terminate()
             self.streamProcess = nil
         }
-        DispatchQueue.main.async {
-            self.pollTimer?.invalidate()
+        scriptQueue.async {
+            self.pollTimer?.cancel()
             self.pollTimer = nil
         }
     }
@@ -150,7 +153,7 @@ public final class NowPlayingService: NowPlayingProviding {
 
     private func switchToAppleScript() {
         backend = .appleScript
-        DispatchQueue.main.async { self.startPolling() }
+        scriptQueue.async { self.startPolling() }
     }
 
     private func runMediaControl(_ path: String, _ args: [String]) {
@@ -164,14 +167,14 @@ public final class NowPlayingService: NowPlayingProviding {
         }
     }
 
-    // MARK: - AppleScript backend (main thread: NSAppleScript is not thread-safe)
+    // MARK: - AppleScript backend (scriptQueue only: NSAppleScript is not thread-safe)
 
     private func startPolling() {
         guard pollTimer == nil else { return }
-        pollAppleScript()
-        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.pollAppleScript() }
-        t.tolerance = 0.5
-        RunLoop.main.add(t, forMode: .common)
+        let t = DispatchSource.makeTimerSource(queue: scriptQueue)
+        t.schedule(deadline: .now(), repeating: .seconds(2), leeway: .milliseconds(500))
+        t.setEventHandler { [weak self] in self?.pollAppleScript() }
+        t.resume()
         pollTimer = t
     }
 
@@ -221,7 +224,7 @@ public final class NowPlayingService: NowPlayingProviding {
         guard let url = URL(string: urlString), url.scheme == "https" else { return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let self, let data else { return }
-            DispatchQueue.main.async {
+            self.scriptQueue.async {
                 guard self.lastArtworkURL == urlString else { return }
                 self.lastArtwork = data
                 if var current = self.broadcaster.latest ?? nil {
@@ -279,7 +282,7 @@ public final class NowPlayingService: NowPlayingProviding {
             case .nextTrack: verb = "next track"
             case .previousTrack: verb = "previous track"
             }
-            DispatchQueue.main.async {
+            scriptQueue.async {
                 Self.run("tell application \"\(target)\" to \(verb)")
                 self.pollAppleScript()
             }
@@ -294,7 +297,7 @@ public final class NowPlayingService: NowPlayingProviding {
             runMediaControl(path, ["seek", String(format: "%.2f", s)])
         case .appleScript:
             guard let target = currentAppleScriptTarget() else { return }
-            DispatchQueue.main.async {
+            scriptQueue.async {
                 Self.run("tell application \"\(target)\" to set player position to \(String(format: "%.2f", s))")
                 self.pollAppleScript()
             }
