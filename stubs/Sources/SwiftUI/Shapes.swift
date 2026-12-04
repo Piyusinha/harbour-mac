@@ -74,6 +74,7 @@ extension ShapeStyle where Self == Material {
 }
 
 /// Liquid Glass (macOS 26).
+@available(macOS 26, *)
 public struct Glass: Equatable, Sendable {
     public static var regular: Glass { Glass() }
     public static var clear: Glass { Glass() }
@@ -81,13 +82,16 @@ public struct Glass: Equatable, Sendable {
     public func tint(_ color: Color?) -> Glass { self }
     public func interactive(_ isEnabled: Bool = true) -> Glass { self }
 }
+@available(macOS 26, *)
 public struct DefaultGlassEffectShape: Shape { public init() {}; nonisolated public func path(in rect: CGRect) -> Path { Path() } }
+@available(macOS 26, *)
 public struct GlassEffectContainer<Content: View>: _PrimitiveView { public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {} }
 
 // MARK: Gradients
 
 public struct Gradient: Hashable, Sendable {
     public struct Stop: Hashable, Sendable { public var color: Color; public var location: CGFloat; public init(color: Color, location: CGFloat) { self.color = color; self.location = location } }
+    @available(macOS 15, *)
     public enum ColorSpace: Hashable, Sendable { case device, perceptual }
     public var stops: [Stop]
     public init(stops: [Stop]) { self.stops = stops }

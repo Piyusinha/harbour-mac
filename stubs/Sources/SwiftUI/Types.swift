@@ -282,6 +282,7 @@ public struct Color: Hashable, CustomStringConvertible, Sendable, ShapeStyle {
     public var description: String { "" }
     public func opacity(_ opacity: Double) -> Color { self }
     public func resolve(in environment: EnvironmentValues) -> Resolved { fatalError() }
+    @available(macOS 15, *)
     public func mix(with rhs: Color, by fraction: Double, in colorSpace: Gradient.ColorSpace = .perceptual) -> Color { self }
     public var gradient: AnyGradient { fatalError() }
     public struct Resolved: Hashable, Sendable {

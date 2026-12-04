@@ -176,7 +176,9 @@ extension View {
     public func scaleEffect(_ s: CGFloat, anchor: UnitPoint = .center) -> some View { self }
     public func scaleEffect(x: CGFloat = 1.0, y: CGFloat = 1.0, anchor: UnitPoint = .center) -> some View { self }
     public func transformEffect(_ transform: CGAffineTransform) -> some View { self }
+    @available(macOS 26, *)
     public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = DefaultGlassEffectShape()) -> some View { self }
+    @available(macOS 26, *)
     public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View { self }
     public func visualEffect(_ effect: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View { self }
 

@@ -72,7 +72,8 @@ public struct Image: _PrimitiveView, Equatable, Sendable {
 public enum ColorRenderingMode: Hashable, Sendable { case nonLinear, linear, extendedLinear }
 
 public enum ButtonRole: Hashable, Sendable { case destructive, cancel
-    public static let close = ButtonRole.cancel, confirm = ButtonRole.cancel }
+    @available(macOS 26, *) public static let close = ButtonRole.cancel
+    @available(macOS 26, *) public static let confirm = ButtonRole.cancel }
 
 public struct Button<Label: View>: _PrimitiveView {
     public init(action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) {}

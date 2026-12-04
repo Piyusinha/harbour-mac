@@ -6,6 +6,14 @@
 # Usage: scripts/stub-typecheck.sh [TARGET ...]     (default: every Harbor target)
 #   STUB_TYPECHECK_STRICT=1   also pass -strict-concurrency=complete (noisy, advisory)
 #   KEEP_WARNINGS=1           show warnings too (default: errors only)
+#
+# Availability (Linux ignores `@available(macOS ...)`, so it is emulated with deprecation):
+#   stub  `@available(macOS N, *)`, N >= 15  -> `@available(*, deprecated, message: "STUB-AVAILABILITY ...")`
+#   stub  `@available(macOS, deprecated: V`  -> `@available(*, deprecated`   (V < 100000; visible with KEEP_WARNINGS)
+#   Harbor `@available(macOS N, *)`, N >= 15 -> `@available(*, deprecated, message: "STUB-GUARDED")`
+# Swift does not diagnose deprecated uses inside a deprecated declaration, so a macOS 15+/26 API
+# is accepted only inside a Harbor declaration marked `@available(macOS N, *)` (reached through
+# `if #available`). Any "STUB-AVAILABILITY" warning in Harbor code fails the run.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${TMPDIR:-/tmp}/harbor-stub-typecheck-$(echo "$ROOT" | md5sum | cut -c1-8)"
@@ -67,7 +75,11 @@ rm -rf "$WORK/Sources"; mkdir -p "$WORK/Sources"
   echo 'let package = Package(name: "HarborStubTypecheck", targets: ['
   for entry in "${STUB_DEPS[@]}"; do
     name=${entry%%:*}; deps=${entry#*:}
-    ln -sfn "$STUBS/$name" "$WORK/Sources/$name"
+    mkdir -p "$WORK/Sources/$name"
+    for f in "$STUBS/$name"/*.swift; do
+      perl -pe 's/\@available\(macOS ((?:1[5-9]|[2-9][0-9])(?:\.[0-9]+)*), \*\)/\@available(*, deprecated, message: "STUB-AVAILABILITY: macOS $1+ API; use it only inside a declaration marked \@available(macOS $1, *)")/g;
+                s/\@available\(macOS, deprecated: ([0-9.]+)(?=[,)])/$1 >= 100000 ? $& : "\@available(*, deprecated"/ge' "$f" > "$WORK/Sources/$name/$(basename "$f")"
+    done
     settings=""; [ "$name" != MacTypes ] && [ "$name" != DarwinFoundationShim ] && [ "$name" != Darwin ] && [ "$name" != os ] && settings=", swiftSettings: shim"
     echo "  .target(name: \"$name\", dependencies: [$(quote "$deps")]$settings),"
   done
@@ -91,8 +103,9 @@ for entry in "${HARBOR[@]}"; do
   (cd "$ROOT/Sources/$name" && find . -name '*.swift' | sed 's#^\./##') | while IFS= read -r rel; do
     src="$ROOT/Sources/$name/$rel"; dst="$WORK/Sources/$name/$rel"
     mkdir -p "$(dirname "$dst")"
-    if grep -qE '^\s*#(if|elseif).*(os\((macOS|Linux)\)|compiler\(>=)|^import [A-Za-z]+\.[a-z]|@objc|#selector' "$src"; then
-      perl -pe 's/os\(macOS\)/true/g; s/os\(Linux\)/false/g; s/compiler\(>=\s*6\.[1-9]\)/true/g; s/^import ([A-Za-z]+)\.([a-z]+)/import $1_$2/;
+    if grep -qE '^\s*#(if|elseif).*(os\((macOS|Linux)\)|compiler\(>=)|^import [A-Za-z]+\.[a-z]|@objc|#selector|@available\(macOS (1[5-9]|[2-9][0-9])' "$src"; then
+      perl -pe 's/\@available\(macOS (?:1[5-9]|[2-9][0-9])(?:\.[0-9]+)*, \*\)/\@available(*, deprecated, message: "STUB-GUARDED")/g;
+                s/os\(macOS\)/true/g; s/os\(Linux\)/false/g; s/compiler\(>=\s*6\.[1-9]\)/true/g; s/^import ([A-Za-z]+)\.([a-z]+)/import $1_$2/;
                 s/\@objc(\([A-Za-z_]+\))?\s*//g;
                 s/#selector(\((?:[^()]++|(?1))*\))/"Selector(_stubSelectorCheck { _ = " . substr($1, 1, -1) . " })"/ge' "$src" > "$dst"
       echo "$dst|$src" >> "$REWRITTEN"
@@ -103,21 +116,31 @@ for entry in "${HARBOR[@]}"; do
 done
 
 cd "$WORK"
+# Always rebuild from scratch: the availability check and KEEP_WARNINGS read compiler warnings,
+# which an incremental build would not repeat for unchanged files.
+rm -rf "$WORK/.build"
 TARGETS=("$@"); [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(HarborApp)   # HarborApp depends on everything
 sed_args=()
 for entry in "${STUB_DEPS[@]}"; do sed_args+=(-e "s#$WORK/Sources/${entry%%:*}/#$STUBS/${entry%%:*}/#g"); done
 sed_args+=(-e "s#$WORK/Sources/#$ROOT/Sources/#g")
-flags=(-Xswiftc -suppress-warnings); [ -n "${KEEP_WARNINGS:-}" ] && flags=()
 status=0
 for t in "${TARGETS[@]}"; do
   echo "== swift build --target $t (against stubs)"
   log="$WORK/build-$t.log"
-  if swift build --target "$t" "${flags[@]}" >"$log" 2>&1; then
+  if swift build --target "$t" >"$log" 2>&1; then
     [ -n "${KEEP_WARNINGS:-}" ] && grep -E 'warning:' "$log" | sed "${sed_args[@]}" | sort -u
+    # Unguarded macOS 15+/26 API use in Harbor code (not in the stubs themselves).
+    avail=$(grep -E "^$WORK/Sources/[A-Za-z]+/.*warning: .*STUB-AVAILABILITY" "$log" | grep -vE "^$WORK/Sources/($(IFS='|'; echo "${STUB_DEPS[*]%%:*}" | tr ' ' '|'))/" | sed "${sed_args[@]}" | sed 's/warning:/error:/' | sort -u || true)
+    if [ -n "$avail" ]; then
+      status=1; echo "$avail"
+      echo "FAILED: $(echo "$avail" | wc -l) unguarded use(s) of macOS 15+ API (wrap in a declaration marked @available(macOS N, *) and call it from if #available)"
+      continue
+    fi
     echo "OK: $t and its dependencies type-check against the stubs"
   else
     status=1
-    grep -E '^/.*(error|warning):' "$log" | sed "${sed_args[@]}" | sort -u
+    pat='^/.*error:'; [ -n "${KEEP_WARNINGS:-}" ] && pat='^/.*(error|warning):'
+    grep -E "$pat" "$log" | sed "${sed_args[@]}" | sort -u
     echo "FAILED: $(grep -E '^/.*error:' "$log" | sort -u | wc -l) error(s); full log: $log"
   fi
 done
