@@ -102,10 +102,10 @@ struct MiniDockPreview: View {
     ]
 
     var body: some View {
-        let icon = appearance.iconSize * scale
-        let unit = (layout.rowMode == .two ? appearance.iconSize * 1.2 : appearance.iconSize) * scale
-        let gap = max(3, icon * 0.16)
-        let pad = max(4, icon * 0.17)
+        let icon: CGFloat = CGFloat(appearance.iconSize) * scale
+        let unit: CGFloat = CGFloat(layout.rowMode == .two ? appearance.iconSize * 1.2 : appearance.iconSize) * scale
+        let gap: CGFloat = max(3, icon * 0.16)
+        let pad: CGFloat = max(4, icon * 0.17)
         let tone = appearance.widgetTone.resolved(for: appearance.material)
         let appCount = min(12, layout.apps.count)
         let widgets = Array(layout.widgets.compactMap(\.widget).prefix(7))
