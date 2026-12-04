@@ -245,6 +245,7 @@ extension View {
     public func badge(_ count: Int) -> some View { self }
     public func badge(_ label: Text?) -> some View { self }
     public func tag<V: Hashable>(_ tag: V) -> some View { self }
+    @available(macOS 15, *) // on macOS 14 a non-optional tag does not match an Optional selection: tag `T?.some(x)`
     public func tag<V: Hashable>(_ tag: V, includeOptional: Bool = true) -> some View { self }
     public func id<ID: Hashable>(_ id: ID) -> some View { self }
     public func equatable() -> some View where Self: Equatable { self }

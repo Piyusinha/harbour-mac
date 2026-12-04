@@ -5,7 +5,11 @@
 public typealias CGWindowID = UInt32
 public typealias CGDirectDisplayID = UInt32
 public typealias CGWindowLevel = Int32
-public typealias CGError = Int32
+/// CF_ENUM imported as a Swift enum (compare with `.success`, not `0`).
+public enum CGError: Int32, Sendable {
+    case success = 0, failure = 1000, illegalArgument = 1001, invalidConnection = 1002, invalidContext = 1003, cannotComplete = 1004
+    case notImplemented = 1006, rangeCheck = 1007, typeCheck = 1008, invalidOperation = 1010, noneAvailable = 1011
+}
 public typealias CGGlyph = UInt16
 public typealias CGKeyCode = UInt16
 public typealias CGEventMask = UInt64
@@ -164,11 +168,12 @@ public func CGPreflightScreenCaptureAccess() -> Bool { false }
 @discardableResult public func CGRequestScreenCaptureAccess() -> Bool { false }
 public func CGMainDisplayID() -> CGDirectDisplayID { 0 }
 public func CGDisplayBounds(_ display: CGDirectDisplayID) -> CGRect { .zero }
-public func CGDisplayIsBuiltin(_ display: CGDirectDisplayID) -> UInt32 { 0 }
+/// `boolean_t`: `Int32` on arm64 but `UInt32` on x86_64 -- compare with `!= 0` only.
+public func CGDisplayIsBuiltin(_ display: CGDirectDisplayID) -> boolean_t { 0 }
 public func CGDisplayPixelsWide(_ display: CGDirectDisplayID) -> Int { 0 }
 public func CGDisplayPixelsHigh(_ display: CGDirectDisplayID) -> Int { 0 }
-public func CGGetActiveDisplayList(_ maxDisplays: UInt32, _ activeDisplays: UnsafeMutablePointer<CGDirectDisplayID>?, _ displayCount: UnsafeMutablePointer<UInt32>?) -> CGError { 0 }
-public func CGWarpMouseCursorPosition(_ newCursorPosition: CGPoint) -> CGError { 0 }
+public func CGGetActiveDisplayList(_ maxDisplays: UInt32, _ activeDisplays: UnsafeMutablePointer<CGDirectDisplayID>?, _ displayCount: UnsafeMutablePointer<UInt32>?) -> CGError { .success }
+public func CGWarpMouseCursorPosition(_ newCursorPosition: CGPoint) -> CGError { .success }
 
 // MARK: Events
 

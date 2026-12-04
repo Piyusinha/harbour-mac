@@ -56,8 +56,17 @@ as ambiguous (the two clash classes fixed by earlier reviews).
 - **Stubs are written from memory**, not generated from the SDK. Wrong or missing overloads
   can hide errors (too permissive) or invent them (too strict). Treat a failure as "look at
   this", and a pass as "no *obvious* type errors".
-- No availability checking: `@available(macOS …)` is ignored on Linux, so using a macOS 15/26
-  API without `if #available` is not caught.
+- Availability is *emulated*, not checked (Linux ignores `@available(macOS …)`): stub APIs
+  marked `@available(macOS 15+, *)` become a `STUB-AVAILABILITY` deprecation, Harbor's own
+  `@available(macOS 15+, *)` declarations become deprecated too, and Swift doesn't report
+  deprecated uses inside deprecated declarations. So the run fails when a macOS 15/26 API is
+  used outside a Harbor declaration marked `@available(macOS N, *)` (the `GlassBackground`
+  pattern: `if #available(macOS 26, *) { nativeGlass }` + `@available(macOS 26, *) var
+  nativeGlass`). Not caught: API used directly inside an `if #available` body (false
+  positive — move it into an annotated helper), the wrong version (`@available(macOS 15, *)`
+  also admits macOS 26 API), and any API the stubs don't annotate. Stub
+  `@available(macOS, deprecated: V)` (V < 100000) shows as a warning with `KEEP_WARNINGS=1`.
+  Every run is a clean build (~40 s) so the warnings are complete.
 - No ObjC semantics: `@objc` exposure, selectors' `@objc`-ness, KVO key paths, optional
   protocol requirements (modelled as defaulted requirements, so a misspelled delegate method
   is silently "satisfied"), `NSPrincipalClass`, `-export_dynamic` / `dynamic_lookup` linking.
@@ -89,13 +98,62 @@ Earlier fixes this tool now guards against (regression probes verified):
 `Subscription` → `HarborSubscription` (Combine), `Rect` → `HarborRect` (MacTypes), `Clock` →
 `HarborClock` (stdlib).
 
-Warnings worth a look on the first macOS build (not errors): `PermissionsService.map(_:
-CLAuthorizationStatus)` doesn't name `.authorizedWhenInUse` (macOS 11+; handled by
-`@unknown default`); `GIFWidget.load()` captures `[weak self]` var in a detached task.
+Warnings worth a look on the first macOS build (not errors): `GIFWidget.load()` captures
+`[weak self]` var in a detached task; `NSApp.activate(ignoringOtherApps:)` (deprecated in 14) in
+`AuxiliaryWindows.present` and `GIFWidget.choose` — kept on purpose until the macOS 14
+cooperative-activation replacement (`NSApp.activate()`) is verified on a Mac to still bring
+Settings/the open panel forward from the accessory (LSUIElement) state.
+
+## Stub audit (2026-12-04)
+
+Every stub declaration Harbor uses was compared with the macOS 14/15/26 SDK signatures (names,
+labels, optionality, `throws`/`async`, actor isolation, `@Sendable`, generic constraints, enum
+cases, C import types). Most already matched — checked and unchanged, among others:
+`NSScreen.main: NSScreen?`, `NSWorkspace.urlForApplication(withBundleIdentifier:) -> URL?`,
+`AXUIElementCopyAttributeValue(_:_:_: UnsafeMutablePointer<CFTypeRef?>) -> AXError` with `String`
+`kAX…` constants (`as CFString` at the call), `kAXTrustedCheckOptionPrompt: Unmanaged<CFString>`,
+`SCShareableContent.excludingDesktopWindows(_:onScreenWindowsOnly:) async throws`,
+`SCScreenshotManager.captureImage(contentFilter:configuration:) async throws -> CGImage`,
+`CGWindowID`/`pid_t`, `CGWindowLevelForKey(.dockWindow)`, `NSWindow.Level`/`CollectionBehavior`/
+`StyleMask.nonactivatingPanel`, `NSEvent.EventTypeMask`, `EKAuthorizationStatus` (`.authorized`
+is a deprecated alias of `.fullAccess`), `CLAuthorizationStatus` (`Int32`), `SMAppService.Status`,
+`@MainActor` on AppKit UI classes / `View` but not on `ObservableObject`, `NSWorkspace` or
+`NSRunningApplication`, `onChange`/`ForEach`/`Picker`/`onDrop` constraints, FSEvents and Carbon
+hot-key C signatures, Mach/IOKit types, `NSItemProvider.loadObject(ofClass:)`. ClangImporter
+facts the stubs rely on: imported C/ObjC functions are `@discardableResult`; option-set
+parameters named `options` default to `[]` (so `NSRunningApplication.activate()` is
+`activate(options: [])` on macOS 14); nullable completion handlers default to `nil`.
+
+Stub corrections:
+
+| Stub | Was | Now (real SDK) |
+|---|---|---|
+| `CGError` (CoreGraphics) | `typealias Int32` | `enum CGError: Int32` (`.success`, `.failure`, …); `CGGetActiveDisplayList`/`CGWarpMouseCursorPosition` return it, so `== 0` would not compile |
+| `CGDisplayIsBuiltin` | `-> UInt32` | `-> boolean_t` (`Int32` on arm64, `UInt32` on x86_64: compare with `!= 0` only) |
+| `NSRunningApplication.ActivationOptions` | invented nested type | removed — the type is `NSApplication.ActivationOptions` |
+| `NSFont.preferredFont(forTextStyle:options:)` | `[String: Any]` | `[NSFont.TextStyleOptionKey: Any]` |
+| `glassEffect`, `glassEffectID`, `Glass`, `DefaultGlassEffectShape`, `GlassEffectContainer`, `GlassButtonStyle`/`.glass`, `ButtonRole.close`/`.confirm` | no availability | `@available(macOS 26, *)` |
+| `Color.mix(with:by:in:)`, `Gradient.ColorSpace`, `View.tag(_:includeOptional:)` | no availability | `@available(macOS 15, *)` |
+| `@available(macOS, deprecated: …)` throughout | invisible on Linux | reported with `KEEP_WARNINGS=1` |
+
+Real app issues the audit exposed:
+
+1. `PermissionsService.map(_: CLAuthorizationStatus)` didn't handle `.authorizedWhenInUse` — the
+   status Harbor's own `requestWhenInUseAuthorization()` produces. It only worked through
+   `@unknown default` + `rawValue >= 3` (and the real SDK warns "switch must be exhaustive").
+   Now an explicit case; `@unknown default` returns `.unknown`. Same cleanup in the
+   `EKAuthorizationStatus` map, whose comment claimed `.authorized` reaches `@unknown default`
+   (it is `.fullAccess`, raw value 3).
+2. Deprecated in macOS 14 (warning, see above): `NSApp.activate(ignoringOtherApps:)` ×2.
+3. Checked, fine: the only macOS 26 API (`glassEffect` in `GlassBackground`) is correctly
+   behind `#if compiler(>=6.2)` + `if #available(macOS 26.0, *)` + `@available(macOS 26.0, *)`;
+   no macOS 15 API is used; the Optional-selection `Picker` in `BehaviourSettingsPane` already
+   tags `UUID?.some(id)`, which matters on macOS 14 where `tag(_:includeOptional:)` doesn't exist.
 
 ## Maintaining
 
 - New Apple API used in Harbor → add it to the matching stub with the SDK's real signature
-  (labels, optionality, `@MainActor`, `@Sendable`), not a permissive catch-all.
+  (labels, optionality, `@MainActor`, `@Sendable`), not a permissive catch-all. If it is newer
+  than macOS 14, give it `@available(macOS N, *)` so the availability emulation covers it.
 - New Harbor target → add it to `HARBOR=(...)` in the script (keep in sync with Package.swift).
 - New Apple framework → add a `stubs/Sources/<Module>/` directory and a `STUB_DEPS` entry.

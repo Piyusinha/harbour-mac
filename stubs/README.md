@@ -23,6 +23,9 @@ macOS SDK.
   `InstallEventHandler`, `GetEventParameter`, `kVK_*`, modifier bits). Anonymous-enum constants
   import as `Int`; `ItemCount`/`ByteCount` come from the MacTypes stub, so Harbor converts with
   `ItemCount(…)`/`ByteCount(…)` and compiles whichever integer type the real SDK uses.
+- Mark APIs newer than macOS 14 `@available(macOS N, *)` (and deprecations
+  `@available(macOS, deprecated: V)`): the script turns them into deprecations that Linux
+  does report, to emulate availability checking.
 - When the type-check fails, decide whether the stub or the app is wrong; prefer Apple's
   documented API. Add to the stubs faithfully — a permissive stub hides real errors.
 

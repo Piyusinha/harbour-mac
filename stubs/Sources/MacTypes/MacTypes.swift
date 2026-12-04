@@ -92,3 +92,6 @@ public struct NumVersion {
 public struct wide { public var lo: UInt32; public var hi: SInt32; public init() { lo = 0; hi = 0 } }
 public struct UnsignedWide { public var lo: UInt32; public var hi: UInt32; public init() { lo = 0; hi = 0 } }
 public struct Float32Point { public var x: Float32; public var y: Float32; public init() { x = 0; y = 0 } }
+
+/// Mach `boolean_t` (visible through Foundation on macOS): `Int32` on arm64, `UInt32` on x86_64.
+public typealias boolean_t = Int32

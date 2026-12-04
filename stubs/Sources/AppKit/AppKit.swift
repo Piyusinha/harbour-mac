@@ -272,7 +272,8 @@ open class NSFont: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open class func boldSystemFont(ofSize fontSize: CGFloat) -> NSFont { fatalError() }
     open class func monospacedDigitSystemFont(ofSize fontSize: CGFloat, weight: NSFont.Weight) -> NSFont { fatalError() }
     open class func monospacedSystemFont(ofSize fontSize: CGFloat, weight: NSFont.Weight) -> NSFont { fatalError() }
-    open class func preferredFont(forTextStyle style: NSFont.TextStyle, options: [String: Any] = [:]) -> NSFont { fatalError() }
+    public struct TextStyleOptionKey: RawRepresentable, Hashable, Sendable { public var rawValue: String; public init(rawValue: String) { self.rawValue = rawValue } }
+    open class func preferredFont(forTextStyle style: NSFont.TextStyle, options: [NSFont.TextStyleOptionKey: Any] = [:]) -> NSFont { fatalError() }
     open class var systemFontSize: CGFloat { 13 }
     open class var smallSystemFontSize: CGFloat { 11 }
     open var pointSize: CGFloat { 13 }
@@ -969,9 +970,6 @@ extension NSImage: NSPasteboardWriting, NSPasteboardReading {}
 // MARK: Workspace and running applications
 
 open class NSRunningApplication: NSObject, @unchecked Sendable {
-    public struct ActivationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let activateAllWindows = ActivationOptions(rawValue: 1)
-        @available(macOS, deprecated: 14.0) public static let activateIgnoringOtherApps = ActivationOptions(rawValue: 2) }
     public convenience init?(processIdentifier pid: pid_t) { self.init() }
     open class var current: NSRunningApplication { NSRunningApplication() }
     open class func runningApplications(withBundleIdentifier bundleIdentifier: String) -> [NSRunningApplication] { [] }

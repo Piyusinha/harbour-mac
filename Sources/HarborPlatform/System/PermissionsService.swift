@@ -71,21 +71,19 @@ public final class PermissionsService: NSObject, PermissionsProviding {
 
     static func map(_ status: EKAuthorizationStatus) -> PermissionState {
         switch status {
-        case .fullAccess: return .granted
+        case .fullAccess: return .granted   // `.authorized` (deprecated in 14) is an alias of `.fullAccess` (3)
         case .notDetermined: return .notDetermined
         case .denied, .restricted, .writeOnly: return .denied
-        @unknown default:
-            // `.authorized` (deprecated in 14) lands here on newer SDKs.
-            return status.rawValue == 3 ? .granted : .unknown
+        @unknown default: return .unknown
         }
     }
 
     static func map(_ status: CLAuthorizationStatus) -> PermissionState {
         switch status {
-        case .authorizedAlways: return .granted
+        case .authorizedAlways, .authorizedWhenInUse: return .granted   // Harbor asks for when-in-use
         case .notDetermined: return .notDetermined
         case .denied, .restricted: return .denied
-        @unknown default: return status.rawValue >= 3 ? .granted : .unknown
+        @unknown default: return .unknown
         }
     }
 
