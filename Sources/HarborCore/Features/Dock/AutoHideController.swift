@@ -110,3 +110,37 @@ public struct AutoHideController: Sendable {
     /// Forces the dock visible (e.g. a keyboard shortcut) until the pointer leaves.
     public mutating func reveal() { state = .visible }
 }
+
+/// How often a dock window must re-check the pointer and the window list when no
+/// mouse event arrives. The global mouse-moved monitor drives everything else, so
+/// an idle dock with nothing pending needs no timer at all.
+public enum DockPointerPolling {
+    /// Fast re-check while the panel accepts clicks or a delayed transition is pending.
+    public static let activeInterval: TimeInterval = 0.1
+    /// Window-list re-check for the modes that depend on other apps' windows.
+    public static let windowCheckInterval: TimeInterval = 1
+
+    /// - Parameters:
+    ///   - pointerInside: the panel currently accepts mouse events (an inactive app
+    ///     then receives neither global nor local mouse-moved events).
+    ///   - transitionPending: auto-hide has a hide/reveal deadline.
+    ///   - mode: auto-hide mode. Overlap detection needs a periodic look at the window
+    ///     list because windows move without notifying Harbor. Full screen doesn't:
+    ///     entering or leaving it always switches Space, so the host re-checks on
+    ///     `activeSpaceDidChange` / app activation instead of polling.
+    ///   - userPresent: false while asleep or locked: nothing to do then.
+    /// - Returns: the timer interval, or nil for no timer.
+    public static func interval(pointerInside: Bool, transitionPending: Bool, mode: AutoHideMode, userPresent: Bool) -> TimeInterval? {
+        guard userPresent else { return nil }
+        if pointerInside || transitionPending { return activeInterval }
+        switch mode {
+        case .whenOverlapped: return windowCheckInterval
+        case .fullScreenOnly, .never, .always: return nil
+        }
+    }
+
+    /// Whether the window list must be consulted at all for this mode.
+    public static func needsWindowChecks(_ mode: AutoHideMode) -> Bool {
+        mode == .whenOverlapped || mode == .fullScreenOnly
+    }
+}

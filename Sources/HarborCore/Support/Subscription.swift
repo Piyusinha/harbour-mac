@@ -47,3 +47,20 @@ public final class Broadcaster<Value>: @unchecked Sendable {
 
     public var subscriberCount: Int { lock.lock(); defer { lock.unlock() }; return handlers.count }
 }
+
+public extension Broadcaster where Value: Equatable {
+    /// Publishes only when `value` differs from the latest value, so subscribers
+    /// (and the SwiftUI views behind them) are not invalidated by identical updates.
+    /// The comparison and the store happen under one lock, so two racing
+    /// publishers of the same value deliver it once. Returns whether it published.
+    @discardableResult
+    func publishIfChanged(_ value: Value) -> Bool {
+        lock.lock()
+        if let current = latest, current == value { lock.unlock(); return false }
+        latest = value
+        let hs = Array(handlers.values)
+        lock.unlock()
+        hs.forEach { $0(value) }
+        return true
+    }
+}
