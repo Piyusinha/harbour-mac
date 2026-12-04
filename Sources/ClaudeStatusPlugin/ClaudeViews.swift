@@ -222,11 +222,14 @@ public enum ClaudeHookSetup {
                                 "Notification", "Stop", "SubagentStart", "SubagentStop", "PreCompact", "SessionEnd"]
 
     public static func script(socketPath: String) -> String {
-        """
+        // Single-quoted so no character in the path ($, `, ") is ever interpreted by the shell.
+        let quoted = "'" + socketPath.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return """
         #!/bin/sh
         # Forwards a Claude Code hook's JSON input to Harbor. Never blocks Claude:
         # exits 0 even when Harbor isn't running.
-        SOCK="${HARBOR_SOCKET:-\(socketPath)}"
+        SOCK="${HARBOR_SOCKET:-}"
+        [ -n "$SOCK" ] || SOCK=\(quoted)
         [ -S "$SOCK" ] || exit 0
         PAYLOAD="$(cat)"
         if command -v nc >/dev/null 2>&1; then
