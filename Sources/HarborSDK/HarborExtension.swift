@@ -60,3 +60,13 @@ public enum HarborSDKInfo {
     public static let version = SemanticVersion(1, 0, 0)
 }
 #endif
+
+#if canImport(SwiftUI)
+/// Built-in extensions adopt this to ship turned off (opt-in). Opt-in
+/// extensions don't get their permissions implicitly: enabling them shows the
+/// permission sheet.
+@MainActor
+public protocol HarborExtensionDefaults: AnyObject {
+    var isEnabledByDefault: Bool { get }
+}
+#endif

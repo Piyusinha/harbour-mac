@@ -27,6 +27,8 @@ public struct ExtensionRecord: Identifiable, Hashable {
     public var missingPermissions: [ExtensionPermission]
     /// The user's (effective) state.
     public var userState: ExtensionUserState
+    /// Built-ins that ship enabled get their declared permissions implicitly.
+    public var isTrustedBuiltin: Bool = false
 
     public var id: String { manifest.id }
     public var isEnabled: Bool { userState.isEnabled }

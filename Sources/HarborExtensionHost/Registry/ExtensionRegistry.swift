@@ -97,10 +97,12 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     /// Registers an extension compiled into Harbor. Opt-in built-ins
     /// (`enabledByDefault: false`, e.g. the Claude plug-in) start disabled and
     /// go through the permission sheet like any third-party extension.
-    public func register(builtin: HarborExtension, enabledByDefault: Bool = true) {
+    /// When `enabledByDefault` is nil, `HarborExtensionDefaults.isEnabledByDefault` decides (default true).
+    public func register(builtin: HarborExtension, enabledByDefault: Bool? = nil) {
         let m = builtin.manifest
+        let defaultOn = enabledByDefault ?? (builtin as? HarborExtensionDefaults)?.isEnabledByDefault ?? true
         if entries[m.id] == nil { order.append(m.id) }
-        entries[m.id] = Entry(manifest: m, source: .builtin, builtin: builtin, enabledByDefault: enabledByDefault, issues: validator.validate(m))
+        entries[m.id] = Entry(manifest: m, source: .builtin, builtin: builtin, enabledByDefault: defaultOn, issues: validator.validate(m))
         refreshRecords()
         Task { await self.syncActivation(m.id) }
     }
@@ -469,9 +471,11 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         records = order.compactMap { id in
             guard let e = entries[id] else { return nil }
             let state = effectiveState(id)
-            return ExtensionRecord(manifest: e.manifest, status: status(id), source: e.source, lastError: loadErrors[id],
-                                   issues: e.issues.filter { $0.severity == .warning }, isActive: active[id] != nil,
-                                   missingPermissions: resolver.missingPermissions(e.manifest, state: state), userState: state)
+            var record = ExtensionRecord(manifest: e.manifest, status: status(id), source: e.source, lastError: loadErrors[id],
+                                         issues: e.issues.filter { $0.severity == .warning }, isActive: active[id] != nil,
+                                         missingPermissions: resolver.missingPermissions(e.manifest, state: state), userState: state)
+            record.isTrustedBuiltin = e.source.isBuiltin && e.enabledByDefault
+            return record
         }
     }
 
