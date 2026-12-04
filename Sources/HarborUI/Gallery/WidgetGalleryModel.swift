@@ -15,7 +15,8 @@ struct WidgetGallerySection: Identifiable {
 enum WidgetGalleryModel {
     static func key(_ e: WidgetCatalogEntry) -> String { "\(e.extensionID)/\(e.contribution.kind)" }
 
-    /// Built-in widgets first (in `BuiltinWidget` order), then each extension alphabetically.
+    /// Built-in widgets first (in `BuiltinWidget` order, no header), then every
+    /// extension widget in one "From Extensions" section, by extension then name.
     static func sections(from catalog: [WidgetCatalogEntry], query: String) -> [WidgetGallerySection] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let filtered = q.isEmpty ? catalog : catalog.filter { e in
@@ -24,23 +25,25 @@ enum WidgetGalleryModel {
                 || e.extensionName.lowercased().contains(q)
                 || e.contribution.kind.lowercased().contains(q)
         }
-        let grouped = Dictionary(grouping: filtered, by: \.extensionID)
         let builtinOrder = BuiltinWidget.allCases.map(\.kind)
+        let builtins = filtered.filter { $0.extensionID == BuiltinWidget.extensionID }.sorted {
+            (builtinOrder.firstIndex(of: $0.contribution.kind) ?? .max) < (builtinOrder.firstIndex(of: $1.contribution.kind) ?? .max)
+        }
+        let others = filtered.filter { $0.extensionID != BuiltinWidget.extensionID }.sorted(by: extensionOrder)
         var sections: [WidgetGallerySection] = []
-        if let builtins = grouped[BuiltinWidget.extensionID] {
-            let sorted = builtins.sorted {
-                (builtinOrder.firstIndex(of: $0.contribution.kind) ?? .max) < (builtinOrder.firstIndex(of: $1.contribution.kind) ?? .max)
-            }
-            sections.append(WidgetGallerySection(extensionID: BuiltinWidget.extensionID, title: "Built In", isBuiltin: true, entries: sorted))
+        if !builtins.isEmpty {
+            sections.append(WidgetGallerySection(extensionID: BuiltinWidget.extensionID, title: "", isBuiltin: true, entries: builtins))
         }
-        for (id, entries) in grouped where id != BuiltinWidget.extensionID {
-            let title = entries.first?.extensionName ?? id
-            sections.append(WidgetGallerySection(extensionID: id, title: title, isBuiltin: false,
-                                                 entries: entries.sorted { $0.contribution.name < $1.contribution.name }))
+        if !others.isEmpty {
+            sections.append(WidgetGallerySection(extensionID: "extensions", title: "From Extensions", isBuiltin: false, entries: others))
         }
-        let builtinSection = sections.filter(\.isBuiltin)
-        let others = sections.filter { !$0.isBuiltin }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-        return builtinSection + others
+        return sections
+    }
+
+    private static func extensionOrder(_ a: WidgetCatalogEntry, _ b: WidgetCatalogEntry) -> Bool {
+        let byExtension = a.extensionName.localizedCaseInsensitiveCompare(b.extensionName)
+        if byExtension != .orderedSame { return byExtension == .orderedAscending }
+        return a.contribution.name.localizedCaseInsensitiveCompare(b.contribution.name) == .orderedAscending
     }
 
     /// A stable sample dock item used to render previews.

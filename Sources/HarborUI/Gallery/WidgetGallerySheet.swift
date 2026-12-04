@@ -68,14 +68,17 @@ public struct WidgetGallerySheet: View {
 
             List(selection: Binding(get: { selected.map(WidgetGalleryModel.key) }, set: { selectedKey = $0 })) {
                 ForEach(sections) { section in
-                    Section(section.isBuiltin ? "Widgets" : "From \(section.title)") {
-                        ForEach(section.entries, id: \.extensionID_kind) { entry in
-                            Label {
-                                Text(entry.contribution.name)
-                            } icon: {
-                                Image(systemName: WidgetGalleryModel.symbol(for: entry))
+                    if section.isBuiltin {
+                        Section {
+                            ForEach(section.entries, id: \.extensionID_kind) { entry in
+                                galleryRow(entry)
                             }
-                            .tag(WidgetGalleryModel.key(entry))
+                        }
+                    } else {
+                        Section(section.title.uppercased()) {
+                            ForEach(section.entries, id: \.extensionID_kind) { entry in
+                                galleryRow(entry)
+                            }
                         }
                     }
                 }
@@ -85,6 +88,18 @@ public struct WidgetGallerySheet: View {
             }
             .listStyle(.sidebar)
         }
+    }
+
+    /// One sidebar row: a coloured chip with the widget's symbol, then its name.
+    private func galleryRow(_ entry: WidgetCatalogEntry) -> some View {
+        let color = WidgetChipPalette.color(extensionID: entry.extensionID, kind: entry.contribution.kind)
+        return Label {
+            Text(entry.contribution.name)
+        } icon: {
+            SettingsIconChip(symbolName: WidgetGalleryModel.symbol(for: entry), color: color, size: 24)
+        }
+        .tag(WidgetGalleryModel.key(entry))
+        .help(entry.extensionID == BuiltinWidget.extensionID ? entry.contribution.name : "From \(entry.extensionName)")
     }
 
     // MARK: Detail
@@ -128,7 +143,7 @@ public struct WidgetGallerySheet: View {
                     Button("Add to Dock") { add(entry) }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
-                    Text("or drag the preview into the dock").font(.caption).foregroundStyle(.secondary)
+                    Text(EditModeCopy.dragHint(rowMode: store.activeSpace.layout.rowMode)).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Close") { isPresented = false }.keyboardShortcut(.cancelAction)
                 }

@@ -18,7 +18,7 @@ public struct EditModeToolbar: View {
 
     public var body: some View {
         HStack(spacing: 8) {
-            Text("Editing dock · \(store.activeSpace.name)")
+            Text(EditModeCopy.title(spaceName: store.activeSpace.name))
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
                 .padding(.leading, 8)
@@ -110,6 +110,11 @@ public struct EditModeToolbar: View {
             }
             .fixedSize()
 
+            if hasPreset {
+                Button("Reset to Preset") { EditModeActions.resetToPreset(store) }
+                    .help("Put this Space back to its preset layout")
+            }
+
             Button("Done") { store.isEditing = false }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
@@ -126,6 +131,12 @@ public struct EditModeToolbar: View {
         .sheet(isPresented: $showingGallery) {
             WidgetGallerySheet(store: store, registry: registry, isPresented: $showingGallery)
         }
+    }
+
+    /// True when the active Space came from a known preset (shows "Reset to Preset").
+    private var hasPreset: Bool {
+        guard let id = store.activeSpace.presetID else { return false }
+        return PresetCatalog.preset(id: id) != nil
     }
 
     /// Light glass, except dark when the dock itself is dark (keeps contrast).

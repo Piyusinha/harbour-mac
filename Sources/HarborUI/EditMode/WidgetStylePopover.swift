@@ -71,7 +71,7 @@ public struct WidgetStylePopover: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Default accent")
-                    ColorSwatchRow(colors: Array(RGBAColor.tintSwatches.prefix(6)), selection: styleBinding(widget, \.accent), diameter: 16)
+                    ColorSwatchRow(colors: SettingsSwatches.widgetAccents, selection: styleBinding(widget, \.accent), diameter: 18)
                 }
             }
 
@@ -98,9 +98,15 @@ public struct WidgetStylePopover: View {
             }
 
             Button(role: .destructive) { store.remove(itemID) } label: {
-                Text("Remove from Dock").frame(maxWidth: .infinity)
+                Text("Remove from Dock")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.red)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .controlSize(.large)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove from Dock")
         }
         .padding(16)
     }
