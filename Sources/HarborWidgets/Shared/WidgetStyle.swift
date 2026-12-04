@@ -49,12 +49,14 @@ struct WidgetPalette {
         }
     }
 
+    // Shared system colours come from `RGBAColor` (HarborCore) so every module uses one value;
+    // the light-mode variants below (#FF9500, #FF3B30) and the crab are widget-specific.
     static let orange = Color(red: 1, green: 0.584, blue: 0)            // #FF9500 (seconds hand)
-    static let timerOrange = Color(red: 1, green: 0.624, blue: 0.039)   // #FF9F0A
+    static let timerOrange = Color(rgba: .systemOrange)                // #FF9F0A
     static let red = Color(red: 1, green: 0.231, blue: 0.188)           // #FF3B30
-    static let blue = Color(red: 0.039, green: 0.518, blue: 1)          // #0A84FF
-    static let green = Color(red: 0.188, green: 0.82, blue: 0.345)      // #30D158
-    static let pink = Color(red: 1, green: 0.216, blue: 0.373)          // #FF375F
+    static let blue = Color(rgba: .systemBlue)                         // #0A84FF
+    static let green = Color(rgba: .systemGreen)                       // #30D158
+    static let pink = Color(rgba: .systemPink)                         // #FF375F
     static let crab = Color(red: 1, green: 0.353, blue: 0.235)          // #FF5A3C
 }
 
