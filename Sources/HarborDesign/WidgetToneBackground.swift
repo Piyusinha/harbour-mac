@@ -1,0 +1,43 @@
+import SwiftUI
+import HarborCore
+import HarborSDK
+
+/// Background for a widget tile per tone (WidgetKit-style container background).
+public struct WidgetToneBackground: View {
+    public var tone: WidgetTone
+    public var accent: RGBAColor
+    public var cornerRadius: CGFloat
+
+    public init(tone: WidgetTone, accent: RGBAColor, cornerRadius: CGFloat) {
+        self.tone = tone; self.accent = accent; self.cornerRadius = cornerRadius
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+
+    public var body: some View {
+        ZStack {
+            switch tone {
+            case .light, .automatic:
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.96), Color(red: 0.95, green: 0.95, blue: 0.97).opacity(0.92)],
+                                          startPoint: .top, endPoint: .bottom))
+                shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+            case .dark:
+                shape.fill(LinearGradient(colors: [Color(red: 0.17, green: 0.17, blue: 0.19), Color(red: 0.11, green: 0.11, blue: 0.12)],
+                                          startPoint: .top, endPoint: .bottom))
+                shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5)
+            case .glass:
+                shape.fill(Color.white.opacity(0.16))
+                shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.22), location: 0), .init(color: .white.opacity(0), location: 0.5)],
+                                          startPoint: .top, endPoint: .bottom))
+                shape.strokeBorder(Color.white.opacity(0.45), lineWidth: 0.75)
+            case .colorful:
+                let top = accent.mixed(with: .white, amount: 0.12)
+                let bottom = accent.mixed(with: .black, amount: 0.22)
+                shape.fill(LinearGradient(colors: [Color(rgba: top), Color(rgba: bottom)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5)
+            }
+        }
+        .shadow(color: Color.black.opacity(tone == .glass ? 0 : 0.12), radius: 3, x: 0, y: 1)
+        .accessibilityHidden(true)
+    }
+}
