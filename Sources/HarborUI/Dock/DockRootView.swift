@@ -1,0 +1,738 @@
+import SwiftUI
+import AppKit
+import HarborCore
+import HarborSDK
+import HarborDesign
+import HarborPlatform
+import HarborExtensionHost
+
+/// The dock: a Liquid Glass slab with app icons, folders, stacks, Trash and
+/// widgets, laid out along a screen edge inside a transparent panel.
+///
+/// Layout is computed by `DockSceneLayout` (pure, tested) and every element is
+/// placed absolutely in panel coordinates, which keeps magnification smooth and
+/// lets pop-ups float above the slab. The hosting panel only accepts clicks in
+/// the regions this view reports through `DockHostBridge`.
+public struct DockRootView: View {
+    @ObservedObject private var store: DockStore
+    @ObservedObject private var registry: ExtensionRegistry
+    @ObservedObject private var bridge: DockHostBridge
+    private let displayID: String?
+
+    @StateObject private var model = DockInteractionModel()
+    @State private var measuredSize: CGSize = .zero
+    @State private var floatingRegions: [CGRect] = []
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    public init(store: DockStore, registry: ExtensionRegistry, displayID: String?, bridge: DockHostBridge = DockHostBridge()) {
+        self.store = store
+        self.registry = registry
+        self.displayID = displayID
+        self.bridge = bridge
+    }
+
+    // MARK: Derived
+
+    private var appearance: DockAppearance { store.appearance(forDisplay: displayID) }
+    private var behaviour: DockBehaviour { store.behaviour }
+    private var position: DockPosition { behaviour.position }
+    private var reduceMotion: Bool { behaviour.reduceMotion || systemReduceMotion }
+    private var palette: MaterialPalette { .forMaterial(appearance.material, tint: appearance.tint, opacity: appearance.glassOpacity) }
+
+    private var panelSize: CGSize { bridge.panelSize == .zero ? measuredSize : bridge.panelSize }
+
+    /// Icon size after shrinking to fit the display.
+    private func fittedMetrics(rows: [[DockEntry]], rowMode: RowMode) -> DockGeometry.Metrics {
+        let requested = appearance.iconSize.clamped(to: DockAppearance.iconSizeRange)
+        let base = DockGeometry.Metrics(iconSize: requested, rowMode: rowMode)
+        let available = Double(position.isVertical ? panelSize.height : panelSize.width) - 24
+        guard available > 0 else { return base }
+        let length = rows.map { row in mainLengths(row, metrics: base).reduce(0, +) + base.itemGap * Double(max(0, row.count - 1)) }.max() ?? 0
+        let fitted = DockGeometry.fittedIconSize(requested: requested, contentLength: length + 2 * base.padding, available: available)
+        return DockGeometry.Metrics(iconSize: fitted, rowMode: rowMode)
+    }
+
+    private func mainLengths(_ row: [DockEntry], metrics: DockGeometry.Metrics) -> [Double] {
+        row.map { mainExtent($0.item.content, metrics: metrics) }
+    }
+
+    private func mainExtent(_ content: DockItemContent, metrics: DockGeometry.Metrics) -> Double {
+        if position.isVertical, case .widget = content { return metrics.widgetUnit }
+        return metrics.extent(of: content)
+    }
+
+    private func crossExtent(_ content: DockItemContent, metrics: DockGeometry.Metrics) -> Double {
+        switch content {
+        case .widget(let w): return position.isVertical ? metrics.widgetMetrics(w.size).width : metrics.widgetUnit
+        case .divider: return metrics.dividerLength
+        case .spacer: return metrics.iconSize
+        default: return metrics.iconSize
+        }
+    }
+
+    private func scene(rows: [[DockEntry]], metrics: DockGeometry.Metrics) -> DockSceneLayout {
+        let items = rows.map { row in
+            row.map { e in
+                DockSceneLayout.Item(mainExtent: mainExtent(e.item.content, metrics: metrics),
+                                     crossExtent: crossExtent(e.item.content, metrics: metrics),
+                                     magnifiable: Self.isMagnifiable(e.item.content))
+            }
+        }
+        let depth = metrics.bodyDepth(rows.map { $0.map(\.item.content) })
+        let hidden = bridge.isRevealed ? 0 : DockGeometry.hiddenOffset(dockDepth: depth, edgeOffset: behaviour.edgeOffset)
+        let magnifying = !store.isEditing && model.dragging == nil && model.popup == nil
+        let pointer = model.pointer.map { (x: Double($0.x), y: Double($0.y)) }
+        return DockSceneLayout(.init(rows: items, position: position,
+                                     panelWidth: Double(panelSize.width), panelHeight: Double(panelSize.height),
+                                     iconSize: metrics.iconSize, amplitude: magnifying ? appearance.magnification.amplitude : 0,
+                                     gap: metrics.itemGap, padding: metrics.padding, rowGap: metrics.rowGap,
+                                     edgeOffset: behaviour.edgeOffset, pointer: pointer, hiddenOffset: hidden))
+    }
+
+    static func isMagnifiable(_ content: DockItemContent) -> Bool {
+        switch content { case .app, .folder, .stack, .trash: return true; default: return false }
+    }
+
+    // MARK: Body
+
+    public var body: some View {
+        GeometryReader { geo in
+            let rows = store.rows(forDisplay: displayID)
+            let rowMode = store.space(forDisplay: displayID).layout.rowMode
+            let metrics = fittedMetrics(rows: rows, rowMode: rowMode)
+            let layout = scene(rows: rows, metrics: metrics)
+            let style = DockTileStyle(appearance: appearance, palette: palette, metrics: metrics, position: position,
+                                      isEditing: store.isEditing, reduceMotion: reduceMotion)
+
+            ZStack(alignment: .topLeading) {
+                dockBody(layout: layout, metrics: metrics)
+
+                ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                    ForEach(Array(row.enumerated()), id: \.element.id) { i, entry in
+                        if layout.items.indices.contains(r), layout.items[r].indices.contains(i) {
+                            itemView(entry: entry, row: r, index: i, rect: layout.items[r][i], scale: layout.scales[r][i],
+                                     style: style, layout: layout, rows: rows)
+                        }
+                    }
+                }
+
+                tooltip(layout: layout, rows: rows)
+                popupLayer(layout: layout, rows: rows)
+                editToolbar(layout: layout)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .coordinateSpace(name: DockCoordinateSpace.panel)
+            .contentShape(Rectangle())
+            .onContinuousHover(coordinateSpace: .named(DockCoordinateSpace.panel)) { phase in
+                switch phase {
+                case .active(let p): model.pointer = p
+                case .ended: model.pointer = nil; model.scheduleClosePreviews()
+                }
+            }
+            .animation(reduceMotion ? nil : DesignTokens.Motion.magnify, value: layout)
+            .animation(reduceMotion ? .easeInOut(duration: 0.15) : DesignTokens.Motion.reveal, value: bridge.isRevealed)
+            .onPreferenceChange(InteractiveRegionsKey.self) { floatingRegions = $0 }
+            .onChange(of: regions(layout: layout), initial: true) { _, new in bridge.report(regions: new) }
+            .onChange(of: pinnedOpen, initial: true) { _, new in bridge.report(pinnedOpen: new) }
+            .onChange(of: hoveredEntryID(layout: layout, rows: rows)) { _, newID in
+                handleHoverChange(newID, rows: rows)
+            }
+            .onChange(of: store.attention, initial: true) { _, new in
+                model.syncAttention(behaviour.bounceOnAttention ? new : [])
+            }
+            .onChange(of: store.runningApps) { _, _ in settleLaunchBounces(rows: rows) }
+            .onChange(of: geo.size, initial: true) { _, s in measuredSize = s }
+            .onChange(of: store.isEditing) { _, editing in if !editing { model.close() } }
+            .sheet(isPresented: $model.showingGallery) {
+                WidgetGallerySheet(store: store, registry: registry, isPresented: $model.showingGallery)
+            }
+        }
+        .environment(\.colorScheme, palette.colorScheme)
+    }
+
+    private var pinnedOpen: Bool { store.isEditing || model.isPinnedOpen }
+
+    private func regions(layout: DockSceneLayout) -> [CGRect] {
+        let hovering = model.pointer != nil
+        let base = hovering ? layout.interactiveRect : layout.restingBody
+        var all = [base.cgRect]
+        if store.isEditing || model.popup != nil { all.append(contentsOf: floatingRegions) }
+        return all
+    }
+
+    // MARK: Slab
+
+    @ViewBuilder private func dockBody(layout: DockSceneLayout, metrics: DockGeometry.Metrics) -> some View {
+        let body = layout.body
+        GlassBackground(material: appearance.material, tint: appearance.tint, opacity: appearance.glassOpacity,
+                        cornerRadius: CGFloat(metrics.cornerRadius), reduceTransparency: appearance.reduceTransparency)
+            .frame(width: CGFloat(body.width), height: CGFloat(body.height))
+            .position(x: CGFloat(body.midX), y: CGFloat(body.midY))
+        // Hit-testable layer for drops onto empty dock space and the dock's own menu.
+        Color.clear
+            .contentShape(RoundedRectangle(cornerRadius: CGFloat(metrics.cornerRadius), style: .continuous))
+            .frame(width: CGFloat(body.width), height: CGFloat(body.height))
+            .position(x: CGFloat(body.midX), y: CGFloat(body.midY))
+            .contextMenu { dockMenu }
+            .onDrop(of: DockDropSupport.acceptedTypes, isTargeted: $model.isDropTargetingDock) { providers in
+                DockDropSupport.loadURLs(from: providers) { urls in
+                    for url in urls { if let ref = DockDropSupport.appReference(for: url) { store.pin(ref) } }
+                }
+                return true
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Dock")
+    }
+
+    @ViewBuilder private var dockMenu: some View {
+        Button(store.isEditing ? "Done Editing" : "Edit Dock…") { store.isEditing.toggle() }
+        Button("Add Widget…") { presentGallery() }
+        Divider()
+        let mode = store.space(forDisplay: displayID).layout.rowMode
+        Button(mode == .two ? "Use One Row" : "Use Two Rows") { store.setRowMode(mode == .two ? .one : .two) }
+        Menu("Position on Screen") {
+            ForEach(DockPosition.allCases, id: \.self) { p in
+                Button { store.updateBehaviour { $0.position = p } } label: {
+                    if p == position { Label(p.rawValue.capitalized, systemImage: "checkmark") } else { Text(p.rawValue.capitalized) }
+                }
+            }
+        }
+        Button(behaviour.autoHide == .always ? "Turn Hiding Off" : "Turn Hiding On") {
+            store.updateBehaviour { $0.autoHide = $0.autoHide == .always ? .fullScreenOnly : .always }
+        }
+        Button(appearance.magnification == .off ? "Turn Magnification On" : "Turn Magnification Off") {
+            store.updateAppearance { $0.magnification = $0.magnification == .off ? .large : .off }
+        }
+        if store.settings.spaces.count > 1 {
+            Menu("Dock Space") {
+                ForEach(store.settings.spaces) { space in
+                    Button { store.switchToSpace(space.id) } label: {
+                        if space.id == store.activeSpace.id { Label(space.name, systemImage: "checkmark") } else { Text(space.name) }
+                    }
+                }
+            }
+        }
+        Divider()
+        Button("Settings…") { bridge.openSettings?() }
+    }
+
+    private func presentGallery() {
+        if let present = bridge.presentGallery { present() } else { model.showingGallery = true }
+    }
+
+    // MARK: Items
+
+    @ViewBuilder
+    private func itemView(entry: DockEntry, row: Int, index: Int, rect: Rect, scale: Double, style: DockTileStyle,
+                          layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
+        let isDragged = model.dragging == entry.id
+        let dragOffset = dragTranslation(for: entry, rect: rect)
+        tileContent(entry: entry, rect: rect, scale: scale, style: style)
+            .frame(width: CGFloat(rect.width), height: CGFloat(rect.height))
+            .modifier(Wiggle(isOn: store.isEditing && !isDragged, phase: index, reduceMotion: reduceMotion))
+            .overlay(alignment: .topLeading) {
+                if store.isEditing && entry.item.content.isRemovable && !entry.item.content.isDivider && !entry.isTransient {
+                    RemoveBadgeButton(label: entry.item.displayName) { withAnimation { store.remove(entry.id) } }
+                        .offset(x: -7, y: -7)
+                }
+            }
+            .overlay {
+                if model.dropTargetItem == entry.id {
+                    SquircleShape(cornerRadius: CGFloat(rect.height) * 0.24).fill(Color.black.opacity(0.18))
+                }
+            }
+            .scaleEffect(isDragged ? 1.08 : 1)
+            .shadow(color: .black.opacity(isDragged ? 0.3 : 0), radius: 10, y: 6)
+            .position(x: CGFloat(rect.midX) + dragOffset.width, y: CGFloat(rect.midY) + dragOffset.height)
+            .zIndex(isDragged ? 10 : 0)
+            .contentShape(Rectangle())
+            .onTapGesture { activate(entry) }
+            .gesture(reorderGesture(entry: entry, row: row, index: index, layout: layout, rows: rows))
+            .contextMenu { contextMenu(for: entry) }
+            .popover(isPresented: stylePopoverBinding(for: entry), arrowEdge: popoverEdge) {
+                WidgetStylePopover(store: store, registry: registry, itemID: entry.id)
+            }
+            .modifier(FileDropModifier(entry: entry, store: store, model: model))
+            .accessibilityElement(children: entry.item.content.isWidget ? .contain : .ignore)
+            .accessibilityLabel(accessibilityLabel(for: entry))
+            .accessibilityAddTraits(entry.item.content.isWidget ? [] : .isButton)
+            .accessibilityAction { activate(entry) }
+            .accessibilityAction(named: "Show Windows") { showWindows(entry) }
+            .accessibilityAction(named: "Remove from Dock") { if entry.item.content.isRemovable { store.remove(entry.id) } }
+    }
+
+    @ViewBuilder
+    private func tileContent(entry: DockEntry, rect: Rect, scale: Double, style: DockTileStyle) -> some View {
+        let size = CGFloat(style.metrics.iconSize * scale)
+        switch entry.item.content {
+        case .app(let ref):
+            DockAppTile(entry: entry, app: ref, size: size, style: style,
+                        launchStart: model.launchStarts[entry.id],
+                        attentionStart: ref.bundleIdentifier.flatMap { model.attentionStarts[$0] })
+        case .folder(let folder):
+            DockFolderTile(folder: folder, size: size, style: style)
+                .overlay(alignment: style.edgeAlignment) {
+                    if entry.decoration.isRunning && !store.isEditing {
+                        RunningIndicator(style: appearance.runningIndicator, color: palette.indicator, isActive: false, position: position)
+                            .offset(y: position == .bottom ? CGFloat(style.metrics.indicatorOffset) : 0)
+                    }
+                }
+        case .stack(let stack):
+            DockStackTile(stack: stack, size: size, style: style, progress: entry.decoration.progress)
+        case .trash:
+            DockTrashTile(isFull: store.trashFull, size: size)
+        case .divider:
+            DockDividerView(length: CGFloat(style.metrics.dividerLength), color: palette.divider, vertical: position.isVertical)
+        case .spacer:
+            Color.clear
+        case .widget(let instance):
+            widgetTile(entry: entry, instance: instance, style: style)
+        }
+    }
+
+    private func widgetTile(entry: DockEntry, instance: WidgetInstance, style: DockTileStyle) -> some View {
+        let metrics = style.metrics.widgetMetrics(instance.size)
+        let toneSetting = instance.style.tone == .automatic ? appearance.widgetTone : instance.style.tone
+        let info = WidgetRenderInfo(size: instance.size, metrics: metrics, tone: toneSetting.resolved(for: appearance.material),
+                                    accent: instance.style.accent ?? (appearance.material == .tinted ? appearance.tint : .systemBlue),
+                                    isEditing: store.isEditing, isPlaceholder: false, reduceMotion: reduceMotion)
+        return registry.widgetView(for: entry.item, render: info)
+            .allowsHitTesting(!store.isEditing)
+    }
+
+    // MARK: Tooltip
+
+    @ViewBuilder private func tooltip(layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
+        if appearance.showLabelsOnHover, !store.isEditing, model.popup == nil, model.dragging == nil,
+           let hit = layout.hoveredItem, rows.indices.contains(hit.row), rows[hit.row].indices.contains(hit.index) {
+            let entry = rows[hit.row][hit.index]
+            if Self.isMagnifiable(entry.item.content) {
+                let rect = layout.items[hit.row][hit.index]
+                anchored(at: farPoint(of: rect, gap: 12), alignment: farAlignment) {
+                    HarborTooltip(entry.item.displayName, material: appearance.material)
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    // MARK: Pop-ups
+
+    @ViewBuilder private func popupLayer(layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
+        if let popup = model.popup, let found = locate(popup.itemID, layout: layout, rows: rows) {
+            let anchor = clampedAnchor(farPoint(of: found.rect, gap: position == .bottom ? 22 : 18), estimatedWidth: estimatedWidth(popup))
+            anchored(at: anchor, alignment: farAlignment) {
+                popupContent(popup, entry: found.entry)
+                    .dockInteractiveRegion()
+                    .onHover { inside in if inside { model.keepPreviewsOpen() } else { model.scheduleClosePreviews() } }
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: unitAnchor)))
+            .zIndex(20)
+        }
+    }
+
+    @ViewBuilder private func popupContent(_ popup: DockInteractionModel.Popup, entry: DockEntry) -> some View {
+        switch popup {
+        case .folder:
+            if case .folder(let folder) = entry.item.content {
+                FolderPopup(folder: folder, material: appearance.material, runningApps: store.runningApps,
+                            onOpen: { app in model.close(); open(app, itemID: nil) },
+                            onRemoveApp: { app in removeFromFolder(app, folderID: entry.id) })
+            }
+        case .stack:
+            if case .stack(let stack) = entry.item.content {
+                StackPopup(stack: stack, material: appearance.material, provider: store.services.fileStacks,
+                           onOpenFile: { file in model.close(); store.services.appControl.openFile(file.path) },
+                           onOpenFolder: { model.close(); store.services.appControl.openFile((stack.path as NSString).expandingTildeInPath) },
+                           onReveal: { file in store.services.appControl.revealInFinder(file.path) })
+            }
+        case .windows(_, let pid):
+            WindowPreviewPopup(appName: entry.item.displayName, pid: pid, material: appearance.material,
+                               provider: store.services.windows, onDismiss: { model.close() })
+        case .widgetStyle:
+            EmptyView() // shown with a native popover attached to the widget
+        }
+    }
+
+    private func estimatedWidth(_ popup: DockInteractionModel.Popup) -> CGFloat {
+        switch popup { case .folder: return 316; case .stack: return 360; case .windows: return 680; case .widgetStyle: return 0 }
+    }
+
+    private func locate(_ id: UUID, layout: DockSceneLayout, rows: [[DockEntry]]) -> (entry: DockEntry, rect: Rect)? {
+        for (r, row) in rows.enumerated() {
+            if let i = row.firstIndex(where: { $0.id == id }), layout.items.indices.contains(r), layout.items[r].indices.contains(i) {
+                return (entry: row[i], rect: layout.items[r][i])
+            }
+        }
+        return nil
+    }
+
+    // MARK: Edit toolbar
+
+    @ViewBuilder private func editToolbar(layout: DockSceneLayout) -> some View {
+        if store.isEditing {
+            let body = layout.body
+            let anchor: CGPoint
+            switch position {
+            case .bottom: anchor = CGPoint(x: body.midX, y: body.minY - 16)
+            case .left: anchor = CGPoint(x: body.maxX + 16, y: body.minY)
+            case .right: anchor = CGPoint(x: body.minX - 16, y: body.minY)
+            }
+            anchored(at: anchor, alignment: position == .bottom ? .bottom : (position == .left ? .topLeading : .topTrailing)) {
+                EditModeToolbar(store: store, registry: registry)
+                    .dockInteractiveRegion()
+            }
+            .transition(.opacity.combined(with: .move(edge: position == .bottom ? .bottom : .top)))
+            .zIndex(30)
+        }
+    }
+
+    // MARK: Geometry helpers
+
+    /// The point just beyond an item on the side away from the screen edge.
+    private func farPoint(of rect: Rect, gap: Double) -> CGPoint {
+        switch position {
+        case .bottom: return CGPoint(x: rect.midX, y: rect.minY - gap)
+        case .left: return CGPoint(x: rect.maxX + gap, y: rect.midY)
+        case .right: return CGPoint(x: rect.minX - gap, y: rect.midY)
+        }
+    }
+
+    private var farAlignment: Alignment {
+        switch position { case .bottom: return .bottom; case .left: return .leading; case .right: return .trailing }
+    }
+
+    private var unitAnchor: UnitPoint {
+        switch position { case .bottom: return .bottom; case .left: return .leading; case .right: return .trailing }
+    }
+
+    private var popoverEdge: Edge {
+        switch position { case .bottom: return .top; case .left: return .trailing; case .right: return .leading }
+    }
+
+    /// Keeps a pop-up of a given width on screen.
+    private func clampedAnchor(_ p: CGPoint, estimatedWidth w: CGFloat) -> CGPoint {
+        let margin: CGFloat = 10
+        if position.isVertical {
+            let h = panelSize.height
+            return CGPoint(x: p.x, y: min(max(p.y, margin + 160), max(margin + 160, h - margin - 160)))
+        }
+        let width = panelSize.width
+        let half = min(w, width) / 2
+        return CGPoint(x: min(max(p.x, margin + half), max(margin + half, width - margin - half)), y: p.y)
+    }
+
+    /// Places content so that its `alignment` edge sits on `point`, at its ideal size.
+    private func anchored<C: View>(at point: CGPoint, alignment: Alignment, @ViewBuilder content: () -> C) -> some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .overlay(alignment: alignment) { content().fixedSize() }
+            .position(point)
+    }
+
+    // MARK: Hover
+
+    private func hoveredEntryID(layout: DockSceneLayout, rows: [[DockEntry]]) -> UUID? {
+        guard let hit = layout.hoveredItem, rows.indices.contains(hit.row), rows[hit.row].indices.contains(hit.index) else { return nil }
+        return rows[hit.row][hit.index].id
+    }
+
+    private func handleHoverChange(_ id: UUID?, rows: [[DockEntry]]) {
+        guard let id, behaviour.windowPreviewsOnHover, !store.isEditing,
+              let entry = rows.joined().first(where: { $0.id == id }),
+              case .app(let ref) = entry.item.content,
+              let running = store.runningApps.first(where: { $0.matches(ref) }) else {
+            model.cancelPendingPreview()
+            if case .windows? = model.popup, id != nil { model.scheduleClosePreviews() }
+            return
+        }
+        model.schedulePreview(itemID: id, pid: running.processID, delay: behaviour.previewHoverDelay)
+    }
+
+    // MARK: Actions
+
+    private func activate(_ entry: DockEntry) {
+        guard !store.isEditing else {
+            if entry.item.content.isWidget { model.toggle(.widgetStyle(entry.id)); bridge.requestKeyFocus?() }
+            return
+        }
+        switch entry.item.content {
+        case .app(let ref):
+            if let running = store.runningApps.first(where: { $0.matches(ref) }) {
+                switch behaviour.clickAction {
+                case .activate:
+                    open(ref, itemID: nil)
+                case .activateOrHide:
+                    if running.isActive { store.services.appControl.hide(processID: running.processID) } else { open(ref, itemID: nil) }
+                case .activateOrMinimize:
+                    if running.isActive { minimizeAll(pid: running.processID) } else { open(ref, itemID: nil) }
+                case .showPreviews:
+                    model.toggle(.windows(entry.id, pid: running.processID))
+                }
+                model.close()
+            } else {
+                model.close()
+                open(ref, itemID: entry.id)
+            }
+        case .folder:
+            model.toggle(.folder(entry.id))
+        case .stack:
+            model.toggle(.stack(entry.id))
+        case .trash:
+            model.close()
+            store.services.trash.openTrash()
+        case .widget, .divider, .spacer:
+            break
+        }
+    }
+
+    /// Opens an app; when `itemID` is given the icon bounces until it has launched.
+    private func open(_ app: AppReference, itemID: UUID?) {
+        if let itemID, behaviour.bounceOnLaunch, !reduceMotion { model.startLaunchBounce(itemID) }
+        let control = store.services.appControl
+        Task { @MainActor in
+            do { try await control.open(app) }
+            catch {
+                if let itemID { model.stopLaunchBounce(itemID) }
+                store.reportError("Couldn't open \(app.displayName): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func minimizeAll(pid: Int32) {
+        let provider = store.services.windows
+        Task.detached(priority: .userInitiated) {
+            for w in provider.windows(forProcessID: pid) where !w.isMinimized { provider.minimize(w) }
+        }
+    }
+
+    private func showWindows(_ entry: DockEntry) {
+        guard case .app(let ref) = entry.item.content, let running = store.runningApps.first(where: { $0.matches(ref) }) else { return }
+        model.toggle(.windows(entry.id, pid: running.processID))
+    }
+
+    /// Stops launch bounces once their app reports it finished launching.
+    private func settleLaunchBounces(rows: [[DockEntry]]) {
+        for (id, start) in model.launchStarts {
+            guard let entry = rows.joined().first(where: { $0.id == id }) else { model.stopLaunchBounce(id); continue }
+            if entry.decoration.isRunning && !entry.decoration.isLaunching {
+                let elapsed = Date().timeIntervalSince(start)
+                let land = BounceAnimation.landingTime(stopRequestedAt: elapsed) - elapsed
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, land)) { model.stopLaunchBounce(id) }
+            }
+        }
+    }
+
+    private func removeFromFolder(_ app: AppReference, folderID: UUID) {
+        store.edit { editor in
+            try editor.update(id: folderID) { item in
+                if case .folder(var f) = item.content { f.apps.removeAll { $0.key == app.key }; item.content = .folder(f) }
+            }
+        }
+    }
+
+    private func stylePopoverBinding(for entry: DockEntry) -> Binding<Bool> {
+        Binding(
+            get: { model.popup == .widgetStyle(entry.id) },
+            set: { shown in if !shown, model.popup == .widgetStyle(entry.id) { model.close() } }
+        )
+    }
+
+    // MARK: Reordering
+
+    private func dragTranslation(for entry: DockEntry, rect: Rect) -> CGSize {
+        guard model.dragging == entry.id, let loc = model.dragLocation else { return .zero }
+        // Constrain to the dock's main axis.
+        return position.isVertical ? CGSize(width: 0, height: loc.y - CGFloat(rect.midY))
+                                   : CGSize(width: loc.x - CGFloat(rect.midX), height: 0)
+    }
+
+    private func reorderGesture(entry: DockEntry, row: Int, index: Int, layout: DockSceneLayout, rows: [[DockEntry]]) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named(DockCoordinateSpace.panel))
+            .onChanged { value in
+                guard !entry.isTransient, !entry.item.content.isTrash else { return }
+                if model.dragging == nil { model.close(); model.dragging = entry.id }
+                model.dragLocation = value.location
+            }
+            .onEnded { value in
+                defer { withAnimation(DesignTokens.Motion.hover) { model.dragging = nil; model.dragLocation = nil } }
+                guard model.dragging == entry.id else { return }
+                let p = (x: Double(value.location.x), y: Double(value.location.y))
+                let insertion = layout.insertionIndex(row: row, excluding: index, pointer: p, position: position)
+                let others = rows[row].enumerated().filter { $0.offset != index }.map(\.element)
+                // Translate the row position into an index on the item's own shelf.
+                let destination = others.prefix(insertion).filter { $0.shelf == entry.shelf && !$0.isTransient && store.space(forDisplay: displayID).layout.shelf(containing: $0.id) != nil }.count
+                withAnimation(DesignTokens.Motion.hover) { store.move(entry.id, to: destination) }
+            }
+    }
+
+    // MARK: Context menus
+
+    @ViewBuilder private func contextMenu(for entry: DockEntry) -> some View {
+        switch entry.item.content {
+        case .app(let ref):
+            appMenu(entry: entry, ref: ref)
+        case .folder:
+            Button("Open") { model.toggle(.folder(entry.id)) }
+            Divider()
+            Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
+        case .stack(let stack):
+            Button("Open \u{201C}\(stack.name)\u{201D}") { store.services.appControl.openFile((stack.path as NSString).expandingTildeInPath) }
+            Divider()
+            Menu("View Content as") {
+                ForEach(StackDisplay.allCases, id: \.self) { d in
+                    Button { updateStack(entry.id) { $0.display = d } } label: {
+                        if stack.display == d { Label(d.rawValue.capitalized, systemImage: "checkmark") } else { Text(d.rawValue.capitalized) }
+                    }
+                }
+            }
+            Menu("Sort by") {
+                ForEach(StackSort.allCases, id: \.self) { s in
+                    Button { updateStack(entry.id) { $0.sort = s } } label: {
+                        if stack.sort == s { Label(Self.title(for: s), systemImage: "checkmark") } else { Text(Self.title(for: s)) }
+                    }
+                }
+            }
+            Divider()
+            Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
+        case .trash:
+            Button("Open") { store.services.trash.openTrash() }
+            Button("Empty Trash") {
+                let trash = store.services.trash
+                Task { @MainActor in
+                    do { try await trash.emptyTrash() } catch { store.reportError("Couldn't empty the Trash: \(error.localizedDescription)") }
+                }
+            }
+            .disabled(!store.trashFull)
+        case .widget(let w):
+            Menu("Size") {
+                ForEach(WidgetSize.allCases, id: \.self) { s in
+                    Button { store.edit { try $0.setWidgetSize(id: entry.id, s) } } label: {
+                        if w.size == s { Label(s.displayName, systemImage: "checkmark") } else { Text(s.displayName) }
+                    }
+                }
+            }
+            Button("Edit Widget…") { model.toggle(.widgetStyle(entry.id)); bridge.requestKeyFocus?() }
+            Divider()
+            Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
+        case .divider, .spacer:
+            Button("Remove", role: .destructive) { store.remove(entry.id) }
+        }
+    }
+
+    @ViewBuilder private func appMenu(entry: DockEntry, ref: AppReference) -> some View {
+        let running = store.runningApps.first(where: { $0.matches(ref) })
+        Text(ref.displayName)
+        if let running {
+            Button("Show All Windows") { model.toggle(.windows(entry.id, pid: running.processID)) }
+        } else {
+            Button("Open") { open(ref, itemID: entry.id) }
+        }
+        Divider()
+        Menu("Options") {
+            if entry.isTransient {
+                Button("Keep in Dock") { store.pin(ref) }
+            } else {
+                Button("Remove from Dock") { store.remove(entry.id) }
+            }
+            if let path = store.services.appControl.path(for: ref) {
+                Button("Show in Finder") { store.services.appControl.revealInFinder(path) }
+            }
+        }
+        if let running {
+            Divider()
+            if running.isHidden {
+                Button("Show") { store.services.appControl.unhide(processID: running.processID) }
+            } else {
+                Button("Hide") { store.services.appControl.hide(processID: running.processID) }
+            }
+            Button("Quit") { store.services.appControl.quit(processID: running.processID, force: false) }
+            Button("Force Quit", role: .destructive) { store.services.appControl.quit(processID: running.processID, force: true) }
+        }
+    }
+
+    private func updateStack(_ id: UUID, _ body: @escaping (inout FileStack) -> Void) {
+        store.edit { editor in
+            try editor.update(id: id) { item in
+                if case .stack(var s) = item.content { body(&s); item.content = .stack(s) }
+            }
+        }
+    }
+
+    private static func title(for sort: StackSort) -> String {
+        switch sort {
+        case .dateAdded: return "Date Added"
+        case .dateModified: return "Date Modified"
+        case .name: return "Name"
+        case .kind: return "Kind"
+        case .size: return "Size"
+        }
+    }
+
+    // MARK: Accessibility
+
+    private func accessibilityLabel(for entry: DockEntry) -> String {
+        var parts = [entry.item.displayName]
+        if case .widget(let w) = entry.item.content {
+            parts = ["\(registry.widgetCatalog.first { $0.extensionID == w.extensionID && $0.contribution.kind == w.kind }?.contribution.name ?? w.kind) widget"]
+        }
+        if entry.item.content.isTrash { parts.append(store.trashFull ? "full" : "empty") }
+        if entry.decoration.isRunning { parts.append("running") }
+        if let badge = entry.decoration.badge, !badge.isEmpty { parts.append("\(badge) notifications") }
+        if let p = entry.decoration.progress { parts.append("\(Int(p * 100)) percent") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Accepts files dropped on an app (open with), a folder (add apps) or Trash (move to Trash).
+private struct FileDropModifier: ViewModifier {
+    let entry: DockEntry
+    @ObservedObject var store: DockStore
+    @ObservedObject var model: DockInteractionModel
+
+    func body(content: Content) -> some View {
+        switch entry.item.content {
+        case .app, .trash, .folder:
+            content.onDrop(of: DockDropSupport.acceptedTypes, isTargeted: targeted) { providers in
+                DockDropSupport.loadURLs(from: providers) { urls in handle(urls) }
+                return true
+            }
+        default:
+            content
+        }
+    }
+
+    private var targeted: Binding<Bool> {
+        Binding(get: { model.dropTargetItem == entry.id },
+                set: { on in
+                    if on { model.dropTargetItem = entry.id } else if model.dropTargetItem == entry.id { model.dropTargetItem = nil }
+                })
+    }
+
+    @MainActor private func handle(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        switch entry.item.content {
+        case .app(let ref):
+            let control = store.services.appControl
+            Task { @MainActor in
+                do { try await control.open(files: urls.map(\.path), with: ref) }
+                catch { store.reportError("\(ref.displayName) couldn't open those files.") }
+            }
+        case .trash:
+            do { try store.services.trash.moveToTrash(urls.map(\.path)) }
+            catch { store.reportError("Couldn't move to Trash: \(error.localizedDescription)") }
+        case .folder:
+            let apps = urls.compactMap(DockDropSupport.appReference(for:))
+            store.edit { editor in
+                try editor.update(id: entry.id) { item in
+                    if case .folder(var f) = item.content {
+                        for a in apps where !f.apps.contains(where: { $0.key == a.key }) { f.apps.append(a) }
+                        item.content = .folder(f)
+                    }
+                }
+            }
+        default:
+            break
+        }
+    }
+}

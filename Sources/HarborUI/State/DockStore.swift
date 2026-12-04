@@ -254,6 +254,12 @@ public final class DockStore: ObservableObject {
     public func setDeveloperMode(_ on: Bool) { settings.developerMode = on; scheduleSave() }
     public func clearError() { lastError = nil }
 
+    /// Surfaces a user-facing error (shown by the app shell as a banner/alert).
+    public func reportError(_ message: String) {
+        services.logger.warning(message, category: "dock")
+        lastError = message
+    }
+
     /// Replaces everything (used by import and "Reset Harbor").
     public func replaceSettings(_ new: HarborSettings) {
         settings = new
