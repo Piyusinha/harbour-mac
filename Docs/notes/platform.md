@@ -6,7 +6,6 @@
 | Support/OSLogLogger.swift | HarborLogger | `os.Logger`, subsystem `app.harbor`, messages logged `.public` |
 | Support/ProcessRunner.swift | — | sync `Process` wrapper with timeout; `osascript` for AppleScript (thread-safe, unlike NSAppleScript) |
 | Support/DirectoryWatcher.swift | — | kqueue `DispatchSource` + debounce |
-| Support/UserDefaultsKeyValueStore.swift | KeyValueStoring | JSON-encoded values under a prefix |
 | Apps/WorkspaceRunningAppsService.swift | RunningAppsProviding | regular apps only, excludes Harbor itself |
 | Apps/WorkspaceAppController.swift | AppControlling | `openApplication` (sends reopen like the Dock), `activate()` (macOS 14 API) |
 | Apps/IconProvider.swift | — | NSCache by key+size; generic `.applicationBundle` fallback |

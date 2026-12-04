@@ -8,11 +8,13 @@ import Foundation
 // contracts stay Foundation-only. Handlers may be called on any thread; UI
 // adapters hop to the main actor.
 
+/// The regular (Dock-visible) running apps. macOS: `WorkspaceRunningAppsService` (NSWorkspace).
 public protocol RunningAppsProviding: AnyObject {
     var runningApps: [RunningAppInfo] { get }
     func subscribe(_ handler: @escaping ([RunningAppInfo]) -> Void) -> HarborSubscription
 }
 
+/// Launching, activating, hiding, quitting apps and opening files. macOS: `WorkspaceAppController`.
 public protocol AppControlling: AnyObject {
     /// Launches or activates the app.
     func open(_ app: AppReference) async throws
@@ -37,6 +39,7 @@ extension AppControlling {
     public func openNewWindow(_ app: AppReference, processID: Int32?) async throws { try await open(app) }
 }
 
+/// Badges and attention requests of other apps. macOS: `DockBadgeService` (AX on the hidden system Dock).
 public protocol BadgeProviding: AnyObject {
     /// Badge text keyed by bundle identifier.
     var badges: [String: String] { get }
@@ -45,6 +48,7 @@ public protocol BadgeProviding: AnyObject {
     func subscribe(_ handler: @escaping ([String: String], Set<String>) -> Void) -> HarborSubscription
 }
 
+/// The current media session and transport controls. macOS: `NowPlayingService`.
 public protocol NowPlayingProviding: AnyObject {
     var nowPlaying: NowPlayingInfo? { get }
     func subscribe(_ handler: @escaping (NowPlayingInfo?) -> Void) -> HarborSubscription
@@ -52,16 +56,19 @@ public protocol NowPlayingProviding: AnyObject {
     func seek(to seconds: TimeInterval)
 }
 
+/// CPU, memory, disk, network, temperature and battery samples. macOS: `SystemStatsService`.
 public protocol SystemStatsProviding: AnyObject {
     var latest: SystemSnapshot? { get }
     /// Starts sampling while at least one subscriber exists.
     func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> HarborSubscription
 }
 
+/// Current conditions for the user's location or a chosen city. macOS: `WeatherService` (Open-Meteo).
 public protocol WeatherProviding: AnyObject {
     func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport
 }
 
+/// Calendar access and upcoming events. macOS: `EventKitCalendarService`.
 public protocol CalendarProviding: AnyObject {
     var authorization: PermissionState { get }
     func requestAccess() async -> Bool
@@ -69,11 +76,13 @@ public protocol CalendarProviding: AnyObject {
     func subscribeToChanges(_ handler: @escaping () -> Void) -> HarborSubscription
 }
 
+/// Folder contents for dock stacks, with change notifications. macOS: `FileStackService`.
 public protocol FileStackProviding: AnyObject {
     func contents(of stack: FileStack) throws -> [FileEntry]
     func subscribe(to stack: FileStack, _ handler: @escaping ([FileEntry]) -> Void) -> HarborSubscription
 }
 
+/// Trash state and actions. macOS: `TrashService`.
 public protocol TrashProviding: AnyObject {
     var isFull: Bool { get }
     func subscribe(_ handler: @escaping (Bool) -> Void) -> HarborSubscription
@@ -82,6 +91,7 @@ public protocol TrashProviding: AnyObject {
     func emptyTrash() async throws
 }
 
+/// Windows of a running app, their actions and thumbnails. macOS: `WindowService` (AX + ScreenCaptureKit).
 public protocol WindowProviding: AnyObject {
     func windows(forProcessID pid: Int32) -> [WindowInfo]
     func focus(_ window: WindowInfo)
@@ -91,11 +101,13 @@ public protocol WindowProviding: AnyObject {
     func thumbnail(for window: WindowInfo, maxSize: CGSize) async -> Data?
 }
 
+/// Connected displays. macOS: `ScreenDisplayService`.
 public protocol DisplayProviding: AnyObject {
     var displays: [DisplayInfo] { get }
     func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> HarborSubscription
 }
 
+/// Hides and restores the macOS Dock. macOS: `SystemDockController`.
 public protocol SystemDockControlling: AnyObject {
     var isSystemDockHidden: Bool { get }
     /// Hides (or restores) the system Dock using `defaults` + `killall Dock`.
@@ -104,12 +116,14 @@ public protocol SystemDockControlling: AnyObject {
     func restoreOriginalState() throws
 }
 
+/// State and requests for the system permissions Harbor uses. macOS: `PermissionsService`.
 public protocol PermissionsProviding: AnyObject {
     func state(of permission: SystemPermission) -> PermissionState
     func request(_ permission: SystemPermission) async -> PermissionState
     func openSystemSettings(for permission: SystemPermission)
 }
 
+/// Harbor's own login item. macOS: `LaunchAtLoginService` (SMAppService).
 public protocol LaunchAtLoginControlling: AnyObject {
     var isEnabled: Bool { get }
     func setEnabled(_ enabled: Bool) throws
@@ -122,7 +136,8 @@ public protocol GlobalHotKeyRegistering: AnyObject {
     func register(_ combo: HotKeyCombo, handler: @escaping () -> Void) throws -> HarborSubscription
 }
 
-/// Simple per-extension key-value storage.
+/// Simple per-extension key-value storage. Implementations: `FileKeyValueStore` (one JSON
+/// file per extension) and `InMemoryKeyValueStore` (tests).
 public protocol KeyValueStoring: AnyObject {
     func value(forKey key: String) -> JSONValue?
     func set(_ value: JSONValue?, forKey key: String)

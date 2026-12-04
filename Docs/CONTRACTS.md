@@ -16,7 +16,6 @@ These names are fixed so modules can be written in parallel. Change them only to
 | `SystemDockController` | `SystemDockControlling` |
 | `PermissionsService` | `PermissionsProviding` |
 | `LaunchAtLoginService` | `LaunchAtLoginControlling` |
-| `UserDefaultsKeyValueStore(suite: String, prefix: String)` | `KeyValueStoring` |
 | `CarbonHotKeyService` | `GlobalHotKeyRegistering` (Carbon `RegisterEventHotKey`) |
 | `IconProvider` (`static let shared`, `func icon(for app: AppReference, size: CGFloat) -> NSImage`, `func icon(forFile path: String, size: CGFloat) -> NSImage`) | — |
 
