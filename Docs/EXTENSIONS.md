@@ -127,7 +127,7 @@ any other extension.
 | Permission | JSON | Gives you |
 |---|---|---|
 | Run script | `"runScript"` | required for `script` extensions |
-| Network | `{"network": ["api.example.com", "*.example.org"]}` | web widgets may load only these hosts (others are blocked). `"network"` alone = any host (discouraged) |
+| Network | `{"network": ["api.example.com", "*.example.org"]}` | web widgets may load only these hosts (others are blocked). Hosts are bare names (`*.` prefix allowed), no scheme, port or path. `"network"` alone = any host (discouraged) |
 | Now playing | `"mediaControl"` | `context.services.nowPlaying` |
 | System stats | `"systemStats"` | `context.services.systemStats`, `runningApps` |
 | Location | `"location"` | `context.services.weather` |
@@ -137,12 +137,15 @@ any other extension.
 | Local socket | `{"localSocket": "name"}` | receive events from tools on this Mac |
 | Others | `"reminders"`, `"clipboard"`, `{"fileRead": ["~/Notes"]}`, `{"automation": "com.apple.Music"}`, `"screenRecording"` | declared for transparency; enforce in your own code |
 
-Services you weren't granted are `nil` in `ExtensionContext.services`.
+Services you weren't granted are `nil` in `ExtensionContext.services`. Only permissions your current manifest
+declares count: a grant made for an older version doesn't carry over to a permission you dropped and re-add.
 
 ## Script runtime
 
 Harbor runs `entry` (directly if executable, else with `/bin/sh`) in the extension folder every
-`refreshInterval` seconds while the widget is visible, with a 10 s timeout and a minimal environment:
+`refreshInterval` seconds while the widget is visible, with a 10 s timeout (SIGTERM, then SIGKILL a second
+later), at most 256 KB of stdout and 64 KB of stderr (past that the script is stopped and its output cut),
+no arguments, stdin from `/dev/null`, and a minimal environment:
 
 | Variable | Value |
 |---|---|
@@ -152,6 +155,8 @@ Harbor runs `entry` (directly if executable, else with `/bin/sh`) in the extensi
 | `HARBOR_WIDGET_KIND`, `HARBOR_EXTENSION_ID`, `HARBOR_SUPPORT_DIR`, `HARBOR_VERSION` | |
 
 `PATH` includes `/opt/homebrew/bin` and `/usr/local/bin`. Your other environment variables are not passed.
+The script runs in its own process group: when it exits or times out, Harbor kills everything left in that
+group, so don't leave background processes running (start long-lived helpers with `launchd` instead).
 
 **JSON output**
 
@@ -215,6 +220,10 @@ console.log("…")                           // also shown in the developer log 
 If you never call a phase function, the widget becomes *ready* when the page loads.
 
 ## Native runtime
+
+> **Native extensions run inside Harbor with your full user rights.** Permissions only decide which Harbor
+> services the context hands over; the code itself can do anything Harbor can. Harbor loads a bundle only if it
+> is code-signed (ad hoc is fine) and not quarantined (see *Security for extension authors*).
 
 A `.bundle` whose `NSPrincipalClass` subclasses `HarborExtensionPrincipal` and returns a `HarborExtension`:
 
@@ -293,11 +302,41 @@ World Clock" with the reason. An extension's detail page then has a **Log** pane
 unhandled promise rejections (at most 100 console lines a second are forwarded), with **Copy** and **Clear**.
 Lines are kept in memory only.
 
+## Security for extension authors
+
+What Harbor enforces, and what it can't:
+
+| Runtime | Runs as | What permissions restrict |
+|---|---|---|
+| `web` | WebKit's sandboxed content process | everything: files outside your folder, network hosts (content rule list), Harbor services, notifications |
+| `script` | **your user, unsandboxed** | only whether it runs (`runScript`) and which Harbor services/notifications it gets. A script can read any file and reach any host you can, so `network`/`fileRead` are declarations the user reads, not limits |
+| `native` | **inside Harbor, with full rights** | nothing technically: a bundle can call any API. Harbor only checks that it is code-signed and not quarantined |
+
+- **Folder.** Everything must live inside your extension folder. `entry` can't contain `..`, start with `/` or
+  `~`, or contain `\`; a symbolic link that points outside the folder blocks loading and installing.
+  `manifest.json` is limited to 256 KB.
+- **Web pages** can navigate only to files in the folder (links to `http(s)` open in the browser), get no
+  WebRTC (it would bypass the host list), and can't open windows. Only the top-level page may call
+  `window.harbor`. Bridge messages are capped at 64 KB and 100 per second (burst 200); log lines at 4 000
+  characters, badges at 16, store keys at 128; `harbor.openURL` is limited to 6 per minute and to
+  `http`, `https` and `mailto`. `harbor.store` holds at most 1 MB.
+- **If the host list can't be applied** (invalid host or WebKit refuses the rules) the extension doesn't start.
+- **Secrets.** Use a `secret` setting for tokens and passwords: Harbor keeps it in the login Keychain
+  (service `app.harbor.extension-secrets`), never in settings.json or exported backups, and passes it to your
+  code like any setting (`HARBOR_CONFIG_JSON`, `harbor.config`, `context.setting`). Don't give it a default,
+  and don't print it (stderr and `console.*` go to the log panel).
+- **Native bundles** must be code-signed (`codesign --force --sign - Mine.bundle` is enough; `build.sh` does it).
+  A bundle downloaded from the internet carries `com.apple.quarantine`; Harbor refuses to load it until the
+  user allows it (`registry.allowDownloadedBundle`, or `xattr -dr com.apple.quarantine <folder>`).
+- **Settings import.** Importing a settings backup keeps extension settings but drops permission grants: each
+  extension asks again.
+
 ## Claude Code status (optional built-in)
 
 `Claude Code Status` (`harbor.claude-status`) is off by default. Turning it on asks for
 "Receive local events on socket “claude”" and notifications. Harbor then listens on
-`~/Library/Application Support/Harbor/claude.sock` (mode 0600, same user only).
+`~/Library/Application Support/Harbor/claude.sock` (created 0600, peers must be the same user, at most
+8 connections at once, 256 KB per connection, 50 events a second; anything else is dropped).
 
 1. Save the hook script: Settings › Extensions › Claude Code Status › **Save Hook Script**, or copy
    [`Examples/claude-hooks/harbor-hook.sh`](../Examples/claude-hooks/harbor-hook.sh) to `~/.claude/` and `chmod +x` it.
