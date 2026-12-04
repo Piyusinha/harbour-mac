@@ -1,0 +1,153 @@
+# Harbor
+
+A custom, deeply customizable Dock for macOS, built with SwiftUI and AppKit in Apple's
+macOS 26 "Liquid Glass" design language. Apps, live widgets inside the dock, Dock Spaces,
+presets, an edit mode with a widget gallery, and a plug-in system for new widgets and tools.
+
+> **Status (morning of 2026-12-05): first complete draft, never compiled on a Mac.**
+> The code was written overnight in a Linux cloud container. `HarborCore` (the domain logic)
+> compiles and its **194 unit tests pass** on Linux with Swift 6.0.3. Every other file
+> (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has only been **syntax-checked** and
+> reviewed by hand twice. Expect a round of compile fixes on the first macOS build.
+
+## Build and run
+
+Requirements: macOS 14 or later (macOS 26 for Liquid Glass), Xcode 26 (Swift 6.2). Older Xcode
+also works and uses the frosted-material fallback.
+
+```bash
+git clone https://github.com/Piyusinha/harbour-mac && cd harbour-mac
+git checkout claude/project-thread-ovzw0d
+
+# Option A: open the package in Xcode
+open Package.swift            # pick the "Harbor" scheme, Run
+
+# Option B: build a real Harbor.app (needed for permissions, notifications, launch at login)
+scripts/build-app.sh          # → dist/Harbor.app (ad-hoc signed)
+OPEN=1 scripts/build-app.sh   # build and launch
+
+# Option C: an Xcode project via XcodeGen
+brew install xcodegen && xcodegen && open Harbor.xcodeproj
+
+# Tests
+swift test                    # HarborCore tests (also run on Linux: scripts/linux-check.sh)
+```
+
+On first launch Harbor shows onboarding (preset, look, permissions, hide the system Dock).
+Everything is optional. **Quitting Harbor from the menu bar icon always restores the system
+Dock**, and a crash watchdog restores it if Harbor dies.
+
+Permissions Harbor may ask for, and why:
+
+| Permission | Used for |
+|---|---|
+| Accessibility | badges read from the system Dock, window list, window previews, minimize/close |
+| Screen Recording | window preview thumbnails |
+| Automation (Music, Spotify, Finder) | Now Playing fallback, emptying the Trash |
+| Calendars | Calendar widget |
+| Location | Weather widget (or set a city in the widget's settings) |
+
+Tip: with ad-hoc signing macOS treats each build as a new app and asks again. Use
+`SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh` or the XcodeGen project with your team.
+
+## What's in it
+
+**Dock**
+- Liquid Glass dock (`glassEffect` on macOS 26, blur fallback) in Light, Dark, Clear and Tinted
+  with any colour, glass opacity, icon size, magnification (off/small/medium/large, Dock-style
+  cosine falloff), running indicators (dot/line/glow), hover labels, badges, launch and
+  attention bounce, live progress rings.
+- One-row or two-row layout (apps on top, widgets below), bottom/left/right edge.
+- Running apps from `NSWorkspace`, real icons, unpinned running apps shown after pinned ones.
+- App folders (grid pop-up), file stacks such as Downloads (fan/grid/list, sort options), Trash
+  (empty/full, drop files to trash, Empty Trash).
+- Drop files on an app to open them with it; drag apps from Finder to pin them.
+- Right-click menus (Keep in Dock, Show in Finder, Hide, Quit, Force Quit, window list).
+- Window previews on hover (ScreenCaptureKit thumbnails, focus/minimize/close).
+- Auto-hide (never/always/when overlapped/full screen), separate dock per display, mirrored or
+  follow-the-pointer modes, VoiceOver labels and actions.
+- Hides the system Dock with `defaults` (autohide + long delay) and restores the original values.
+
+**Widgets** (each in S/M/L, light/dark/glass/colorful tones, per-widget style pop-over)
+- Analog, digital and world clock; Now Playing for Apple Music and Spotify (uses Homebrew's
+  `media-control` if installed, otherwise AppleScript); calendar date and next event; weather
+  (Open-Meteo, no API key); system stats (CPU, memory, disk, network, temperature, battery);
+  focus timer; pixel pet "Pinch" the crab; GIF/image tile.
+
+**Customization**
+- Dock Spaces (saved layouts, optional own look per Space), six presets (Everyday, Studio,
+  Developer, Minimal, Focus, Listening), shareable `.harborpreset` files, settings import/export.
+- Edit mode: wiggle, remove, drag to reorder, undo/redo, add apps/folders/stacks/dividers,
+  widget gallery with live previews.
+- Settings window in System Settings style: Appearance, Layout, Behaviour, Spaces, Presets,
+  Extensions, Permissions, Accessibility, About, with search.
+
+**Plug-in system** (see [Docs/EXTENSIONS.md](Docs/EXTENSIONS.md))
+- An extension is a folder with `manifest.json` in
+  `~/Library/Application Support/Harbor/Extensions/`. It declares widgets and dock items, sizes,
+  settings and the permissions it needs; Harbor shows a permission sheet and an
+  installed/disabled/needs-permission/update/error state.
+- Three runtimes: **script** (any executable printing JSON or SwiftBar-style text; no compiling),
+  **web** (HTML/JS in a locked-down web view with a `window.harbor` bridge) and **native**
+  (`.bundle` built against `HarborSDK`). Built-in widgets use the same SDK.
+- Developer mode hot-reloads extension folders when they change.
+- Examples in [Examples/](Examples): uptime and battery scripts, a world-clock web widget, a
+  native bundle template, and Claude Code hooks.
+- Optional **Claude Code status** plug-in (off by default): Claude Code hooks post JSON to a local
+  socket; a widget and a dock item show each session's state.
+
+## Architecture
+
+Swift package with layered modules; see [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md).
+
+```
+HarborApp → HarborUI → HarborWidgets / HarborExtensionHost / ClaudeStatusPlugin
+                     → HarborDesign → HarborSDK → HarborCore
+                     → HarborPlatform → HarborCore
+```
+
+- `HarborCore`: Foundation-only domain (models, layout engine, magnification, `DockEditor` with
+  invariants and undo, presets, manifests, permissions, parsers, state machines, service
+  protocols, fakes). Runs and is tested on Linux.
+- `HarborPlatform`: macOS adapters behind the service protocols (NSWorkspace, Accessibility,
+  ScreenCaptureKit, EventKit, CoreLocation, IOKit/SMC, `defaults`).
+- `HarborSDK`: the public extension API. `HarborDesign`: glass, squircle icons, tokens.
+- `HarborUI`: `DockStore` (single source of truth) and all screens. `HarborApp`: composition root.
+
+Decisions, open-source research and per-area notes: [Docs/NOTES.md](Docs/NOTES.md) and
+[Docs/notes/](Docs/notes). Open-source projects studied (inspiration only for GPL code):
+DockDoor, alt-tab-macos, Stats (MIT, SMC/CPU code adapted with attribution), mediaremote-adapter,
+SwiftBar, boring.notch.
+
+## Untested
+
+Everything that needs macOS was never run: the dock window, glass rendering, magnification feel,
+every system service, widgets with real data, settings UI, extension loading, the Claude socket.
+Pure logic is covered by unit tests: layout, magnification, editor invariants, presets, settings
+store and migrations, manifests and permissions, script output and Claude hook parsing, weather
+decoding, focus timer, pet, auto-hide, geometry, preset files.
+
+## Known issues and likely first-build fixes
+
+Compile risks (most likely first):
+1. Liquid Glass API spelling (`glassEffect`, `Glass`) under `#if compiler(>=6.2)` in
+   `HarborDesign/GlassBackground.swift`.
+2. Slow type-checking of `DockRootView.scene(size:)`; split the expression if Xcode times out.
+3. `EKAuthorizationStatus` / `CLAuthorizationStatus` switches (deprecated cases, warnings),
+   `AEDeterminePermissionToAutomateTarget` pointer argument, CF casts in `AXElement`.
+4. `onChange(of:initial:)`, `onPreferenceChange` closures and WebKit delegates may raise
+   concurrency warnings with the newest SDK (warnings, not errors, in Swift 5 mode).
+5. `NSImage.trashFullName` spelling; SMC struct layout (temperature shows "—" if wrong).
+
+Behaviour to verify:
+- Hover and magnification inside a non-activating panel while Harbor is in the background.
+- Sheets and pop-overs (widget gallery, widget style) opened from the borderless dock panel may
+  not take keyboard focus. The status menu opens the gallery in its own window as a workaround.
+- Maximised windows can extend under the dock: macOS lets no third-party app reserve screen space.
+- Badges come from the hidden system Dock via Accessibility; "needs attention" isn't available.
+- If `~/.Trash` can't be read, Trash state is polled from Finder every 30 s (Automation prompt).
+- Now Playing's AppleScript fallback runs on the main thread every 2 s while Music/Spotify run.
+- Dragging a widget from the gallery onto the dock isn't wired yet; use the Add button.
+- Per-widget settings for units, city and focus durations fall back to the extension-wide values.
+- After a crash the watchdog removes the long auto-hide delay; full restore happens on next launch.
+- A rebuilt native extension bundle loads only after restarting Harbor.
