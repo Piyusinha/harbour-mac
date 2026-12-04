@@ -1,0 +1,200 @@
+import AppKit
+import SwiftUI
+import Combine
+import HarborCore
+import HarborUI
+import HarborExtensionHost
+
+/// Owns one dock panel on one display: frame, click-through regions and auto-hide.
+///
+/// Click-through: the panel spans the whole screen edge (so magnified icons and
+/// pop-ups have room), but `ignoresMouseEvents` is only turned off while the
+/// pointer is inside a region the SwiftUI view reported (the dock slab,
+/// magnification headroom, an open pop-up or the edit toolbar). Everywhere else
+/// clicks reach the windows below.
+@MainActor
+final class DockWindowController: NSObject {
+    let display: DisplayInfo
+    private(set) var panel: DockPanel
+    private let store: DockStore
+    private let registry: ExtensionRegistry
+    private let bridge = DockHostBridge()
+    private let spaceDisplayID: String?
+    private var regions: [CGRect] = []       // panel coordinates, top-left origin
+    private var pinnedOpen = false
+    private var autoHide: AutoHideController
+    private var monitors: [Any] = []
+    private var timer: Timer?
+    private var cancellables = Set<AnyCancellable>()
+    private var lastWindowCheck = Date.distantPast
+    private var cachedFullScreen = false
+    private var cachedOverlap = false
+
+    var onOpenSettings: (() -> Void)?
+    var onPresentGallery: (() -> Void)?
+
+    /// - Parameter spaceDisplayID: display id used to pick the Dock Space (nil = active space).
+    init(display: DisplayInfo, spaceDisplayID: String?, store: DockStore, registry: ExtensionRegistry) {
+        self.display = display
+        self.spaceDisplayID = spaceDisplayID
+        self.store = store
+        self.registry = registry
+        self.autoHide = AutoHideController(behaviour: store.behaviour)
+        self.panel = DockPanel(contentRect: .zero)
+        super.init()
+
+        let root = DockRootView(store: store, registry: registry, displayID: spaceDisplayID, bridge: bridge)
+        let hosting = NSHostingView(rootView: root)
+        hosting.sizingOptions = []
+        panel.contentView = hosting
+
+        bridge.onInteractiveRegionsChange = { [weak self] in self?.regions = $0; self?.updatePointer() }
+        bridge.onPinnedOpenChange = { [weak self] pinned in self?.pinnedOpen = pinned; self?.evaluateAutoHide() }
+        bridge.openSettings = { [weak self] in self?.onOpenSettings?() }
+        bridge.presentGallery = { [weak self] in self?.onPresentGallery?() }
+        bridge.requestKeyFocus = { [weak self] in self?.panel.makeKey() }
+
+        layoutPanel()
+        observeStore()
+        installMonitors()
+    }
+
+    func show() { panel.orderFrontRegardless() }
+
+    func close() {
+        timer?.invalidate(); timer = nil
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors.removeAll()
+        cancellables.removeAll()
+        panel.orderOut(nil)
+    }
+
+    // MARK: Frame
+
+    /// Sizes the panel along its screen edge, deep enough for the dock,
+    /// magnification and pop-ups.
+    func layoutPanel() {
+        let behaviour = store.behaviour
+        let appearance = store.appearance(forDisplay: spaceDisplayID)
+        let space = store.space(forDisplay: spaceDisplayID)
+        let metrics = DockGeometry.Metrics(iconSize: appearance.iconSize, rowMode: space.layout.rowMode)
+        let rows = store.rows(forDisplay: spaceDisplayID).map { $0.map(\.item.content) }
+        var depth = metrics.bodyDepth(rows)
+        if behaviour.position.isVertical {
+            // Vertical docks are as wide as their widest widget.
+            let widest = space.layout.widgets.compactMap { $0.widget.map { metrics.widgetMetrics($0.size).width } }.max() ?? metrics.iconSize
+            depth = max(metrics.iconSize, widest) * Double(max(1, rows.count)) + 2 * metrics.padding
+        }
+        let thickness = DockGeometry.panelThickness(dockDepth: depth, iconSize: metrics.iconSize,
+                                                    magnification: appearance.magnification, edgeOffset: behaviour.edgeOffset,
+                                                    popupHeadroom: behaviour.position.isVertical ? 380 : 460)
+        let frame = DockGeometry.panelFrame(screen: display.frame, position: behaviour.position, thickness: thickness).cgRect
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        bridge.panelSize = frame.size
+        panel.level = behaviour.keepAboveFullScreen ? DockPanel.raisedLevel : DockPanel.dockLevel
+        autoHide.mode = behaviour.autoHide
+        autoHide.revealDelay = behaviour.revealDelay
+        autoHide.hideDelay = behaviour.hideDelay
+    }
+
+    private func observeStore() {
+        store.objectWillChange
+            .debounce(for: .milliseconds(30), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.layoutPanel(); self?.evaluateAutoHide() }
+            .store(in: &cancellables)
+    }
+
+    // MARK: Pointer & auto-hide
+
+    private func installMonitors() {
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePointer() }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.updatePointer()
+            return event
+        }) { monitors.append(local) }
+        // Timed transitions (hide/reveal delays) and the periodic window checks.
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.evaluateAutoHide() }
+        }
+    }
+
+    /// Screen rect of a panel-space region.
+    private func screenRect(_ r: CGRect) -> CGRect {
+        let f = panel.frame
+        return CGRect(x: f.minX + r.minX, y: f.maxY - r.maxY, width: r.width, height: r.height)
+    }
+
+    private func pointerInRegions(_ p: NSPoint) -> Bool {
+        regions.contains { screenRect($0).insetBy(dx: -2, dy: -2).contains(p) }
+    }
+
+    func updatePointer() {
+        let p = NSEvent.mouseLocation
+        let inside = pointerInRegions(p)
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        evaluateAutoHide()
+    }
+
+    private func evaluateAutoHide() {
+        let p = NSEvent.mouseLocation
+        let zone = DockGeometry.revealZone(screen: display.frame, position: store.behaviour.position, depth: 2).cgRect
+        let now = Date()
+        if now.timeIntervalSince(lastWindowCheck) > 1 {
+            lastWindowCheck = now
+            cachedFullScreen = WindowOcclusion.frontmostIsFullScreen(on: display.frame.cgRect)
+            cachedOverlap = store.behaviour.autoHide == .whenOverlapped
+                && WindowOcclusion.windowsOverlap(dockRect: dockScreenRect(), excludingPID: ProcessInfo.processInfo.processIdentifier)
+        }
+        let input = AutoHideInput(pointerOverDock: pointerInRegions(p), pointerAtEdge: zone.insetBy(dx: -1, dy: -1).contains(p),
+                                  isFullScreen: cachedFullScreen, isOverlapped: cachedOverlap,
+                                  isPinnedOpen: pinnedOpen || store.isEditing)
+        let visible = autoHide.update(input, now: now)
+        if bridge.isRevealed != visible { bridge.isRevealed = visible }
+    }
+
+    private func dockScreenRect() -> CGRect {
+        guard let first = regions.first else { return .zero }
+        return screenRect(first)
+    }
+}
+
+/// Window-server queries used by auto-hide.
+enum WindowOcclusion {
+    /// On-screen, normal-layer windows (CGWindowList, no permissions needed for bounds).
+    private static func windowList() -> [[String: Any]] {
+        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    }
+
+    /// Converts a CG (top-left origin) window bounds dictionary to AppKit screen coordinates.
+    private static func appKitRect(_ dict: [String: Any]) -> CGRect? {
+        guard let b = dict[kCGWindowBounds as String] as? [String: Any],
+              let rect = CGRect(dictionaryRepresentation: b as CFDictionary),
+              let primary = NSScreen.screens.first else { return nil }
+        return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    static func frontmostIsFullScreen(on screen: CGRect) -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
+        for w in windowList() {
+            guard (w[kCGWindowOwnerPID as String] as? Int32) == front,
+                  (w[kCGWindowLayer as String] as? Int) == 0,
+                  let r = appKitRect(w) else { continue }
+            if abs(r.width - screen.width) < 1 && abs(r.height - screen.height) < 1 && screen.intersects(r) { return true }
+        }
+        return false
+    }
+
+    static func windowsOverlap(dockRect: CGRect, excludingPID: Int32) -> Bool {
+        guard dockRect.width > 0 else { return false }
+        for w in windowList() {
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  (w[kCGWindowOwnerPID as String] as? Int32) != excludingPID,
+                  let r = appKitRect(w) else { continue }
+            if r.intersects(dockRect) { return true }
+        }
+        return false
+    }
+}

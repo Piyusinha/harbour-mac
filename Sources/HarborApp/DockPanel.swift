@@ -1,0 +1,40 @@
+import AppKit
+
+/// Borderless, transparent, non-activating panel that hosts one dock.
+///
+/// Approach informed by open-source dock/preview apps (e.g. DockDoor, GPL-3,
+/// ideas only): `.nonactivatingPanel` so clicking the dock never steals focus
+/// from the frontmost app, joins all Spaces, and stays out of window cycling.
+final class DockPanel: NSPanel {
+    init(contentRect: NSRect) {
+        super.init(contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                   backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        isFloatingPanel = true
+        isMovable = false
+        isMovableByWindowBackground = false
+        acceptsMouseMovedEvents = true
+        animationBehavior = .none
+        isReleasedWhenClosed = false
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        level = DockPanel.dockLevel
+        // Start click-through; the controller enables events over the dock only.
+        ignoresMouseEvents = true
+        setAccessibilitySubrole(.floatingWindow)
+        setAccessibilityLabel("Harbor Dock")
+    }
+
+    /// Same level as the system Dock, so menus and alerts appear above it.
+    static var dockLevel: NSWindow.Level { NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow))) }
+    /// Used when "Keep above full-screen apps" is on.
+    static var raisedLevel: NSWindow.Level { .statusBar }
+
+    // Allow key status for text fields in pop-overs and keyboard navigation,
+    // without activating the app (non-activating panel).
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}

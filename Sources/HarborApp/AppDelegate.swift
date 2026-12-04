@@ -1,0 +1,88 @@
+import AppKit
+import HarborCore
+import HarborPlatform
+
+/// App lifecycle: builds the container, hides/restores the system Dock,
+/// creates dock windows and the menu bar item, and shows onboarding once.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var container: AppContainer?
+    private var windows: DockWindowManager?
+    private var auxiliary: AuxiliaryWindows?
+    private var statusMenu: StatusMenuController?
+    private var watchdog: CrashWatchdog?
+    private var signalSources: [DispatchSourceSignal] = []
+    private var didRestoreDock = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let container = AppContainer()
+        self.container = container
+        let store = container.store
+
+        // 1. Safety first: undo anything a crashed session left behind.
+        let watchdog = CrashWatchdog(directory: AppInfo.supportDirectory, logger: container.logger)
+        if watchdog.previousSessionCrashed {
+            container.logger.warning("Previous session did not exit cleanly; restoring the system Dock", category: "app")
+        }
+        (container.services.systemDock as? SystemDockController)?.restoreIfNeededAfterCrash()
+        watchdog.markRunning()
+        self.watchdog = watchdog
+        installSignalHandlers()
+
+        // 2. Hide the system Dock if the user wants Harbor to replace it.
+        if store.behaviour.hideSystemDock && store.settings.hasCompletedOnboarding {
+            do { try container.services.systemDock.setSystemDockHidden(true) }
+            catch { store.reportError("Couldn't hide the system Dock: \(error.localizedDescription)") }
+        }
+
+        // 3. Windows.
+        let auxiliary = AuxiliaryWindows(store: store, registry: container.registry)
+        self.auxiliary = auxiliary
+        let windows = DockWindowManager(store: store, registry: container.registry)
+        windows.onOpenSettings = { [weak auxiliary] in auxiliary?.showSettings() }
+        windows.onPresentGallery = { [weak auxiliary] in auxiliary?.showGallery() }
+        windows.start()
+        self.windows = windows
+        statusMenu = StatusMenuController(store: store, windows: windows, auxiliary: auxiliary)
+
+        if !store.settings.hasCompletedOnboarding { auxiliary.showOnboarding() }
+
+        Task { await container.start() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        auxiliary?.showSettings()
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        shutdown()
+    }
+
+    /// Saves state, restores the system Dock and clears the crash marker. Idempotent.
+    private func shutdown() {
+        guard !didRestoreDock else { return }
+        didRestoreDock = true
+        container?.store.saveNow()
+        windows?.stop()
+        do { try container?.services.systemDock.restoreOriginalState() }
+        catch { container?.logger.error("Restoring the system Dock failed: \(error)", category: "app") }
+        watchdog?.markCleanExit()
+    }
+
+    /// SIGTERM/SIGINT (logout, `kill`, Xcode stop) also restore the Dock.
+    private func installSignalHandlers() {
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.shutdown()
+                    exit(0)
+                }
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+}
