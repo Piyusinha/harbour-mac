@@ -44,3 +44,19 @@
 - Script runner: a script that backgrounds a child holding stdout keeps the read open until the child exits.
 - Notifications need a real `.app` bundle (no-op under `swift run`).
 - Web widgets: `fetch()` from a `file://` page to allowed hosts still needs CORS headers from the server.
+
+## Review C (compile/self-review pass)
+Read every file in HarborExtensionHost, ClaudeStatusPlugin, HarborSDK and the core Extensions folder against the
+types they use (all cross-module symbols exist and are public; `.extensionItem` has no exhaustive switch here).
+Fixed:
+- `ScriptRunner`: `timedOut`/`errData` were captured vars mutated inside Dispatch closures (`@Sendable` in current
+  SDKs → compile error); now `LockedValue` boxes.
+- `WebExtension`: navigation policy uses the async `decidePolicyFor` form, so the method matches the protocol whatever
+  the SDK's `@MainActor @Sendable` handler annotations are (a mismatched optional ObjC method is silently never called).
+- Claude hooks JSON (`Copy Hooks JSON`): the script path is now shell-quoted; it lives under "Application Support".
+Remaining risks:
+- `onPreferenceChange` closures in `WidgetContainer` mutate `@State`; newer SDKs mark the closure `@Sendable`, so
+  expect concurrency warnings (not errors in Swift 5 mode).
+- FSEvents callback bit-casts `eventPaths` to `NSArray` (standard with `kFSEventStreamCreateFlagUseCFTypes`).
+- Native bundles: unloadable only by restart; must be built with the same compiler as Harbor.
+- Hook script uses `nc -U -w 1`, so each hook call can take up to ~1 s.

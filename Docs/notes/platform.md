@@ -53,3 +53,17 @@ Pure, Linux-tested helpers in `HarborCore/Features/Platform`: `FileStackSorter`,
 - TrashService fallback asks Finder every 30 s, which triggers an Automation prompt the first time.
 - Full Disk Access detection is a heuristic.
 - `ProcessRunner.run` busy-waits with 10 ms sleeps; only use off the main thread for `defaults`/`killall` (fast) and osascript.
+
+## Review C (compile/self-review pass)
+Fixed:
+- `WindowService.thumbnail`: the timeout didn't work (a task group waits for every child, including the
+  non-cancellable ScreenCaptureKit call). Now a resume-once continuation races capture vs. timer.
+- `WindowService`: the `SCShareableContent` cache is now lock-protected.
+Checked and left: AX helpers, `_AXUIElementGetWindow`, `CGDisplayCreateUUIDFromDisplayID`, `AEDeterminePermissionToAutomateTarget`
+(`aeDesc` pointer), SMAppService, os.Logger privacy, DirectoryWatcher/DispatchSource, Broadcaster/Subscription locking (no
+re-entrancy deadlock: handlers run outside locks).
+Remaining risks:
+- `EKAuthorizationStatus`/`CLAuthorizationStatus` switches omit deprecated cases → warnings, not errors.
+- `TrashService` falls back to polling Finder every 30 s when `~/.Trash` isn't readable (needs Full Disk Access); that
+  triggers an Automation prompt at first launch.
+- `ProcessRunner` reads pipes after exit: fine for `defaults`/`osascript`, would stall on >64 KB output.
