@@ -28,7 +28,7 @@ public final class ScreenDisplayService: DisplayProviding {
                         frame: HarborRect(screen.frame), visibleFrame: HarborRect(screen.visibleFrame),
                         isMain: index == 0, backingScale: Double(screen.backingScaleFactor))
         }
-        if infos != broadcaster.latest { broadcaster.publish(infos) }
+        broadcaster.publishIfChanged(infos)
     }
 
     public static func displayID(for screen: NSScreen) -> CGDirectDisplayID? {

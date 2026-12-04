@@ -30,16 +30,27 @@ public enum ProcessRunner {
         process.standardOutput = out
         process.standardError = err
         process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { throw RunError.launchFailed(executable) }
-
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline { usleep(10_000) }
-        if process.isRunning {
+        // Block on a semaphore signalled by the termination handler (no polling), and
+        // drain both pipes concurrently so a chatty tool can't fill a 64 KB pipe
+        // buffer and stall until the timeout.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        let drained = DispatchGroup()
+        var stdoutData = Data(), stderrData = Data()
+        DispatchQueue.global(qos: .utility).async(group: drained) { stdoutData = out.fileHandleForReading.readDataToEndOfFile() }
+        DispatchQueue.global(qos: .utility).async(group: drained) { stderrData = err.fileHandleForReading.readDataToEndOfFile() }
+        do { try process.run() } catch {
+            try? out.fileHandleForWriting.close(); try? err.fileHandleForWriting.close()
+            throw RunError.launchFailed(executable)
+        }
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
+            _ = drained.wait(timeout: .now() + 1)
             throw RunError.timedOut(([executable] + arguments).joined(separator: " "))
         }
-        let stdout = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let stderr = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        drained.wait()
+        let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
+        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
         return Result(status: process.terminationStatus, stdout: stdout, stderr: stderr)
     }
 

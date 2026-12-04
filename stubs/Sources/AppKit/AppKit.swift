@@ -1054,6 +1054,8 @@ open class NSWorkspace: NSObject, @unchecked Sendable {
     public static let willSleepNotification = Notification.Name("NSWorkspaceWillSleepNotification")
     public static let screensDidSleepNotification = Notification.Name("NSWorkspaceScreensDidSleepNotification")
     public static let screensDidWakeNotification = Notification.Name("NSWorkspaceScreensDidWakeNotification")
+    public static let sessionDidBecomeActiveNotification = Notification.Name("NSWorkspaceSessionDidBecomeActiveNotification")
+    public static let sessionDidResignActiveNotification = Notification.Name("NSWorkspaceSessionDidResignActiveNotification")
     public static let applicationUserInfoKey = "NSWorkspaceApplicationKey"
     public static let accessibilityDisplayOptionsDidChangeNotification = Notification.Name("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification")
 }

@@ -12,15 +12,18 @@ import HarborCore
 /// `kern.memorystatus_vm_pressure_level`, AppleSMC temperatures and IOPowerSources.
 ///
 /// Sampling runs on a private utility queue only while at least one subscriber
-/// exists, at the shortest interval any subscriber asked for (min 1 s).
+/// exists, at the shortest interval any subscriber asked for (min 1 s), and only
+/// while a dock is on screen and the user is present (`PollPolicy`, `.pause`):
+/// stats are only ever shown in widgets. Slow sources are cached: disk capacity
+/// for 60 s, battery for 30 s, SMC temperature for 5 s.
 public final class SystemStatsService: SystemStatsProviding {
     private struct Subscriber { var interval: TimeInterval; var handler: (SystemSnapshot) -> Void }
 
     private let queue = DispatchQueue(label: "app.harbor.systemstats", qos: .utility)
     private let lock = NSLock()
     private var subscribers: [UUID: Subscriber] = [:]
-    private var timer: DispatchSourceTimer?
-    private var currentInterval: TimeInterval = 0
+    private lazy var poller = AdaptivePollTimer(queue: queue) { [weak self] in self?.sample() }
+    private var activity: HarborSubscription?
 
     // Sampler state (queue-confined).
     private var previousTicks: [(UInt32, UInt32, UInt32, UInt32)] = []
@@ -29,14 +32,16 @@ public final class SystemStatsService: SystemStatsProviding {
     private var smcTried = false
     private var lastTemperatureRead: Date = .distantPast
     private var cachedTemperature: Double?
+    private var cachedDisk: (used: UInt64, total: UInt64, at: Date)?
+    private var cachedBattery: (value: (level: Double, charging: Bool)?, at: Date)?
     private lazy var platform: SMCDecoding.Platform = SMCDecoding.platform(forBrand: Self.cpuBrand())
 
     private var _latest: SystemSnapshot?
     public var latest: SystemSnapshot? { lock.lock(); defer { lock.unlock() }; return _latest }
 
-    public init() {}
-
-    deinit { timer?.cancel() }
+    public init() {
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in self?.reschedule() }
+    }
 
     public func subscribe(interval: TimeInterval, _ handler: @escaping (SystemSnapshot) -> Void) -> HarborSubscription {
         let id = UUID()
@@ -45,6 +50,7 @@ public final class SystemStatsService: SystemStatsProviding {
         let cached = _latest
         lock.unlock()
         if let cached { handler(cached) }
+        SystemActivityObserver.shared.startIfNeeded()
         reschedule()
         return HarborSubscription { [weak self] in
             guard let self else { return }
@@ -55,23 +61,19 @@ public final class SystemStatsService: SystemStatsProviding {
 
     private func reschedule() {
         lock.lock()
-        let wanted = subscribers.values.map(\.interval).min()
+        let fastest = subscribers.values.map(\.interval).min()
+        let count = subscribers.count
         lock.unlock()
         queue.async { [weak self] in
             guard let self else { return }
-            guard let wanted else {
-                self.timer?.cancel(); self.timer = nil; self.currentInterval = 0
-                self.previousTicks = []; self.previousNet = nil
-                return
+            let wanted = fastest.flatMap {
+                PollPolicy.interval(base: $0, subscribers: count, activity: ActivityMonitor.shared.state, whenHidden: .pause)
             }
-            guard wanted != self.currentInterval || self.timer == nil else { return }
-            self.timer?.cancel()
-            let t = DispatchSource.makeTimerSource(queue: self.queue)
-            t.schedule(deadline: .now(), repeating: wanted, leeway: .milliseconds(Int(wanted * 100)))
-            t.setEventHandler { [weak self] in self?.sample() }
-            self.timer = t
-            self.currentInterval = wanted
-            t.resume()
+            if wanted == nil {
+                // Paused: the first sample after resuming has no baseline, so drop stale deltas.
+                self.previousTicks = []; self.previousNet = nil
+            }
+            self.poller.set(interval: wanted)
         }
     }
 
@@ -81,7 +83,10 @@ public final class SystemStatsService: SystemStatsProviding {
         let now = Date()
         let cpu = readCPU()
         let mem = readMemory()
-        let disk = readDisk()
+        if cachedDisk.map({ now.timeIntervalSince($0.at) >= 60 }) ?? true {
+            let d = readDisk(); cachedDisk = (d.used, d.total, now)
+        }
+        let disk = (used: cachedDisk?.used ?? 0, total: cachedDisk?.total ?? 0)
         let net = readNetwork(now: now)
         // SMC reads are comparatively slow; refresh temperature at most every 5 s.
         if now.timeIntervalSince(lastTemperatureRead) >= 5 {
@@ -89,7 +94,10 @@ public final class SystemStatsService: SystemStatsProviding {
             cachedTemperature = smc?.cpuTemperature(platform: platform)
             lastTemperatureRead = now
         }
-        let battery = Self.readBattery()
+        if cachedBattery.map({ now.timeIntervalSince($0.at) >= 30 }) ?? true {
+            cachedBattery = (Self.readBattery(), now)
+        }
+        let battery = cachedBattery?.value
         let snapshot = SystemSnapshot(cpuUsage: cpu.average, perCoreUsage: cpu.perCore,
                                       memoryUsed: mem.used, memoryTotal: mem.total, memoryPressure: mem.pressure,
                                       diskUsed: disk.used, diskTotal: disk.total,

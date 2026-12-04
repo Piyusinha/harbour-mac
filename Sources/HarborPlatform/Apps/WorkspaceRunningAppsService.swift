@@ -35,7 +35,7 @@ public final class WorkspaceRunningAppsService: RunningAppsProviding {
         let apps = workspace.runningApplications
             .filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID && !$0.isTerminated }
             .map(Self.info(from:))
-        if apps != broadcaster.latest { broadcaster.publish(apps) }
+        broadcaster.publishIfChanged(apps)
     }
 
     static func info(from app: NSRunningApplication) -> RunningAppInfo {

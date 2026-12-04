@@ -149,4 +149,25 @@ final class PerformancePolicyTests: XCTestCase {
         XCTAssertTrue(AnimationFramePlan.fittedSize(width: 300, height: 200, maxPixelSize: 512) == (300, 200))
         XCTAssertTrue(AnimationFramePlan.fittedSize(width: 0, height: 0, maxPixelSize: 512) == (1, 1))
     }
+
+    // MARK: MinimizedWindowsMonitor gating
+
+    func testMinimizedMonitorFollowsActivity() {
+        let activity = ActivityMonitor()
+        let monitor = MinimizedWindowsMonitor(provider: FakeWindowService(windows: [:]), interval: 3, activity: activity)
+        XCTAssertNil(monitor.pollInterval)
+        monitor.start()
+        XCTAssertEqual(monitor.pollInterval, 3)
+        activity.setDock("main", revealed: false)
+        XCTAssertEqual(monitor.pollInterval, 15)
+        activity.update { $0.isScreenLocked = true }
+        XCTAssertNil(monitor.pollInterval)
+        activity.update { $0.isScreenLocked = false }
+        activity.setDock("main", revealed: true)
+        XCTAssertEqual(monitor.pollInterval, 3)
+        monitor.stop()
+        XCTAssertNil(monitor.pollInterval)
+        activity.setDock("main", revealed: false)
+        XCTAssertNil(monitor.pollInterval, "stopped monitors ignore activity changes")
+    }
 }

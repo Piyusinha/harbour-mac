@@ -10,9 +10,14 @@ import HarborCore
 ///    processes. The `media-control` CLI (Homebrew) works around that via
 ///    `/usr/bin/perl`; if it is installed we stream its JSON lines. This covers
 ///    every player (Music, Spotify, browsers, Podcasts…).
-/// 2. Otherwise we poll Apple Music and Spotify with AppleScript, only while
-///    one of them is running (needs the Automation permission per app). Every
-///    NSAppleScript call runs on one dedicated serial queue, never the main thread.
+/// 2. Otherwise we ask Apple Music and Spotify with AppleScript (needs the
+///    Automation permission per app). Event-driven: both players post a
+///    distributed notification on every play/pause/track change, which triggers
+///    one query. A slow safety poll (10 s, `PollPolicy`) corrects position drift,
+///    runs only while one of the players is running and the user is present, and
+///    slows down 3× while the dock is hidden. Every Apple Event wakes the player
+///    too, so fewer polls also save the player's CPU. Every NSAppleScript call
+///    runs on one dedicated serial queue, never the main thread.
 public final class NowPlayingService: NowPlayingProviding {
     public enum Backend: Equatable { case mediaControl(path: String), appleScript }
 
@@ -31,7 +36,13 @@ public final class NowPlayingService: NowPlayingProviding {
     // AppleScript state (scriptQueue-confined). NSAppleScript is not thread-safe,
     // so every script runs on this one serial queue, off the main thread.
     private let scriptQueue = DispatchQueue(label: "app.harbor.nowplaying.applescript", qos: .utility)
-    private var pollTimer: DispatchSourceTimer?
+    private lazy var poller = AdaptivePollTimer(queue: scriptQueue) { [weak self] in self?.pollAppleScript() }
+    private var pollingWanted = false             // scriptQueue-confined
+    private var playerObservers: [(NotificationCenter, NSObjectProtocol)] = []   // scriptQueue-confined
+    private var activity: HarborSubscription?
+    static let safetyPollInterval: TimeInterval = 10
+    /// Posted by the players on every state/track change (userInfo carries the state).
+    static let playerNotifications = ["com.apple.Music.playerInfo", "com.apple.iTunes.playerInfo", "com.spotify.client.PlaybackStateChanged"]
     private var lastArtworkURL: String?
     private var lastArtwork: Data?
 
@@ -48,11 +59,15 @@ public final class NowPlayingService: NowPlayingProviding {
         } else {
             backend = .appleScript
         }
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in
+            guard let self else { return }
+            self.scriptQueue.async { self.reschedulePolling() }
+        }
     }
 
     deinit {
         streamProcess?.terminate()
-        pollTimer?.cancel()
+        playerObservers.forEach { $0.0.removeObserver($0.1) }
     }
 
     public var nowPlaying: NowPlayingInfo? { broadcaster.latest ?? nil }
@@ -72,6 +87,7 @@ public final class NowPlayingService: NowPlayingProviding {
     // MARK: - Lifecycle
 
     private func start() {
+        SystemActivityObserver.shared.startIfNeeded()
         switch backend {
         case .mediaControl(let path): workQueue.async { self.startStream(path: path) }
         case .appleScript: scriptQueue.async { self.startPolling() }
@@ -83,10 +99,7 @@ public final class NowPlayingService: NowPlayingProviding {
             self.streamProcess?.terminate()
             self.streamProcess = nil
         }
-        scriptQueue.async {
-            self.pollTimer?.cancel()
-            self.pollTimer = nil
-        }
+        scriptQueue.async { self.stopPolling() }
     }
 
     // MARK: - media-control backend
@@ -129,7 +142,7 @@ public final class NowPlayingService: NowPlayingProviding {
             guard let line = String(data: lineData, encoding: .utf8), let parsed = MediaControlParser.parseStreamLine(line) else { continue }
             restartAttempts = 0
             let state = merger.apply(parsed)
-            broadcaster.publish(NowPlayingInfo.from(mediaControlPayload: state))
+            broadcaster.publishIfChanged(NowPlayingInfo.from(mediaControlPayload: state))
         }
         // Guard against a runaway line (e.g. huge artwork without newline).
         if lineBuffer.count > 16 * 1024 * 1024 { lineBuffer.removeAll() }
@@ -170,12 +183,44 @@ public final class NowPlayingService: NowPlayingProviding {
     // MARK: - AppleScript backend (scriptQueue only: NSAppleScript is not thread-safe)
 
     private func startPolling() {
-        guard pollTimer == nil else { return }
-        let t = DispatchSource.makeTimerSource(queue: scriptQueue)
-        t.schedule(deadline: .now(), repeating: .seconds(2), leeway: .milliseconds(500))
-        t.setEventHandler { [weak self] in self?.pollAppleScript() }
-        t.resume()
-        pollTimer = t
+        guard !pollingWanted else { return }
+        pollingWanted = true
+        let m = scriptQueue
+        func observe(_ center: NotificationCenter, _ name: Notification.Name, only filter: @escaping (Notification) -> Bool = { _ in true },
+                     _ action: @escaping () -> Void) {
+            playerObservers.append((center, center.addObserver(forName: name, object: nil, queue: nil) { note in
+                if filter(note) { m.async(execute: action) }
+            }))
+        }
+        let players: Set<String> = [Self.musicBundleID, Self.spotifyBundleID]
+        let isPlayer: (Notification) -> Bool = { note in
+            (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier.map(players.contains) ?? false
+        }
+        for name in Self.playerNotifications {
+            observe(DistributedNotificationCenter.default(), Notification.Name(name)) { [weak self] in self?.pollAppleScript() }
+        }
+        // Start/stop the safety poll as the players launch and quit.
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            observe(NSWorkspace.shared.notificationCenter, name, only: isPlayer) { [weak self] in
+                self?.reschedulePolling()
+                self?.pollAppleScript()
+            }
+        }
+        reschedulePolling()
+    }
+
+    private func stopPolling() {
+        pollingWanted = false
+        playerObservers.forEach { $0.0.removeObserver($0.1) }
+        playerObservers.removeAll()
+        poller.set(interval: nil)
+    }
+
+    private func reschedulePolling() {
+        guard pollingWanted else { poller.set(interval: nil); return }
+        let interval = runningPlayers().isEmpty ? nil
+            : PollPolicy.interval(base: Self.safetyPollInterval, activity: ActivityMonitor.shared.state, whenHidden: .slowDown(factor: 3))
+        poller.set(interval: interval)
     }
 
     /// Which supported player to query: the one that is playing wins, Music first.
@@ -190,7 +235,7 @@ public final class NowPlayingService: NowPlayingProviding {
     private func pollAppleScript() {
         let players = runningPlayers()
         guard !players.isEmpty else {
-            if (broadcaster.latest ?? nil) != nil { broadcaster.publish(nil) }
+            broadcaster.publishIfChanged(nil)
             return
         }
         var best: NowPlayingInfo?
@@ -205,7 +250,7 @@ public final class NowPlayingService: NowPlayingProviding {
             }
         }
         guard var info = best else {
-            if (broadcaster.latest ?? nil) != nil { broadcaster.publish(nil) }
+            broadcaster.publishIfChanged(nil)
             return
         }
         if let urlString = bestArtworkURL, !urlString.isEmpty {

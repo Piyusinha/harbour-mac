@@ -22,6 +22,11 @@ public enum AXValueType: UInt32, Sendable { case cgPoint = 1, cgSize = 2, cgRect
 
 @discardableResult public func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ attribute: CFString, _ value: UnsafeMutablePointer<CFTypeRef?>) -> AXError { .failure }
 @discardableResult public func AXUIElementCopyAttributeValues(_ element: AXUIElement, _ attribute: CFString, _ index: CFIndex, _ maxValues: CFIndex, _ values: UnsafeMutablePointer<CFArray?>) -> AXError { .failure }
+public struct AXCopyMultipleAttributeOptions: OptionSet, Sendable {
+    public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let stopOnError = AXCopyMultipleAttributeOptions(rawValue: 1)
+}
+@discardableResult public func AXUIElementCopyMultipleAttributeValues(_ element: AXUIElement, _ attributes: CFArray, _ options: AXCopyMultipleAttributeOptions, _ values: UnsafeMutablePointer<CFArray?>) -> AXError { .failure }
 @discardableResult public func AXUIElementCopyAttributeNames(_ element: AXUIElement, _ names: UnsafeMutablePointer<CFArray?>) -> AXError { .failure }
 @discardableResult public func AXUIElementGetAttributeValueCount(_ element: AXUIElement, _ attribute: CFString, _ count: UnsafeMutablePointer<CFIndex>) -> AXError { .failure }
 @discardableResult public func AXUIElementSetAttributeValue(_ element: AXUIElement, _ attribute: CFString, _ value: CFTypeRef) -> AXError { .failure }

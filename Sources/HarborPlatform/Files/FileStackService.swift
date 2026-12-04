@@ -39,12 +39,13 @@ public final class FileStackService: FileStackProviding {
             let b = Broadcaster<[FileEntry]>()
             let w = DirectoryWatcher(path: path, queue: queue) { [weak self, weak b] in
                 guard let self, let b else { return }
-                b.publish((try? self.contents(of: stack)) ?? [])
+                // Downloads in progress touch the folder many times; only real list changes reach the UI.
+                b.publishIfChanged((try? self.contents(of: stack)) ?? [])
             }
             w.start()
             entry = (w, b)
             watchers[key] = entry
-            queue.async { [weak self] in b.publish((try? self?.contents(of: stack)) ?? []) }
+            queue.async { [weak self] in b.publishIfChanged((try? self?.contents(of: stack)) ?? []) }
         }
         lock.unlock()
 

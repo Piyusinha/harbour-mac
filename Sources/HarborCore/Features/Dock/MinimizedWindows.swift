@@ -79,7 +79,7 @@ public enum MinimizedWindowShelf {
 /// Keeps the list of minimised windows current by polling `WindowProviding`
 /// for the running apps, off the main thread, only while started.
 ///
-/// Polling (default every 2 s) is used instead of per-app AXObservers to keep
+/// Polling (default every 3 s, gated by `PollPolicy`) is used instead of per-app AXObservers to keep
 /// the platform surface small; one AX query per running app per tick is cheap,
 /// and `refreshSoon()` gives an immediate update after Harbor's own window
 /// actions. Handlers are called on the monitor's queue.
@@ -91,17 +91,25 @@ public final class MinimizedWindowsMonitor: @unchecked Sendable {
     private let lock = NSLock()
     private var apps: [RunningAppInfo] = []
     private var timer: DispatchSourceTimer?
+    private var timerInterval: TimeInterval?
+    private var wanted = false
     private var shown: [MinimizedWindowReference] = []
+    private let activity: ActivityMonitor
+    private var activitySubscription: HarborSubscription?
 
-    public init(provider: WindowProviding, interval: TimeInterval = 2,
+    /// - Parameter activity: polling pauses while the user is away and slows down 5×
+    ///   while every dock is hidden (each scan is an AX round trip per running app).
+    public init(provider: WindowProviding, interval: TimeInterval = 3, activity: ActivityMonitor = .shared,
                 queue: DispatchQueue = DispatchQueue(label: "app.harbor.minimized-windows", qos: .utility)) {
-        self.provider = provider; self.interval = interval; self.queue = queue
+        self.provider = provider; self.interval = interval; self.queue = queue; self.activity = activity
     }
 
     deinit { timer?.cancel() }
 
     public var current: [MinimizedWindowReference] { broadcaster.latest ?? [] }
-    public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return timer != nil }
+    public var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return wanted }
+    /// Current poll interval (nil while paused or stopped).
+    public var pollInterval: TimeInterval? { lock.lock(); defer { lock.unlock() }; return timerInterval }
 
     public func subscribe(_ handler: @escaping ([MinimizedWindowReference]) -> Void) -> HarborSubscription {
         broadcaster.subscribe(handler)
@@ -113,23 +121,38 @@ public final class MinimizedWindowsMonitor: @unchecked Sendable {
     }
 
     public func start() {
+        lock.lock()
+        let first = !wanted
+        wanted = true
+        lock.unlock()
+        guard first else { return }
+        activitySubscription = activity.subscribe { [weak self] _ in self?.reschedule() }
+    }
+
+    /// Stops polling and clears the list.
+    public func stop() {
+        activitySubscription = nil
+        lock.lock(); wanted = false; let t = timer; timer = nil; timerInterval = nil; shown = []; lock.unlock()
+        t?.cancel()
+        broadcaster.publishIfChanged([])
+    }
+
+    /// Re-arms the timer for the current activity state (fires at once when it resumes).
+    private func reschedule() {
         lock.lock(); defer { lock.unlock() }
-        guard timer == nil else { return }
+        let next = wanted ? PollPolicy.interval(base: interval, activity: activity.state, whenHidden: .slowDown(factor: 5)) : nil
+        guard next != timerInterval else { return }
+        timer?.cancel(); timer = nil
+        timerInterval = next
+        guard let next else { return }
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: interval, leeway: .milliseconds(250))
+        t.schedule(deadline: .now(), repeating: next, leeway: .milliseconds(Int(PollPolicy.tolerance(for: next) * 1000)))
         t.setEventHandler { [weak self] in
             guard let self, self.isRunning else { return }
             self.refresh()
         }
         t.resume()
         timer = t
-    }
-
-    /// Stops polling and clears the list.
-    public func stop() {
-        lock.lock(); let t = timer; timer = nil; shown = []; lock.unlock()
-        t?.cancel()
-        if !current.isEmpty { broadcaster.publish([]) }
     }
 
     /// Scans on the monitor's queue as soon as possible.
@@ -146,6 +169,6 @@ public final class MinimizedWindowsMonitor: @unchecked Sendable {
         let scanned = MinimizedWindowShelf.references(apps: apps, windows: provider.windows(forProcessID:))
         let merged = MinimizedWindowShelf.merge(previous: previous, current: scanned)
         lock.lock(); shown = merged; lock.unlock()
-        if merged != current { broadcaster.publish(merged) }
+        broadcaster.publishIfChanged(merged)
     }
 }

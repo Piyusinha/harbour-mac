@@ -14,7 +14,9 @@ import HarborCore
 /// (thumbnails); without them it degrades to empty results.
 public final class WindowService: WindowProviding {
     private let axQueue = DispatchQueue(label: "app.harbor.windows.ax", qos: .userInitiated)
-    private var elements: [UInt32: AXElement] = [:]
+    /// AX elements of listed windows, for actions. Replaced per process on every listing,
+    /// so closed windows don't accumulate.
+    private var elements: [UInt32: (pid: Int32, element: AXElement)] = [:]
     private let lock = NSLock()
     private let thumbnails = ExpiringLRUCache<UInt32, Data>(capacity: 48, lifetime: 2.5)
     private var shareableCache: (content: SCShareableContent, at: Date)?
@@ -41,7 +43,10 @@ public final class WindowService: WindowProviding {
                                  isMinimized: w.isMinimized, subrole: w.subrole))
             found[id] = w
         }
-        lock.lock(); found.forEach { elements[$0.key] = $0.value }; lock.unlock()
+        lock.lock()
+        elements = elements.filter { $0.value.pid != pid }
+        found.forEach { elements[$0.key] = (pid, $0.value) }
+        lock.unlock()
         return WindowFiltering.userWindows(raw)
     }
 
@@ -57,8 +62,25 @@ public final class WindowService: WindowProviding {
 
     private struct CGInfo { var layer: Int; var alpha: Double; var onScreen: Bool; var title: String; var frame: HarborRect }
 
+    /// The whole window list, shared by every per-app lookup made within 0.5 s: the
+    /// minimised-window shelf lists every running app in one pass, which used to copy
+    /// the full window-server list once per app.
+    private static let windowListCache = WindowListCache()
+
+    private final class WindowListCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cached: (list: [[String: Any]], at: Date)?
+        func list() -> [[String: Any]] {
+            lock.lock(); defer { lock.unlock() }
+            if let c = cached, Date().timeIntervalSince(c.at) < 0.5 { return c.list }
+            let list = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+            cached = (list, Date())
+            return list
+        }
+    }
+
     private static func cgWindowInfo(pid: Int32) -> [UInt32: CGInfo] {
-        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [:] }
+        let list = windowListCache.list()
         var out: [UInt32: CGInfo] = [:]
         for w in list {
             guard let owner = w[kCGWindowOwnerPID as String] as? Int32, owner == pid,
@@ -77,11 +99,11 @@ public final class WindowService: WindowProviding {
     // MARK: Actions
 
     private func element(for window: WindowInfo) -> AXElement? {
-        lock.lock(); let cached = elements[window.windowID]; lock.unlock()
+        lock.lock(); let cached = elements[window.windowID]?.element; lock.unlock()
         if let cached { return cached }
         _ = windows(forProcessID: window.processID)
         lock.lock(); defer { lock.unlock() }
-        return elements[window.windowID]
+        return elements[window.windowID]?.element
     }
 
     public func focus(_ window: WindowInfo) {

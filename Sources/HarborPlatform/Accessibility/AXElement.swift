@@ -21,6 +21,22 @@ public struct AXElement {
         return value as? T
     }
 
+    /// Reads several attributes in one AX round trip (one IPC message instead of one
+    /// per attribute). Missing or failing attributes come back as nil.
+    public func attributes(_ names: [String]) -> [Any?] {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(raw, names as CFArray, [], &values) == .success,
+              let array = values as? [Any], array.count == names.count else {
+            return Array(repeating: nil, count: names.count)
+        }
+        // Failed entries are AXValues of type .axError; callers' `as? T` casts drop them.
+        return array.map { value -> Any? in
+            let cf = value as CFTypeRef
+            if CFGetTypeID(cf) == AXValueGetTypeID() && AXValueGetType(cf as! AXValue) == .axError { return nil }
+            return value
+        }
+    }
+
     public var children: [AXElement] { (attribute(kAXChildrenAttribute, as: [AXUIElement].self) ?? []).map(AXElement.init) }
     public var windows: [AXElement] { (attribute(kAXWindowsAttribute, as: [AXUIElement].self) ?? []).map(AXElement.init) }
     public var role: String? { attribute(kAXRoleAttribute) }

@@ -5,29 +5,46 @@ import HarborCore
 ///
 /// Listing `~/.Trash` may need Full Disk Access on recent macOS. When the
 /// directory can't be read, the service falls back to asking Finder
-/// (`count items of trash`, needs Automation permission) every 30 s.
+/// (`count items of trash`, needs Automation permission, spawns `osascript`)
+/// every 60 s, only while something is subscribed and the user is present.
 public final class TrashService: TrashProviding {
     private let broadcaster = Broadcaster<Bool>(initial: false)
     private let queue = DispatchQueue(label: "app.harbor.trash", qos: .utility)
     private let trashPath: String
     private var watcher: DirectoryWatcher?
-    private var fallbackTimer: DispatchSourceTimer?
+    private lazy var fallbackPoller = AdaptivePollTimer(queue: queue) { [weak self] in self?.refresh() }
+    private var usesFallback = false              // queue-confined
+    private var activity: HarborSubscription?
+    static let fallbackInterval: TimeInterval = 60
     private let fileManager: FileManager
 
     public init(fileManager: FileManager = .default) {
         self.fileManager = fileManager
         trashPath = (NSHomeDirectory() as NSString).appendingPathComponent(".Trash")
         queue.async { [weak self] in self?.start() }
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in self?.reschedule() }
     }
 
-    deinit {
-        watcher?.stop()
-        fallbackTimer?.cancel()
-    }
+    deinit { watcher?.stop() }
 
     public var isFull: Bool { broadcaster.latest ?? false }
 
-    public func subscribe(_ handler: @escaping (Bool) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
+    public func subscribe(_ handler: @escaping (Bool) -> Void) -> HarborSubscription {
+        SystemActivityObserver.shared.startIfNeeded()
+        let inner = broadcaster.subscribe(handler)
+        reschedule()
+        return HarborSubscription { [weak self] in inner.cancel(); self?.reschedule() }
+    }
+
+    /// Only the Finder fallback polls; the kqueue watcher costs nothing while idle.
+    private func reschedule() {
+        queue.async { [weak self] in
+            guard let self, self.usesFallback else { return }
+            // Trash state matters when the dock is next seen: keep polling (slowly) while hidden.
+            self.fallbackPoller.set(interval: PollPolicy.interval(base: Self.fallbackInterval, subscribers: self.broadcaster.subscriberCount,
+                                                                  activity: ActivityMonitor.shared.state, whenHidden: .slowDown(factor: 2)))
+        }
+    }
 
     private func start() {
         let w = DirectoryWatcher(path: trashPath, queue: queue) { [weak self] in self?.refresh() }
@@ -35,11 +52,8 @@ public final class TrashService: TrashProviding {
             watcher = w
             refresh()
         } else {
-            let t = DispatchSource.makeTimerSource(queue: queue)
-            t.schedule(deadline: .now(), repeating: 30)
-            t.setEventHandler { [weak self] in self?.refresh() }
-            fallbackTimer = t
-            t.resume()
+            usesFallback = true
+            reschedule()
         }
     }
 
@@ -57,14 +71,14 @@ public final class TrashService: TrashProviding {
         } else {
             return
         }
-        if full != broadcaster.latest { broadcaster.publish(full) }
+        broadcaster.publishIfChanged(full)
     }
 
     public func moveToTrash(_ paths: [String]) throws {
         for p in paths {
             try fileManager.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil)
         }
-        broadcaster.publish(true)
+        broadcaster.publishIfChanged(true)
         queue.async { [weak self] in self?.refresh() }
     }
 
