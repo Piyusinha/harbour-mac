@@ -39,46 +39,34 @@ public struct PermissionSheet: View {
                 }
             }
 
-            if sorted.isEmpty {
-                Text("This extension doesn't ask for any permissions.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else {
-                Text("It asks for:").font(.subheadline.weight(.semibold))
-                VStack(spacing: 0) {
-                    ForEach(Array(sorted.enumerated()), id: \.element) { index, p in
-                        HStack(alignment: .top, spacing: 12) {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(p.risk.color)
-                                .frame(width: 28, height: 28)
-                                .overlay(Image(systemName: p.symbolName).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white))
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.title).font(.system(size: 13.5, weight: .medium))
-                                Text(p.explanation).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                            Text(p.risk.label).font(.caption2.weight(.semibold)).foregroundStyle(p.risk.color)
-                        }
-                        .padding(.vertical, 10)
-                        .accessibilityElement(children: .combine)
-                        if index < sorted.count - 1 { Divider() }
-                    }
+            Text("It asks for:").font(.subheadline.weight(.semibold))
+            VStack(spacing: 0) {
+                if sorted.isEmpty {
+                    PermissionRow(title: "Nothing extra", detail: "Runs entirely offline.", symbol: "checkmark",
+                                  tint: Color(rgba: ExtensionPermission.nothingExtraTint), riskLabel: nil)
                 }
-                .padding(.horizontal, 14)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05)))
+                ForEach(Array(sorted.enumerated()), id: \.element) { index, p in
+                    PermissionRow(title: p.title, detail: p.explanation, symbol: p.symbolName,
+                                  tint: Color(rgba: p.tint), riskLabel: p.risk.label)
+                    if index < sorted.count - 1 { Divider() }
+                }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05)))
 
-            Text("Declared in the extension's manifest. Harbor blocks anything it didn't declare, and you can revoke each one later in Settings › Extensions.")
+            Text("Declared in the extension’s manifest. Harbor blocks anything it didn’t declare, and you can revoke each one later in Settings › Extensions.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             HStack {
                 Spacer()
-                Button("Don't Allow") { onDecision(false) }
+                Button("Don’t Allow") { onDecision(false) }
                     .keyboardShortcut(.cancelAction)
                 Button(isInstall ? "Allow and Install" : "Allow") { onDecision(true) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
             }
+            .controlSize(.large)
         }
         .padding(22)
         .frame(width: 460)
@@ -88,8 +76,39 @@ public struct PermissionSheet: View {
         var parts: [String] = []
         if let a = manifest.author { parts.append(a) }
         parts.append("version \(manifest.version)")
-        parts.append(manifest.runtime.displayName)
+        parts.append(manifest.galleryKind.displayName)
         return parts.joined(separator: " · ")
+    }
+}
+
+/// One line of the permission sheet: coloured icon tile, title and why.
+/// Rows are listed most powerful first; the risk is read out to VoiceOver.
+struct PermissionRow: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let tint: Color
+    let riskLabel: String?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(tint)
+                .frame(width: 28, height: 28)
+                .overlay(Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13.5, weight: .medium))
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text(riskLabel ?? ""))
     }
 }
 

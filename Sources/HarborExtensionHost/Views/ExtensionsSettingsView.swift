@@ -9,13 +9,14 @@ import HarborSDK
 public struct ExtensionsSettingsView: View {
     @ObservedObject var registry: ExtensionRegistry
 
-    @State private var tab: Tab = .installed
+    @State private var tab: Tab = .discover
     @State private var search = ""
     @State private var selectedID: String?
     @State private var permissionRequest: PermissionRequest?
     @State private var alertMessage: String?
 
-    enum Tab: String, CaseIterable, Identifiable { case installed = "Installed", discover = "Discover", updates = "Updates"; var id: String { rawValue } }
+    /// Order and default (Discover) follow the design canvas.
+    enum Tab: String, CaseIterable, Identifiable { case discover = "Discover", installed = "Installed", updates = "Updates"; var id: String { rawValue } }
 
     /// What the permission sheet is currently asking about.
     struct PermissionRequest: Identifiable {
@@ -50,12 +51,7 @@ public struct ExtensionsSettingsView: View {
         Form {
             Section {
                 HStack {
-                    Picker("View", selection: $tab) {
-                        ForEach(Tab.allCases) { t in Text(t == .updates && updateCount > 0 ? "Updates (\(updateCount))" : t.rawValue).tag(t) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 320)
+                    ExtensionsTabBar(selection: $tab, updateCount: updateCount)
                     Spacer()
                     TextField("Search extensions", text: $search)
                         .textFieldStyle(.roundedBorder)
@@ -118,7 +114,7 @@ public struct ExtensionsSettingsView: View {
         Section("Developer") {
             Toggle(isOn: Binding(get: { registry.developerMode }, set: { registry.objectWillChange.send(); registry.developerMode = $0 })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Reload extensions when their files change")
+                    Text("Reload extensions when files change")
                     Text("Edit an extension in its folder and see it update in the dock. Native bundles need a restart.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -127,44 +123,51 @@ public struct ExtensionsSettingsView: View {
     }
 
     private func row(_ r: ExtensionRecord) -> some View {
-        HStack(spacing: 12) {
+        let action = r.status.rowAction(isBuiltin: r.source.isBuiltin, isEnabled: r.isEnabled)
+        return HStack(spacing: 12) {
             ExtensionIcon(manifest: r.manifest)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(r.manifest.name).font(.system(size: 13.5, weight: .semibold))
+                    Text(r.manifest.name).font(.system(size: 14, weight: .semibold))
                     StatusPill(status: r.status)
                 }
-                Text(note(for: r)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(ExtensionRowNote.text(manifest: r.manifest, status: r.status, isBuiltin: r.source.isBuiltin, lastError: r.lastError))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 8)
-            if case .needsPermission = r.status, r.isEnabled {
-                Button("Review…") { permissionRequest = .init(kind: .enable(r)) }
-            } else {
-                Toggle("Enabled", isOn: Binding(get: { r.isEnabled }, set: { toggle(r, $0) }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+            if let action {
+                Button(action.title) { perform(action, on: r) }
+                    .buttonStyle(CapsuleActionButtonStyle(tone: buttonTone(for: action)))
             }
-            Button { selectedID = r.id } label: { Image(systemName: "chevron.right") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(Text("Details for \(r.manifest.name)"))
         }
-        .opacity(r.isEnabled ? 1 : 0.6)
+        .padding(.vertical, 2)
+        .opacity(r.status.pillTone == .disabled ? 0.7 : 1)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { selectedID = r.id }
+        .onTapGesture { selectedID = r.id }
         .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Show Details")) { selectedID = r.id }
     }
 
-    private func note(for r: ExtensionRecord) -> String {
-        if let e = r.lastError { return e }
-        switch r.status {
-        case .needsPermission(let p): return "Needs " + p.map(\.title).joined(separator: ", ").lowercased()
-        case .error(let m), .incompatible(let m): return m
-        case .updateAvailable(let v): return "Version \(v) is available."
-        default:
-            let widgets = r.manifest.widgets.count
-            let base = r.manifest.summary ?? "\(widgets) widget\(widgets == 1 ? "" : "s")"
-            return base + " · " + r.manifest.runtime.displayName + " · v\(r.manifest.version)"
+    private func buttonTone(for action: ExtensionRowAction) -> CapsuleActionButtonStyle.Tone {
+        switch action {
+        case .update: return .prominent
+        case .retry: return .destructive
+        case .enable, .review, .open: return .plain
+        }
+    }
+
+    private func perform(_ action: ExtensionRowAction, on r: ExtensionRecord) {
+        switch action {
+        case .open: selectedID = r.id
+        case .enable: toggle(r, true)
+        case .review: permissionRequest = .init(kind: .enable(r))
+        case .retry: Task { await registry.reload(r.id) }
+        case .update:
+            let newer = registry.examples.first { ex in
+                guard let m = ex.manifest else { return false }
+                return m.id == r.id && m.version > r.manifest.version
+            }
+            if let newer { permissionRequest = .init(kind: .install(newer)) } else { selectedID = r.id }
         }
     }
 
@@ -180,54 +183,32 @@ public struct ExtensionsSettingsView: View {
 
     @ViewBuilder private var discoverSections: some View {
         Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("MAKE YOUR OWN").font(.caption.weight(.bold)).opacity(0.85)
-                Text("A folder, a manifest and a script, web page or SwiftUI view").font(.title3.weight(.bold))
-                Text("Drop it in the Extensions folder and turn on developer mode to see changes live.").font(.callout).opacity(0.9)
-                HStack {
-                    Button("Open Extensions Folder") { registry.revealInFinder() }
-                    Button("Read the SDK Guide") {
-                        if let url = URL(string: "https://github.com/Piyusinha/harbour-mac/blob/main/Docs/EXTENSIONS.md") { NSWorkspace.shared.open(url) }
-                    }
-                }
-                .padding(.top, 4)
+            MakeYourOwnBanner {
+                if let url = URL(string: "https://github.com/Piyusinha/harbour-mac/blob/main/Docs/EXTENSIONS.md") { NSWorkspace.shared.open(url) }
             }
-            .foregroundStyle(.white)
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [Color(red: 0.14, green: 0.31, blue: 1), Color(red: 0.42, green: 0.18, blue: 0.85), Color(red: 0.77, green: 0.23, blue: 0.71)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .listRowInsets(EdgeInsets())
         }
-        Section("Examples") {
+        Section("Popular") {
             let examples = registry.examples.filter { $0.manifest.map(matches) ?? false }
             if examples.isEmpty {
                 Text("No bundled examples found.").foregroundStyle(.secondary)
-            }
-            ForEach(examples, id: \.folder) { ex in
-                if let m = ex.manifest {
-                    HStack(spacing: 12) {
-                        ExtensionIcon(manifest: m, size: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(m.name).font(.system(size: 13.5, weight: .semibold))
-                            Text(m.summary ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            Text("\(m.runtime.displayName) · \(m.widgets.count) widget\(m.widgets.count == 1 ? "" : "s")")
-                                .font(.caption2).foregroundStyle(.tertiary)
-                        }
-                        Spacer()
-                        if let installed = registry.record(m.id), installed.manifest.version >= m.version {
-                            Text("Installed").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        } else {
-                            Button(registry.record(m.id) == nil ? "Get" : "Update") { permissionRequest = .init(kind: .install(ex)) }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                                .disabled(!ex.isLoadable)
-                        }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                    ForEach(examples, id: \.folder) { ex in
+                        if let m = ex.manifest { galleryCard(ex, manifest: m) }
                     }
                 }
+                .padding(.vertical, 4)
             }
+        }
+    }
+
+    private func galleryCard(_ ex: DiscoveredExtension, manifest m: ExtensionManifest) -> some View {
+        let installed = registry.record(m.id)
+        let isCurrent = installed.map { $0.manifest.version >= m.version } ?? false
+        let title = isCurrent ? "Open" : (installed == nil ? "Get" : "Update")
+        return GalleryCard(manifest: m, buttonTitle: title, isProminent: !isCurrent, isEnabled: isCurrent || ex.isLoadable) {
+            if isCurrent { selectedID = m.id } else { permissionRequest = .init(kind: .install(ex)) }
         }
     }
 
@@ -410,6 +391,163 @@ struct ExtensionDetailView: View {
             }
         } message: {
             Text("Its widgets disappear from the dock. Its saved data is kept in case you reinstall it.")
+        }
+    }
+}
+
+// MARK: - Pieces from the design canvas
+
+/// Discover · Installed · Updates, with a red count badge on Updates.
+struct ExtensionsTabBar: View {
+    @Binding var selection: ExtensionsSettingsView.Tab
+    let updateCount: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(ExtensionsSettingsView.Tab.allCases) { t in
+                segment(t)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.06)))
+    }
+
+    private func segment(_ t: ExtensionsSettingsView.Tab) -> some View {
+        let selected = selection == t
+        return Button { selection = t } label: {
+            HStack(spacing: 6) {
+                Text(t.rawValue).font(.system(size: 13, weight: .medium))
+                if t == .updates && updateCount > 0 {
+                    Text("\(updateCount)")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(Color(red: 1, green: 0.23, blue: 0.19)))
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 26)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                        .shadow(color: .black.opacity(0.14), radius: 1.5, y: 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(Text(t == .updates && updateCount > 0 ? "Updates, \(updateCount) available" : t.rawValue))
+    }
+}
+
+/// "MAKE YOUR OWN" banner at the top of Discover.
+struct MakeYourOwnBanner: View {
+    let onReadSDK: () -> Void
+
+    private var gradient: LinearGradient {
+        LinearGradient(colors: [Color(red: 0.14, green: 0.31, blue: 1), Color(red: 0.42, green: 0.18, blue: 0.85), Color(red: 0.77, green: 0.23, blue: 0.71)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private var highlight: RadialGradient {
+        RadialGradient(colors: [Color(red: 1, green: 0.82, blue: 0.48), Color(red: 1, green: 0.82, blue: 0.48).opacity(0)],
+                       center: UnitPoint(x: 0.85, y: 0.2), startRadius: 0, endRadius: 220)
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("MAKE YOUR OWN").font(.system(size: 12, weight: .bold)).tracking(0.7).opacity(0.85)
+                Text("A folder, a manifest and one SwiftUI view").font(.system(size: 24, weight: .bold))
+                Text("Drop it in the Extensions folder and Harbor reloads it live.").font(.system(size: 14)).opacity(0.9)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Button("Read the SDK", action: onReadSDK)
+                .buttonStyle(.plain)
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 16)
+                .frame(height: 32)
+                .background(Capsule().fill(.white.opacity(0.25)))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 28).padding(.vertical, 22)
+        .frame(maxWidth: .infinity)
+        .frame(height: 150)
+        .background(highlight)
+        .background(gradient)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// A card in the Discover grid: icon, name, description, kind and Get/Open.
+struct GalleryCard: View {
+    let manifest: ExtensionManifest
+    let buttonTitle: String
+    let isProminent: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ExtensionIcon(manifest: manifest, size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(manifest.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(manifest.summary ?? "")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                HStack {
+                    Text(manifest.galleryKind.displayName).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(buttonTitle, action: action)
+                        .buttonStyle(CapsuleActionButtonStyle(tone: isProminent ? .prominent : .link))
+                        .disabled(!isEnabled)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// 26 pt capsule buttons used on cards and installed rows.
+struct CapsuleActionButtonStyle: ButtonStyle {
+    enum Tone { case prominent, plain, link, destructive }
+    let tone: Tone
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .bold))
+            .lineLimit(1)
+            .padding(.horizontal, 13)
+            .frame(height: 26)
+            .background(Capsule().fill(background))
+            .foregroundStyle(foreground)
+            .opacity(configuration.isPressed ? 0.7 : (isEnabled ? 1 : 0.45))
+    }
+
+    private var blue: Color { Color(red: 0.04, green: 0.52, blue: 1) }
+
+    private var background: Color {
+        switch tone {
+        case .prominent: return blue
+        case .plain, .link: return Color.primary.opacity(0.07)
+        case .destructive: return Color(red: 1, green: 0.23, blue: 0.19).opacity(0.12)
+        }
+    }
+
+    private var foreground: Color {
+        switch tone {
+        case .prominent: return .white
+        case .plain: return .primary
+        case .link: return Color(red: 0.04, green: 0.42, blue: 1)
+        case .destructive: return Color(red: 0.77, green: 0.15, blue: 0.11)
         }
     }
 }

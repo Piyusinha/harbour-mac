@@ -12,14 +12,20 @@ struct WidgetHostView: View {
     let instance: WidgetInstance
     let render: WidgetRenderInfo
 
+    /// Folder extensions carry a DEV tag while developer mode is on.
+    private var isDevelopment: Bool {
+        registry.developerMode && registry.record(instance.extensionID)?.source.folderURL != nil
+    }
+
     var body: some View {
         let generation = registry.reloadGeneration[instance.extensionID] ?? 0
         Group {
             switch registry.resolveWidget(instanceID: itemID, instance: instance) {
             case .view(let view):
-                WidgetContainer(render: render, onRetry: { Task { await registry.reload(instance.extensionID) } }) { view }
+                WidgetContainer(render: render, onRetry: { Task { await registry.reload(instance.extensionID) } },
+                                isDevelopment: isDevelopment) { view }
             case .unavailable(let title, let message, let symbol, let canRetry):
-                WidgetContainer(render: render, onRetry: nil) {
+                WidgetContainer(render: render, onRetry: nil, isDevelopment: isDevelopment) {
                     UnavailableWidgetContent(title: title, message: message, symbol: symbol,
                                              onRetry: canRetry ? { Task { await registry.reload(instance.extensionID) } } : nil)
                 }
@@ -32,98 +38,220 @@ struct WidgetHostView: View {
 }
 
 /// The chrome every widget gets: tone background with concentric radius,
-/// content margins, the `harborWidget` environment, and phase overlays
-/// (placeholder shimmer, loading spinner, empty message, error card).
+/// content margins, the `harborWidget` environment, and the lifecycle tiles
+/// Harbor draws itself (design board 8, "Lifecycle"): a skeleton before the
+/// first load, a spinner while loading, and the empty and error tiles. The
+/// extension's own view stays in the hierarchy (invisible) in those phases so
+/// it can keep reporting its phase.
 public struct WidgetContainer<Content: View>: View {
     let render: WidgetRenderInfo
     let onRetry: (() -> Void)?
+    let isDevelopment: Bool
     let content: Content
 
     @State private var phase: WidgetPhase = .ready
     @State private var marginsDisabled = false
     @State private var badge: String?
 
-    public init(render: WidgetRenderInfo, onRetry: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+    /// - Parameter isDevelopment: draws the blue DEV tag used for folder extensions in developer mode.
+    public init(render: WidgetRenderInfo, onRetry: (() -> Void)? = nil, isDevelopment: Bool = false, @ViewBuilder content: () -> Content) {
         self.render = render
         self.onRetry = onRetry
+        self.isDevelopment = isDevelopment
         self.content = content()
     }
 
     private var metrics: WidgetMetrics { render.metrics }
     private var radius: CGFloat { CGFloat(metrics.cornerRadius) }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
-    private var showsContent: Bool {
-        switch phase { case .ready, .placeholder, .loading: return true; case .empty, .error: return false }
-    }
-    private var isPlaceholder: Bool { render.isPlaceholder || phase == .placeholder }
+    private var showsContent: Bool { phase == .ready }
 
     public var body: some View {
         ZStack {
             WidgetToneBackground(tone: render.tone, accent: render.accent, cornerRadius: radius)
-            content
-                .environment(\.harborWidget, render)
-                .padding(marginsDisabled ? 0 : CGFloat(metrics.padding))
-                .frame(width: CGFloat(metrics.width), height: CGFloat(metrics.height))
-                .redacted(reason: isPlaceholder ? .placeholder : [])
-                .overlay { if isPlaceholder && !render.reduceMotion { Shimmer().allowsHitTesting(false) } }
-                .opacity(showsContent ? (phase == .loading ? 0.55 : 1) : 0)
-                .allowsHitTesting(showsContent && !render.isEditing)
-                .onPreferenceChange(WidgetPhasePreferenceKey.self) { phase = $0 }
-                .onPreferenceChange(WidgetContentMarginsDisabledKey.self) { marginsDisabled = $0 }
-                .onPreferenceChange(WidgetBadgePreferenceKey.self) { badge = $0 }
+            styledContent
             phaseOverlay
         }
         .frame(width: CGFloat(metrics.width), height: CGFloat(metrics.height))
         .clipShape(shape)
-        .overlay(alignment: .topTrailing) {
-            if let badge, !badge.isEmpty { WidgetCornerBadge(text: badge).offset(x: 5, y: -5) }
-        }
+        .overlay(alignment: .topTrailing) { cornerDecoration }
         .animation(render.reduceMotion ? nil : .easeInOut(duration: 0.2), value: phase)
+    }
+
+    private var styledContent: some View {
+        content
+            .environment(\.harborWidget, render)
+            .padding(marginsDisabled ? 0 : CGFloat(metrics.padding))
+            .frame(width: CGFloat(metrics.width), height: CGFloat(metrics.height))
+            .redacted(reason: render.isPlaceholder ? .placeholder : [])
+            .overlay { if render.isPlaceholder && !render.reduceMotion { Shimmer().allowsHitTesting(false) } }
+            .opacity(showsContent ? 1 : 0)
+            .allowsHitTesting(showsContent && !render.isEditing)
+            .accessibilityHidden(!showsContent)
+            .onPreferenceChange(WidgetPhasePreferenceKey.self) { phase = $0 }
+            .onPreferenceChange(WidgetContentMarginsDisabledKey.self) { marginsDisabled = $0 }
+            .onPreferenceChange(WidgetBadgePreferenceKey.self) { badge = $0 }
+    }
+
+    @ViewBuilder private var cornerDecoration: some View {
+        if let badge, !badge.isEmpty {
+            WidgetCornerBadge(text: badge).offset(x: 5, y: -5)
+        } else if isDevelopment {
+            DevelopmentTag().offset(x: 7, y: -7)
+        }
     }
 
     @ViewBuilder private var phaseOverlay: some View {
         switch phase {
+        case .placeholder:
+            PlaceholderSkeleton(render: render)
         case .loading:
-            ProgressView().controlSize(.small).tint(render.primary)
+            LoadingTile(render: render)
         case .empty(let message):
-            PhaseMessage(symbol: "tray", message: message, render: render, action: nil)
+            PhaseMessage(style: .empty, message: message, render: render, onRetry: nil)
         case .error(let message):
-            PhaseMessage(symbol: "exclamationmark.triangle.fill", message: message, render: render, action: onRetry.map { ("Retry", $0) })
-        case .ready, .placeholder:
+            PhaseMessage(style: .error, message: message, render: render, onRetry: onRetry)
+        case .ready:
             EmptyView()
         }
     }
 }
 
-/// Centered icon + message used by the empty and error phases.
-struct PhaseMessage: View {
-    let symbol: String
-    let message: String
+/// Skeleton drawn before an extension's first load: a tile-sized square and,
+/// when there is room, three bars.
+struct PlaceholderSkeleton: View {
     let render: WidgetRenderInfo
-    let action: (String, () -> Void)?
 
     var body: some View {
-        let s = render.scale
-        VStack(spacing: 3 * s) {
-            Image(systemName: symbol)
-                .font(.system(size: 13 * s, weight: .semibold))
-                .foregroundStyle(symbol.contains("exclamation") ? Color.orange : render.secondary)
-            Text(message)
-                .font(.widgetText(render.size == .small ? 8.5 : 9.5, scale: s))
-                .multilineTextAlignment(.center)
-                .lineLimit(render.size == .small ? 2 : 3)
-                .foregroundStyle(render.secondary)
-            if let action {
-                Button(action.0, action: action.1)
-                    .buttonStyle(.plain)
-                    .font(.widgetText(9, weight: .semibold, scale: s))
-                    .padding(.horizontal, 8 * s).padding(.vertical, 2 * s)
-                    .background(Capsule().fill(render.primary.opacity(0.12)))
-                    .foregroundStyle(render.primary)
+        let pad = CGFloat(render.metrics.padding)
+        let side = CGFloat(render.metrics.height) - pad * 2
+        let fill = render.primary.opacity(0.10)
+        let faint = render.primary.opacity(0.06)
+        HStack(spacing: pad) {
+            RoundedRectangle(cornerRadius: CGFloat(render.metrics.innerCornerRadius), style: .continuous)
+                .fill(fill)
+                .frame(width: side, height: side)
+            if render.size != .small {
+                VStack(alignment: .leading, spacing: side * 0.13) {
+                    Capsule().fill(fill).frame(maxWidth: .infinity).frame(height: side * 0.17)
+                    Capsule().fill(faint).frame(width: side * 1.0, height: side * 0.17)
+                    Capsule().fill(faint).frame(maxWidth: .infinity).frame(height: side * 0.1)
+                }
             }
         }
-        .padding(CGFloat(render.metrics.padding) * 0.6)
+        .padding(pad)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Loading"))
+    }
+}
+
+/// Spinner (and, from M up, a "Loading…" label) while `load()` runs.
+struct LoadingTile: View {
+    let render: WidgetRenderInfo
+
+    var body: some View {
+        HStack(spacing: 8 * render.scale) {
+            ProgressView().controlSize(.small).tint(render.accentColor)
+            if render.size != .small {
+                Text("Loading…")
+                    .font(.widgetText(10, scale: render.scale))
+                    .foregroundStyle(render.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Loading"))
+    }
+}
+
+/// The empty and error tiles. From M up the icon sits left of the text (and
+/// Retry on the right); in S everything is stacked.
+struct PhaseMessage: View {
+    enum Style { case empty, error }
+
+    let style: Style
+    let message: String
+    let render: WidgetRenderInfo
+    let onRetry: (() -> Void)?
+
+    private var s: CGFloat { render.scale }
+    private var isCompact: Bool { render.size == .small }
+    private static var errorRed: Color { Color(red: 1, green: 0.23, blue: 0.19) }
+
+    var body: some View {
+        Group {
+            if isCompact {
+                VStack(spacing: 3 * s) {
+                    icon
+                    texts(alignment: .center)
+                    retryButton
+                }
+            } else {
+                HStack(spacing: 10 * s) {
+                    icon
+                    texts(alignment: .leading)
+                    Spacer(minLength: 0)
+                    retryButton
+                }
+            }
+        }
+        .padding(CGFloat(render.metrics.padding) * (isCompact ? 0.6 : 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch style {
+        case .empty:
+            Image(systemName: "tray")
+                .font(.system(size: (isCompact ? 14 : 20) * s, weight: .regular))
+                .foregroundStyle(render.secondary)
+        case .error:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: (isCompact ? 14 : 20) * s, weight: .semibold))
+                .foregroundStyle(Self.errorRed)
+        }
+    }
+
+    private func texts(alignment: HorizontalAlignment) -> some View {
+        let textAlignment: TextAlignment = alignment == .center ? .center : .leading
+        return VStack(alignment: alignment, spacing: 1 * s) {
+            if style == .error {
+                Text("Couldn't load")
+                    .font(.widgetText(isCompact ? 9 : 10.5, weight: .semibold, scale: s))
+                    .foregroundStyle(render.primary)
+                    .lineLimit(1)
+            }
+            Text(message)
+                .font(.widgetText(isCompact ? 8.5 : 9.5, scale: s))
+                .foregroundStyle(render.secondary)
+                .multilineTextAlignment(textAlignment)
+                .lineLimit(isCompact ? 2 : 3)
+        }
+    }
+
+    @ViewBuilder private var retryButton: some View {
+        if style == .error, let onRetry {
+            Button("Retry", action: onRetry)
+                .buttonStyle(.plain)
+                .font(.widgetText(9.5, weight: .semibold, scale: s))
+                .padding(.horizontal, 9 * s).padding(.vertical, 3 * s)
+                .background(Capsule().fill(render.primary.opacity(0.1)))
+                .foregroundStyle(render.primary)
+        }
+    }
+}
+
+/// Blue "DEV" tag on tiles of folder extensions while developer mode is on.
+struct DevelopmentTag: View {
+    var body: some View {
+        Text("DEV")
+            .font(.system(size: 9.5, weight: .heavy))
+            .tracking(0.6)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: 0.04, green: 0.52, blue: 1)))
+            .accessibilityLabel(Text("Development build"))
     }
 }
 

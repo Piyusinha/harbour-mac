@@ -43,26 +43,32 @@ private extension RGBAColor {
     func mixedColor(_ amount: Double, toward other: RGBAColor) -> Color { Color(rgba: mixed(with: other, amount: amount)) }
 }
 
-/// The small status capsule shown next to an extension's name.
+/// The small status pill shown next to an extension's name
+/// ("Installed", "Update", "Error", "Disabled", as on the design canvas).
 struct StatusPill: View {
     let status: ExtensionStatus
 
     var body: some View {
-        Text(status.label.uppercased())
-            .font(.system(size: 10, weight: .bold))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(colors.bg))
+        Text(status.pillTitle)
+            .font(.system(size: 10.5, weight: .bold))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(colors.bg))
             .foregroundStyle(colors.fg)
-            .accessibilityLabel(Text("Status: \(status.label)"))
+            .accessibilityLabel(Text("Status: \(status.pillTitle)"))
     }
 
-    private var colors: (bg: Color, fg: Color) {
-        switch status {
-        case .enabled: return (Color.green.opacity(0.18), Color(red: 0.1, green: 0.5, blue: 0.2))
-        case .disabled: return (Color.secondary.opacity(0.15), .secondary)
-        case .needsPermission: return (Color.orange.opacity(0.2), Color(red: 0.7, green: 0.4, blue: 0))
-        case .updateAvailable: return (Color.blue.opacity(0.16), Color.blue)
-        case .incompatible, .error: return (Color.red.opacity(0.16), Color.red)
+    private var colors: (bg: Color, fg: Color) { status.pillTone.colors }
+}
+
+extension ExtensionPillTone {
+    /// Background and text colours of the pill (and of the matching row button).
+    var colors: (bg: Color, fg: Color) {
+        switch self {
+        case .installed: return (Color(red: 0.2, green: 0.78, blue: 0.35).opacity(0.14), Color(red: 0.12, green: 0.48, blue: 0.21))
+        case .update: return (Color(red: 0.04, green: 0.52, blue: 1).opacity(0.12), Color(red: 0.04, green: 0.36, blue: 0.77))
+        case .attention: return (Color.orange.opacity(0.18), Color(red: 0.7, green: 0.4, blue: 0))
+        case .error: return (Color(red: 1, green: 0.23, blue: 0.19).opacity(0.12), Color(red: 0.77, green: 0.15, blue: 0.11))
+        case .disabled: return (Color.primary.opacity(0.06), Color.secondary)
         }
     }
 }
