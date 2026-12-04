@@ -37,7 +37,7 @@ Owner: widgets work (HarborWidgets, HarborPlatform/{Media,Stats,Weather,Calendar
   stats' `SMCKeyData_t` (padding/alignment). Apple Silicon keys change per chip generation.
 - `CGEventType(rawValue: ~0)` for "any input" idle time (pet sleeping) — common idiom, verify.
 - AppleScript fallback needs Automation permission for Music/Spotify (prompt on first poll).
-  NSAppleScript runs on the main thread every 2 s while one of those apps runs.
+  NSAppleScript runs on one dedicated serial queue every 2 s while one of those apps runs (Review E).
 - Info.plist must contain `NSLocationUsageDescription` / `NSLocationWhenInUseUsageDescription`,
   `NSCalendarsFullAccessUsageDescription` (+ `NSCalendarsUsageDescription`) and
   `NSAppleEventsUsageDescription`, or the system won't prompt (owned by the app shell).
@@ -59,3 +59,39 @@ Remaining risks:
 - NowPlaying AppleScript fallback runs on the main thread; `media-control --debounce=150` flag unverified;
   the service replays `nil` first so the widget briefly shows "Nothing playing".
 - ClaudeSessionsModel uses an unqualified `Clock` (reviewer C's scope).
+
+## Review E
+
+Compile review of HarborApp, HarborDesign, HarborWidgets, HarborPlatform/{Media,Stats,Weather,Calendar},
+Package.swift, project.yml and build-app.sh, read against the Xcode 26 SDK in Swift 5 mode.
+
+Fixed:
+- `DockWindowController`: the local `NSEvent` monitor called a main-actor method from a non-isolated
+  handler; it now uses `MainActor.assumeIsolated` like the global monitor. `WindowOcclusion` (uses
+  `NSScreen`) is `@MainActor`.
+- `WidgetContext` helpers (`string`/`bool`/`double`) and `GIFWidget.init` are `@MainActor`: they read the
+  main-actor `ExtensionContext`. `DecodedAnimation` is `@unchecked Sendable` (immutable frames handed
+  from the decoding task to the main actor).
+- Now Playing: AppleScript polling, commands and seeks run on one serial `scriptQueue`
+  (`DispatchSourceTimer`, 2 s) instead of the main thread; artwork results hop to the same queue.
+- Pixel pet: the CPU stats subscription now stops when no pet is visible. `SystemStatsModel` counts
+  demand (`addDemand`/`removeDemand`); stats widgets and the pet each add demand while on screen.
+- EventKit: removed the deprecated `.authorized` case (alias of `.fullAccess`) and the pre-macOS 14
+  `requestAccess(to:)` branch (deployment target is 14).
+- Calendar accessibility label and pet sprite offsets precomputed as typed locals (type-check time).
+
+Checked without changes: `@main` entry, `NSPanel` init/style mask/collection behaviour, status item menu,
+signal sources, `host_processor_info`/`vm_deallocate`, `host_statistics64` rebound, `getifaddrs`/`if_data`,
+SMC `SMCKeyData` layout (matches exelban/stats) and `IOConnectCallStructMethod`, IOPowerSources,
+CoreLocation delegate, `URLSession.data(for:)`, `CGImageSource` options, `Glass`/`glassEffect(_:in:)`
+under `#if compiler(>=6.2)` + `#available(macOS 26.0, *)`.
+
+Remaining risks:
+- HarborSDK (outside this review): `WidgetContext.configuration(_:)` is non-isolated but calls the
+  main-actor `ExtensionContext.setting(_:)`, which is an error in Swift 5 mode. Fix: mark it `@MainActor`
+  (the helpers in HarborWidgets already are).
+- `#if compiler(>=6.2)` assumes the Xcode 26 SDK; a 6.2 toolchain with an older SDK would fail on `Glass`.
+- NSAppleScript off the main thread is common practice but Apple's docs historically recommend the main
+  thread; if scripts misbehave, move `scriptQueue` work back to `DispatchQueue.main`.
+- Now Playing still starts while only the pet is visible and never stops (shared model, no demand count).
+
