@@ -54,8 +54,12 @@ enum BundleTrust {
     /// followed). Call only after the user explicitly agreed.
     static func removeQuarantine(in folder: URL) throws {
         var urls = [folder]
-        if let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) {
-            for case let url as URL in e { urls.append(url) }
+        if let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey]) {
+            // Skip links: setting a resource value on one acts on its target, which may be
+            // outside the folder (or missing, which would make the whole call throw).
+            for case let url as URL in e where (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true {
+                urls.append(url)
+            }
         }
         for var url in urls {
             var values = URLResourceValues()

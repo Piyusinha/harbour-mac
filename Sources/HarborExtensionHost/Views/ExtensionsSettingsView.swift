@@ -312,6 +312,7 @@ struct ExtensionDetailView: View {
     let onBack: () -> Void
     let onRequestPermissions: (ExtensionRecord) -> Void
     @State private var confirmUninstall = false
+    @State private var confirmAllowDownloaded = false
 
     var body: some View {
         Form {
@@ -349,6 +350,16 @@ struct ExtensionDetailView: View {
                 }
                 if let err = record.lastError, !record.stoppedResponding {
                     HarborStatusLabel(err, style: .negative, symbolName: "exclamationmark.triangle.fill", font: .body)
+                }
+                if record.lastError != nil, registry.needsDownloadApproval(record.id) {
+                    Button("Allow Downloaded Bundle…") { confirmAllowDownloaded = true }
+                        .confirmationDialog("Allow “\(record.manifest.name)” to run?", isPresented: $confirmAllowDownloaded) {
+                            Button("Allow and Load") {
+                                Task { try? await registry.allowDownloadedBundle(record.id) }
+                            }
+                        } message: {
+                            Text("It was downloaded from the internet. Native extensions run inside Harbor with full access to your Mac and files. Allow it only if you trust its author.")
+                        }
                 }
                 ForEach(record.issues, id: \.self) { issue in
                     HarborStatusLabel(issue.description)

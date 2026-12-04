@@ -157,3 +157,29 @@ Real app issues the audit exposed:
   than macOS 14, give it `@available(macOS N, *)` so the availability emulation covers it.
 - New Harbor target → add it to `HARBOR=(...)` in the script (keep in sync with Package.swift).
 - New Apple framework → add a `stubs/Sources/<Module>/` directory and a `STUB_DEPS` entry.
+
+## Final review Z3
+
+Scope: HarborExtensionHost, HarborSDK, ClaudeStatusPlugin, Examples (last ~40 commits, security
+pass first), read against the real macOS SDK rather than the stubs.
+
+Checked and correct for the real SDK: Keychain (`SecItemAdd/CopyMatching/Update/Delete` with
+`[String: Any]` queries keyed by `kSec… as String`, `UnsafeMutablePointer<CFTypeRef?>`, `OSStatus`
+results, `SecCopyErrorMessageString -> CFString?`); `SecStaticCodeCreateWithPath` /
+`SecStaticCodeCheckValidity` (`SecCSFlags` built from the `UInt32` validity constants,
+`errSecCSUnsigned` as `OSStatus`); quarantine through `URLResourceValues.quarantineProperties`
+(setting nil stores NSNull, which removes the attribute); Claude socket (`umask`/`bind`/`chmod`
+with `mode_t` literals, `sun_len`, `getpeereid`, `SO_NOSIGPIPE`, `SO_RCVTIMEO` with `timeval`,
+two/three-argument `fcntl`); script runner (`getpgid`/`getpgrp`/`killpg`/`kill`, all via
+Foundation's Darwin re-export); `WKContentRuleListStore.default().compileContentRuleList` and
+`WKScriptMessage.frameInfo.isMainFrame` on the main actor. No compile errors found.
+
+Fixes:
+1. Stub: removed `kSecCSDefaultFlags: Int` — in the SDK it is the zero member of the CF_OPTIONS
+   `SecCSFlags`, not an `Int` global; code that used it would have failed on a Mac. Use `[]`.
+2. `BundleTrust.removeQuarantine` skips symbolic links: setting a resource value on a link acts
+   on its target (possibly outside the extension folder), and a dangling link made the whole
+   call throw.
+3. The quarantine error tells the user to use "Allow Downloaded Bundle…", which didn't exist:
+   the extension detail page now shows that button (with a confirmation that native extensions
+   get full access) when `needsDownloadApproval` is true, calling `allowDownloadedBundle`.

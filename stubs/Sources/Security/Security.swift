@@ -45,7 +45,7 @@ public struct SecCSFlags: OptionSet, Sendable {
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 }
-public var kSecCSDefaultFlags: Int { 0 }
+// kSecCSDefaultFlags (= 0) is a member of the CF_OPTIONS SecCSFlags, not an Int global: pass `[]` instead.
 public var kSecCSCheckAllArchitectures: UInt32 { 1 << 0 }
 public var kSecCSDoNotValidateExecutable: UInt32 { 1 << 1 }
 public var kSecCSDoNotValidateResources: UInt32 { 1 << 2 }
