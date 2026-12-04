@@ -60,3 +60,13 @@ final class WidgetWeatherTests: XCTestCase {
         for c in WeatherCondition.allCases { XCTAssertFalse(c.symbolName(isDaylight: true).isEmpty) }
     }
 }
+
+final class WeatherProvidingDefaultsTests: XCTestCase {
+    func testLocationCallPassesNilCityAndCityCallPassesCity() async throws {
+        let fake = FakeWeatherService()
+        _ = try await fake.currentWeather(unit: .celsius)
+        XCTAssertNil(fake.lastCity)
+        _ = try await fake.currentWeather(unit: .celsius, city: "Lisbon")
+        XCTAssertEqual(fake.lastCity, "Lisbon")
+    }
+}

@@ -65,10 +65,17 @@ public protocol SystemStatsProviding: AnyObject {
 
 /// Current conditions for the user's location or a chosen city. macOS: `WeatherService` (Open-Meteo).
 public protocol WeatherProviding: AnyObject {
-    /// A city name to use instead of the current location (nil: use location).
-    /// Changing it invalidates any cached report.
-    var cityOverride: String? { get set }
-    func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport
+    /// Current conditions for `city` (geocoded), or for the Mac's location when `city` is nil.
+    /// The city is a per-call argument, not shared state, so one extension's choice never
+    /// changes what another extension (or a built-in widget) sees.
+    func currentWeather(unit: TemperatureUnit, city: String?) async throws -> WeatherReport
+}
+
+extension WeatherProviding {
+    /// Current conditions for the Mac's location.
+    public func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport {
+        try await currentWeather(unit: unit, city: nil)
+    }
 }
 
 /// Calendar access and upcoming events. macOS: `EventKitCalendarService`.

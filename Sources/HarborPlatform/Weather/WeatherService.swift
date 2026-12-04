@@ -20,10 +20,6 @@ public enum WeatherServiceError: LocalizedError {
 /// Location comes from a configured city (geocoded via Open-Meteo) or, if none
 /// is set, a one-shot CoreLocation fix. Results are cached for 15 minutes.
 public final class WeatherService: WeatherProviding {
-    /// When set, this city is used instead of the Mac's location.
-    public var cityOverride: String? {
-        didSet { if oldValue != cityOverride { invalidateCache() } }
-    }
     public var cacheLifetime: TimeInterval = 15 * 60
 
     private let session: URLSession
@@ -33,22 +29,22 @@ public final class WeatherService: WeatherProviding {
     private var geocodeCache: [String: (String, GeoCoordinate)] = [:]
     private var lastPlace: (GeoCoordinate, String)?
 
-    public init(session: URLSession = .shared, cityOverride: String? = nil) {
+    public init(session: URLSession = .shared) {
         self.session = session
-        self.cityOverride = cityOverride
         self.locator = OneShotLocator()
     }
 
     public func invalidateCache() { lock.lock(); cache.removeAll(); lock.unlock() }
 
-    public func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport {
-        let city = cityOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+    public func currentWeather(unit: TemperatureUnit, city: String?) async throws -> WeatherReport {
+        let trimmed = city?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let city = (trimmed?.isEmpty == false) ? trimmed : nil
         let key = "\(unit.rawValue)|\(city ?? "auto")"
         lock.lock()
         if let cached = cache[key], Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime { lock.unlock(); return cached }
         lock.unlock()
 
-        let (name, coordinate) = try await resolvePlace(city: city?.isEmpty == false ? city : nil)
+        let (name, coordinate) = try await resolvePlace(city: city)
         guard let url = OpenMeteo.forecastURL(for: coordinate, unit: unit) else { throw WeatherServiceError.network("bad URL") }
         let data = try await fetch(url)
         let report = try OpenMeteo.decodeForecast(data, locationName: name, unit: unit)

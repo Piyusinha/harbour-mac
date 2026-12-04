@@ -87,10 +87,12 @@ public final class FakeSystemStatsService: SystemStatsProviding {
 
 public final class FakeWeatherService: WeatherProviding {
     public var report: WeatherReport?
-    public var cityOverride: String?
+    /// The city passed to the last `currentWeather` call.
+    public private(set) var lastCity: String?
     public var error: Error?
     public init(report: WeatherReport? = FakeWeatherService.sample, error: Error? = nil) { self.report = report; self.error = error }
-    public func currentWeather(unit: TemperatureUnit) async throws -> WeatherReport {
+    public func currentWeather(unit: TemperatureUnit, city: String?) async throws -> WeatherReport {
+        lastCity = city
         if let error { throw error }
         guard let report else { throw FakeServiceError.unavailable }
         return report

@@ -44,8 +44,8 @@ Owner: widgets work (HarborWidgets, HarborPlatform/{Media,Stats,Weather,Calendar
 - Hourly weather entries have no `is_day` in the core model; L layout approximates day as 06–18 local.
 - Built-ins rely on the registry granting trusted built-in permissions automatically; otherwise
   services arrive as nil and widgets show "allow …" error states.
-- `WeatherService.cityOverride` is set by casting `ExtensionServices.weather` to `WeatherService`;
-  a fake/other implementation simply ignores the city setting.
+- The weather city is passed per call (`WeatherProviding.currentWeather(unit:city:)`), so
+  HarborWidgets no longer imports HarborPlatform and extensions can't change each other's city.
 
 ## Review B
 

@@ -125,6 +125,8 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var isLoading = false
     let isAvailable: Bool
     var unit: TemperatureUnit = .celsius { didSet { if oldValue != unit { refresh(force: true) } } }
+    /// City to report on; nil uses the Mac's location. Callers refresh after changing it.
+    var city: String?
     private let service: WeatherProviding?
     private var loop: Task<Void, Never>?
     private var lastFetch: Date = .distantPast
@@ -174,7 +176,7 @@ final class WeatherModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            let r = try await service.currentWeather(unit: unit)
+            let r = try await service.currentWeather(unit: unit, city: city)
             if report != r { report = r }
             if errorMessage != nil { errorMessage = nil }
             lastFetch = Date()

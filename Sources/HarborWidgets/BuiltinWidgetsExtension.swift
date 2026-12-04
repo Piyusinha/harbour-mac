@@ -45,12 +45,17 @@ public final class BuiltinWidgetsExtension: HarborExtension {
 
     private func applySettings(_ settings: [String: JSONValue]) {
         guard let context else { return }
-        let city = context.setting("weatherCity")?.stringValue
-        context.services.weather?.cityOverride = (city?.isEmpty == false) ? city : nil
+        weatherModel?.city = weatherCity
         weatherModel?.unit = temperatureUnit
         weatherModel?.refresh(force: true)
         focusModel?.updateConfiguration(focusConfiguration)
         if let name = context.setting("petName")?.stringValue { petModel?.setName(name) }
+    }
+
+    /// The extension-wide "City" setting; nil (empty) means the Mac's location.
+    private var weatherCity: String? {
+        guard let city = context?.setting("weatherCity")?.stringValue, !city.isEmpty else { return nil }
+        return city
     }
 
     private var temperatureUnit: TemperatureUnit {
@@ -90,6 +95,7 @@ public final class BuiltinWidgetsExtension: HarborExtension {
         if let m = weatherModel { return m }
         let m = WeatherModel(service: context?.services.weather)
         m.unit = temperatureUnit
+        m.city = weatherCity
         weatherModel = m
         return m
     }
