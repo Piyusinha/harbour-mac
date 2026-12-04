@@ -33,6 +33,12 @@ public enum ExtensionPolicy {
                              calendar: has(.calendar), runningApps: has(.systemStats), appControl: has(.accessibility))
     }
 
+    /// Granted permission keys that the manifest also declares. A grant stored for an
+    /// older version of the extension doesn't carry over to a permission it no longer declares.
+    public static func declaredGrants(manifest: ExtensionManifest, granted: Set<String>) -> Set<String> {
+        granted.intersection(manifest.permissions.map(\.key))
+    }
+
     /// Built-in extensions are trusted (their declared permissions are implicitly
     /// granted) unless they are opt-in, in which case the user sees the
     /// permission sheet like for any third-party extension.
@@ -130,33 +136,46 @@ public enum WebBridgeMessage: Equatable, Sendable {
 
     public enum WidgetPhaseMessage: Equatable, Sendable { case ready, loading, empty(String), error(String) }
 
+    /// Parses and bounds one bridge message. Oversized messages are dropped and
+    /// strings are clipped (`WebBridgeLimits`): the page is untrusted input.
     public static func parse(_ body: Any) -> WebBridgeMessage? {
         guard case .object(let o) = JSONValue(any: body), let type = o["type"]?.stringValue else { return nil }
+        guard WebBridgeLimits.encodedSize(.object(o)) <= WebBridgeLimits.maxMessageBytes else { return nil }
+        typealias L = WebBridgeLimits
+        func bundleID(_ v: JSONValue?) -> String? {
+            guard let b = v?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty,
+                  b.count <= L.maxBundleIDLength else { return nil }
+            return b
+        }
         switch type {
-        case "setBadge": return .setBadge(o["value"]?.stringValue, bundleID: o["bundleID"]?.stringValue)
+        case "setBadge":
+            let hasBundle = o["bundleID"].map { $0 != .null } ?? false
+            let b = bundleID(o["bundleID"])
+            if hasBundle && b == nil { return nil }
+            return .setBadge(L.clip(o["value"]?.stringValue, L.maxBadgeLength), bundleID: b)
         case "setProgress":
-            guard let b = o["bundleID"]?.stringValue else { return nil }
-            return .setProgress(o["value"]?.doubleValue.map { $0.clamped(to: 0...1) }, bundleID: b)
+            guard let b = bundleID(o["bundleID"]) else { return nil }
+            return .setProgress(o["value"]?.doubleValue.flatMap { $0.isFinite ? $0.clamped(to: 0...1) : nil }, bundleID: b)
         case "setStatus":
-            guard let b = o["bundleID"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty else { return nil }
+            guard let b = bundleID(o["bundleID"]) else { return nil }
             return .setStatus(AppStatus.parse(o["value"]), bundleID: b)
         case "openURL":
-            guard let u = o["url"]?.stringValue else { return nil }
+            guard let u = o["url"]?.stringValue, u.count <= L.maxURLLength else { return nil }
             return .openURL(u)
-        case "log": return .log(o["message"]?.stringValue ?? "")
+        case "log": return .log(L.clip(o["message"]?.stringValue, L.maxLogLength) ?? "")
         case "console":
             return .console(level: ExtensionLogBuffer.level(forConsoleMethod: o["level"]?.stringValue ?? "log"),
-                            message: o["message"]?.stringValue ?? "")
+                            message: L.clip(o["message"]?.stringValue, L.maxLogLength) ?? "")
         case "phase":
             switch o["value"]?.stringValue {
             case "ready"?: return .phase(.ready)
             case "loading"?: return .phase(.loading)
-            case "empty"?: return .phase(.empty(o["message"]?.stringValue ?? "Nothing to show"))
-            case "error"?: return .phase(.error(o["message"]?.stringValue ?? "Something went wrong"))
+            case "empty"?: return .phase(.empty(L.clip(o["message"]?.stringValue, L.maxPhaseMessageLength) ?? "Nothing to show"))
+            case "error"?: return .phase(.error(L.clip(o["message"]?.stringValue, L.maxPhaseMessageLength) ?? "Something went wrong"))
             default: return nil
             }
         case "store":
-            guard let k = o["key"]?.stringValue else { return nil }
+            guard let k = o["key"]?.stringValue, !k.isEmpty, k.count <= L.maxStoreKeyLength else { return nil }
             let v = o["value"]
             return .store(key: k, value: (v == nil || v == .null) ? nil : v)
         default: return nil

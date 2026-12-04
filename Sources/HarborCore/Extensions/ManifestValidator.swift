@@ -32,6 +32,8 @@ public struct ManifestValidator: Sendable {
         var issues: [ManifestIssue] = []
         if !Self.matches(Self.idPattern, m.id) {
             issues.append(.init(.error, "id", "must be reverse-DNS, e.g. com.example.my-widget"))
+        } else if m.id.count > 128 {
+            issues.append(.init(.error, "id", "must be at most 128 characters"))
         }
         if m.id.hasPrefix("harbor.") && m.runtime != .builtin {
             issues.append(.init(.error, "id", "the harbor.* namespace is reserved for built-in extensions"))
@@ -51,7 +53,8 @@ public struct ManifestValidator: Sendable {
         case .builtin: break
         case .script, .web, .native:
             if let entry = m.entry, !entry.isEmpty {
-                if entry.contains("..") || entry.hasPrefix("/") {
+                if entry.split(separator: "/").contains("..") || entry.hasPrefix("/") || entry.hasPrefix("~")
+                    || entry.contains("\\") || entry.contains("\0") || entry.count > 255 {
                     issues.append(.init(.error, "entry", "must be a relative path inside the extension folder"))
                 } else if let files = availableFiles, !files.contains(entry) {
                     issues.append(.init(.error, "entry", "file '\(entry)' not found in the extension folder"))
@@ -76,9 +79,20 @@ public struct ManifestValidator: Sendable {
             issues.append(.init(.error, "dockItems[\(i)].kind", "duplicate kind '\(d.kind)'"))
         }
         for p in m.permissions {
-            if case .network(let hosts) = p, hosts.isEmpty {
-                issues.append(.init(.warning, "permissions", "network access without a host list is broad; list the hosts you need"))
+            if case .network(let hosts) = p {
+                if hosts.isEmpty {
+                    issues.append(.init(.warning, "permissions", "network access without a host list is broad; list the hosts you need"))
+                }
+                for h in hosts where !HostPattern.isValid(h) {
+                    issues.append(.init(.error, "permissions", "invalid network host '\(h)' (use api.example.com or *.example.com, no scheme, port or path)"))
+                }
             }
+        }
+        if m.runtime == .native {
+            issues.append(.init(.warning, "runtime", "native extensions run inside Harbor with your user's full rights; permissions can't restrict them"))
+        }
+        for f in m.settings where f.type == .secret && f.defaultValue != nil {
+            issues.append(.init(.warning, "settings.\(f.key)", "secret settings shouldn't ship a default value"))
         }
         return issues
     }

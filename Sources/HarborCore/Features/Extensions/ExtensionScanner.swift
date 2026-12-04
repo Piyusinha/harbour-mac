@@ -17,6 +17,7 @@ public struct DiscoveredExtension: Hashable, Sendable {
 /// Foundation-only so it is unit tested on every platform.
 public struct ExtensionScanner {
     public static let manifestFileName = "manifest.json"
+    public static let maxManifestBytes = 256 * 1024
     public var validator: ManifestValidator
     public var fileManager: FileManager
 
@@ -40,11 +41,21 @@ public struct ExtensionScanner {
         let files = listFiles(in: folder)
         let manifestURL = folder.appendingPathComponent(Self.manifestFileName)
         do {
+            let size = (try? fileManager.attributesOfItem(atPath: manifestURL.path)[.size] as? NSNumber)?.intValue ?? 0
+            guard size <= Self.maxManifestBytes else {
+                return DiscoveredExtension(folder: folder, manifest: nil, files: files, loadError: "manifest.json is larger than 256 KB", issues: [])
+            }
             let data = try Data(contentsOf: manifestURL)
             let manifest = try ExtensionManifest.decode(from: data)
             var v = validator
             v.availableFiles = files
-            return DiscoveredExtension(folder: folder, manifest: manifest, files: files, loadError: nil, issues: v.validate(manifest))
+            var issues = v.validate(manifest)
+            // A link pointing outside the folder would give the extension (or install/uninstall)
+            // access to files it was never granted.
+            for link in ExtensionPaths.escapingSymlinks(in: folder, fileManager: fileManager).prefix(3) {
+                issues.append(ManifestIssue(.error, "files", "'\(link)' is a symbolic link to outside the extension folder"))
+            }
+            return DiscoveredExtension(folder: folder, manifest: manifest, files: files, loadError: nil, issues: issues)
         } catch let e as DecodingError {
             return DiscoveredExtension(folder: folder, manifest: nil, files: files, loadError: "manifest.json: " + Self.describe(e), issues: [])
         } catch {

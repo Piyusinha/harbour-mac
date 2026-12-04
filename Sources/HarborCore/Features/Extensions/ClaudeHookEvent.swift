@@ -60,6 +60,9 @@ public struct ClaudeHookEvent: Hashable, Sendable {
 
     public enum ParseError: Error, Equatable { case notJSONObject, missingField(String) }
 
+    public static let maxSessionIDLength = 128
+    public static let maxFieldLength = 4_096
+
     /// Parses one JSON object (one line on the socket).
     public static func parse(_ data: Data) throws -> ClaudeHookEvent {
         guard let obj = try? JSONSerialization.jsonObject(with: data), let dict = obj as? [String: Any] else {
@@ -67,8 +70,9 @@ public struct ClaudeHookEvent: Hashable, Sendable {
         }
         guard case .object(let raw) = JSONValue(any: dict) else { throw ParseError.notJSONObject }
         guard let name = raw["hook_event_name"]?.stringValue else { throw ParseError.missingField("hook_event_name") }
-        guard let sid = raw["session_id"]?.stringValue, !sid.isEmpty else { throw ParseError.missingField("session_id") }
-        func s(_ k: String) -> String? { raw[k]?.stringValue }
+        guard let sid = raw["session_id"]?.stringValue, !sid.isEmpty, sid.count <= maxSessionIDLength else { throw ParseError.missingField("session_id") }
+        // Socket input is untrusted: keep every string field bounded.
+        func s(_ k: String) -> String? { raw[k]?.stringValue.map { $0.count <= maxFieldLength ? $0 : String($0.prefix(maxFieldLength)) } }
         return ClaudeHookEvent(kind: Kind(name), sessionID: sid, cwd: s("cwd"), sessionTitle: s("session_title"), toolName: s("tool_name"),
                                prompt: s("prompt"), message: s("message"), notificationType: s("notification_type"), reason: s("reason"),
                                source: s("source"), lastAssistantMessage: s("last_assistant_message"), agentType: s("agent_type"), raw: raw)
@@ -150,6 +154,9 @@ public struct ClaudeSessionsState: Hashable, Sendable {
     public var endedRetention: TimeInterval = 120
     /// Sessions with no events for this long are considered gone (crash, killed terminal).
     public var staleAfter: TimeInterval = 6 * 3600
+    /// At most this many sessions are tracked; a flood of made-up session ids
+    /// evicts the least recently updated ones instead of growing without bound.
+    public var maxSessions = 64
 
     public init() {}
 
@@ -169,6 +176,10 @@ public struct ClaudeSessionsState: Hashable, Sendable {
     ]
 
     public mutating func apply(_ e: ClaudeHookEvent, at now: Date) {
+        if sessions[e.sessionID] == nil, sessions.count >= maxSessions,
+           let oldest = sessions.values.min(by: { $0.updatedAt < $1.updatedAt }) {
+            sessions[oldest.id] = nil
+        }
         var s = sessions[e.sessionID] ?? ClaudeSession(id: e.sessionID, cwd: e.cwd, startedAt: now, updatedAt: now)
         if let cwd = e.cwd { s.cwd = cwd }
         if let t = e.sessionTitle { s.title = t }

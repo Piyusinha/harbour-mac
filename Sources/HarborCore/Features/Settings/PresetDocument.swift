@@ -123,11 +123,22 @@ public enum SettingsArchive {
         try JSONFileSettingsStore.makeEncoder().encode(settings)
     }
 
+    /// Largest backup accepted (a real one is a few hundred KB at most).
+    public static let maxFileSize = 8 * 1024 * 1024
+
     /// Decodes a backup, running schema migrations first.
-    public static func decode(_ data: Data) throws -> HarborSettings {
+    ///
+    /// An imported file is untrusted: extension permission grants in it are dropped
+    /// (the user approves each extension again), unless `keepExtensionGrants` is set.
+    public static func decode(_ data: Data, keepExtensionGrants: Bool = false) throws -> HarborSettings {
+        guard data.count <= maxFileSize else { throw PresetDocumentError.tooLarge }
         let migrated = try SettingsMigrator.migrate(data)
         var s = try JSONFileSettingsStore.makeDecoder().decode(HarborSettings.self, from: migrated)
-        if !s.spaces.contains(where: { $0.id == s.activeSpaceID }) { s.activeSpaceID = s.spaces[0].id }
+        guard let firstSpace = s.spaces.first else { throw PresetDocumentError.invalid("the backup has no Spaces") }
+        if !s.spaces.contains(where: { $0.id == s.activeSpaceID }) { s.activeSpaceID = firstSpace.id }
+        if !keepExtensionGrants {
+            for id in s.extensions.keys { s.extensions[id]?.grantedPermissions = [] }
+        }
         let ids = Set(s.spaces.map(\.id))
         s.displayAssignments = s.displayAssignments.filter { ids.contains($0.value) }
         return s
