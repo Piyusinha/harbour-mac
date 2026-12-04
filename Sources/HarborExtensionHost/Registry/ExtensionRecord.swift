@@ -1,0 +1,83 @@
+import Foundation
+import HarborCore
+
+/// Where an extension came from.
+public enum ExtensionSource: Hashable, Sendable {
+    /// Compiled into Harbor.
+    case builtin
+    /// A folder in `~/Library/Application Support/Harbor/Extensions`.
+    case folder(URL)
+
+    public var folderURL: URL? { if case .folder(let u) = self { return u }; return nil }
+    public var isBuiltin: Bool { self == .builtin }
+}
+
+/// Everything Settings → Extensions shows about one extension.
+public struct ExtensionRecord: Identifiable, Hashable {
+    public var manifest: ExtensionManifest
+    public var status: ExtensionStatus
+    public var source: ExtensionSource
+    /// Last activation/loading error, if any.
+    public var lastError: String?
+    /// Validation warnings (errors are reflected in `status`).
+    public var issues: [ManifestIssue]
+    /// True while the extension is activated and serving views.
+    public var isActive: Bool
+    /// Permissions declared but not yet granted.
+    public var missingPermissions: [ExtensionPermission]
+    /// The user's (effective) state.
+    public var userState: ExtensionUserState
+
+    public var id: String { manifest.id }
+    public var isEnabled: Bool { userState.isEnabled }
+
+    public init(manifest: ExtensionManifest, status: ExtensionStatus, source: ExtensionSource, lastError: String? = nil, issues: [ManifestIssue] = [],
+                isActive: Bool = false, missingPermissions: [ExtensionPermission] = [], userState: ExtensionUserState = .init()) {
+        self.manifest = manifest; self.status = status; self.source = source; self.lastError = lastError; self.issues = issues
+        self.isActive = isActive; self.missingPermissions = missingPermissions; self.userState = userState
+    }
+}
+
+/// One widget the gallery can offer.
+public struct WidgetCatalogEntry: Identifiable, Hashable {
+    public var extensionID: String
+    public var extensionName: String
+    public var contribution: WidgetContribution
+    public var isBuiltin: Bool
+
+    public init(extensionID: String, extensionName: String, contribution: WidgetContribution, isBuiltin: Bool) {
+        self.extensionID = extensionID; self.extensionName = extensionName; self.contribution = contribution; self.isBuiltin = isBuiltin
+    }
+
+    public var id: String { extensionID + "/" + contribution.kind }
+
+    /// A ready-to-insert dock item for this widget.
+    public func makeItem(size: WidgetSize? = nil) -> DockItem {
+        DockItem(content: .widget(WidgetInstance(extensionID: extensionID, kind: contribution.kind, size: size ?? contribution.defaultSize)))
+    }
+}
+
+/// Receives the live decorations extensions publish (implemented by the dock store adapter).
+@MainActor
+public protocol ExtensionHostDelegate: AnyObject {
+    func extensionSetBadge(_ badge: String?, bundleID: String)
+    func extensionSetProgress(_ progress: Double?, bundleID: String)
+}
+
+public enum ExtensionRegistryError: LocalizedError, Equatable {
+    case notFound(String)
+    case invalidExtension(String)
+    case cannotUninstallBuiltin
+    case idConflict(String)
+    case loadFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound(let id): return "No extension with id \(id)."
+        case .invalidExtension(let why): return "This folder isn't a valid Harbor extension: \(why)"
+        case .cannotUninstallBuiltin: return "Built-in extensions can be turned off but not removed."
+        case .idConflict(let id): return "Another extension already uses the id \(id)."
+        case .loadFailed(let why): return why
+        }
+    }
+}
