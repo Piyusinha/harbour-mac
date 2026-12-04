@@ -3,6 +3,7 @@ import AppKit
 import HarborCore
 import HarborSDK
 import HarborDesign
+import HarborPlatform
 
 /// First-run flow (Board 9): three steps — welcome + preset, permissions, hide the system Dock.
 /// Every step is skippable and every choice can be changed later in Settings.
@@ -90,7 +91,7 @@ public struct OnboardingView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(importedApps, id: \.key) { app in
-                                Image(nsImage: IconProviderBridge.icon(for: app))
+                                Image(nsImage: IconProvider.shared.icon(for: app, size: 64))
                                     .resizable().frame(width: 32, height: 32)
                                     .help(app.displayName)
                                     .accessibilityLabel(app.displayName)

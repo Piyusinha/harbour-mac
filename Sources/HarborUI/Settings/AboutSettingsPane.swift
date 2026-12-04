@@ -20,7 +20,7 @@ struct AboutSettingsPane: View {
                 LabeledContent("Settings file") {
                     Button("Show in Finder") {
                         let url = JSONFileSettingsStore.defaultDirectory().appendingPathComponent("settings.json")
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                        store.services.appControl.revealInFinder(url.path)
                     }
                 }
             }

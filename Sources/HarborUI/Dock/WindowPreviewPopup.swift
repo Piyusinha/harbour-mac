@@ -2,7 +2,6 @@ import SwiftUI
 import AppKit
 import HarborCore
 import HarborDesign
-import HarborPlatform
 
 /// Loads an app's windows and their thumbnails for the preview pop-up.
 ///
