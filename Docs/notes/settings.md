@@ -171,3 +171,36 @@ New fields (all wired end to end):
 
 Untested on macOS: the observer's timing when Auto switches at sunset, `colorMultiply` on icon images (may look
 flat on some icons), and whether `Picker` with `Double` tags shows the right selection in grouped forms.
+
+## Review O
+
+Compile review (read as the Swift 5-mode compiler for Xcode 26 / macOS 14) of Settings, EditMode, Gallery
+and Onboarding after the design-fidelity and new-settings changes. No source changes were needed.
+
+Verified against the declarations:
+- New model fields: `DockAppearance.iconStyle` (`DockIconStyle`, `.standard` = "default"), `cornerStyle`
+  (`DockCornerStyle`), `widgetRowHeight` (`Double`), `increaseContrast`, `followSystemAppearance` and
+  `DockBehaviour.minimizeIntoIcon` are all non-optional, so the `bindAppearance`/`bindBehaviour` key paths,
+  segmented/pop-up `Picker` tags and `Toggle(isOn:)` bindings match. The widget-row-height `Picker` binds a
+  `Binding<Double>` with `Double` tags from `WidgetRowHeightControl.options`.
+- HarborDesign: `GlassBackground(material:tint:opacity:cornerRadius:reduceTransparency:showsShadow:increaseContrast:)`
+  (labels in order, defaults skipped), `dockIconStyle(_:tint:isDark:)`, `WidgetToneBackground(tone:accent:cornerRadius:)`,
+  `SquircleShape()`. `DockGeometry.Metrics(appearance:rowMode:)` and its `cornerRadius`/`widgetUnit` are `Double`
+  and converted to `CGFloat` at every use.
+- Sliders all bind `Binding<Double>` with `ClosedRange<Double>` and `Double` steps; no `CGFloat` bindings.
+- Only Optional `Picker` selection is `DisplayAssignmentList` (`UUID?`), and its tags are `UUID?.none` /
+  `UUID?.some(id)`. `List(selection:)` uses `SettingsPane?` and `String?` with non-optional tags (allowed for List).
+- `.onChange` uses the two-parameter form; `.alert`/`.confirmationDialog` use `actions:`/`message:` builders.
+- DockStore (`@MainActor`), ExtensionRegistry (`@MainActor`; `records`, `widgetCatalog`, `developerMode`,
+  `widgetView(for:render:)`), `WidgetRenderInfo(size:metrics:tone:accent:isEditing:isPlaceholder:reduceMotion:)`,
+  `WidgetDragPayload`, `PresetDocument`/`PresetDocumentCodec`/`SettingsArchive`, `SystemDockImporter`,
+  `JSONFileSettingsStore.defaultDirectory()`, `PermissionsProviding.request(_:) async`, `restoreOriginalState() throws`:
+  names, labels and throws/async all match. NSOpenPanel/NSSavePanel files import `UniformTypeIdentifiers`.
+- No type in these folders collides with SwiftUI or with another module's public type (the HarborExtensionHost
+  `StatusPill` is internal). Spot-checked on Linux with `swiftc -typecheck`: `switch` on `RGBAColor` static
+  members, two-parameter closures over `enumerated()` element tuples, and a discardable `@discardableResult`
+  call as a `() -> Void` single-expression closure.
+
+Expected warnings only (not errors): `.menuStyle(.borderlessButton)` deprecation in `PresetCard`, and
+Sendable diagnostics for `PermissionsModel.request` passing a non-Sendable `PermissionsProviding` into an
+async call.
