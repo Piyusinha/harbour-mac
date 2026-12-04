@@ -72,3 +72,28 @@ Remaining risks: SwiftUI hover (`onContinuousHover`) inside a non-activating pan
 app; `Glass` API spelling under Xcode 26; type-check time of `DockRootView.scene`; the crash
 watchdog only removes the 1000 s delay (autohide stays on until the next launch restores the
 snapshot); sheets/popovers from the borderless panel may not take keyboard focus.
+
+## Review D (pre-build compile review of Sources/HarborUI)
+Read every file in HarborUI (Dock, State, Settings, EditMode, Gallery, Onboarding) and checked each
+cross-module symbol (HarborCore, HarborSDK, HarborDesign, HarborPlatform, HarborExtensionHost) for
+name, labels, optionality, async/throws, `public` access and actor isolation. All matched. Fixed:
+- **Drop loading would not compile with `@Sendable` handlers**: `DockDropSupport.loadURLs` mutated and
+  read a captured `var` from `NSItemProvider.loadObject` / `DispatchGroup.notify` callbacks. Values are
+  now gathered in a lock-protected `Collector` class.
+- **Gallery drags onto the dock**: the dock body now accepts `.plainText` as well as file URLs; strings
+  starting with `harbor-widget:` are decoded with `WidgetDragPayload(string:)` and added via `store.add`
+  (`DockDropSupport.loadWidgetPayloads`, `DockRootView.handleDockDrop`). Tiles still accept files only.
+- **Undo/Redo state**: `DockStore.canUndo`/`canRedo` are now `@Published` (refreshed from a `didSet` on
+  `settings`; `replaceSettings`/`deleteSpace` clear editors before changing settings), so the edit
+  toolbar's buttons enable/disable reliably.
+- `onPreferenceChange` action (`@Sendable` in the macOS 15+ SDK) now writes `@State` through
+  `MainActor.assumeIsolated`.
+- Gallery `onChange(of:)` switched to the macOS 14 two-parameter form.
+- `DockRootView.scene` and `itemView` split into two expressions each (`observingChanges`,
+  `interactions`) to reduce result-builder type-check time.
+
+Remaining risks: actor-isolation warnings (not errors in Swift 5 mode) for non-Sendable service
+existentials captured by `Task.detached`/`@Sendable` callbacks; drop routing when a widget payload is
+released over an app tile (tiles only accept files, so the drop may be refused rather than falling
+through to the dock body); `.sheet`/`.popover` focus in the borderless panel; overload resolution for
+`.named(...)` coordinate spaces is assumed to behave as in common SwiftUI code.
