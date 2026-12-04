@@ -53,7 +53,9 @@ struct BehaviourSettingsPane: View {
                 }
                 Toggle(isOn: store.bindBehaviour(\.minimizeIntoIcon)) {
                     Text("Minimise windows into their app icon")
-                    Text("Clicking an app whose windows are all minimised brings one back.")
+                    Text(store.behaviour.minimizeIntoIcon
+                         ? "Clicking an app whose windows are all minimised brings one back."
+                         : "Minimised windows appear as small cards before the Trash; click one to bring it back.")
                 }
                 Toggle("Bounce when apps open", isOn: store.bindBehaviour(\.bounceOnLaunch))
                 Toggle("Bounce when apps need attention", isOn: store.bindBehaviour(\.bounceOnAttention))
@@ -71,6 +73,26 @@ struct BehaviourSettingsPane: View {
                 Text("Windows")
             } footer: {
                 Text("Previews need Screen Recording and Accessibility access (see Permissions).")
+            }
+
+            Section {
+                Toggle("Keyboard shortcuts", isOn: store.bindBehaviour(\.globalHotKeys))
+                ForEach(HarborHotKeyAction.allCases, id: \.self) { action in
+                    LabeledContent(action.title) {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(action.defaultCombo.displayString)
+                                .font(.body.monospaced())
+                                .foregroundStyle(store.behaviour.globalHotKeys ? .primary : .secondary)
+                            if let problem = store.hotKeyProblems[action] {
+                                Text(problem).font(.caption).foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Keyboard")
+            } footer: {
+                Text("Work in any app. ⌥⌘D is also the macOS shortcut for Dock hiding; if it doesn't reach Harbor, turn that one off in System Settings › Keyboard › Keyboard Shortcuts › Launchpad & Dock.")
             }
 
             Section("Displays") {

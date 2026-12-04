@@ -23,6 +23,8 @@ public final class DockStore: ObservableObject {
     /// Minimised windows shown as cards before Trash (only while
     /// `behaviour.minimizeIntoIcon` is off; otherwise always empty).
     @Published public private(set) var minimizedWindows: [MinimizedWindowReference] = []
+    /// Global shortcuts that couldn't be registered, with the reason (shown in Settings).
+    @Published public private(set) var hotKeyProblems: [HarborHotKeyAction: String] = [:]
     @Published public private(set) var trashFull = false
     @Published public private(set) var displays: [DisplayInfo] = []
     @Published public private(set) var lastError: String?
@@ -296,6 +298,11 @@ public final class DockStore: ObservableObject {
     public func setStatus(_ status: AppStatus?, forAppBundleID bundleID: String) {
         let value = status.flatMap { $0.isEmpty ? nil : $0 }
         if statuses[bundleID] != value { statuses[bundleID] = value }
+    }
+
+    /// Set by the app shell after (re)registering global shortcuts.
+    public func setHotKeyProblems(_ problems: [HarborHotKeyAction: String]) {
+        if hotKeyProblems != problems { hotKeyProblems = problems }
     }
 
     // MARK: - Minimised windows

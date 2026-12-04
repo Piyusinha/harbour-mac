@@ -145,6 +145,7 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "behaviour.delays", title: "Hide and reveal delay", pane: .behaviour, section: "Harbor", keywords: ["delay", "timing", "speed"]),
         .init(id: "behaviour.click", title: "Clicking an open app", pane: .behaviour, section: "Harbor", keywords: ["click", "minimize", "hide", "activate"]),
         .init(id: "behaviour.minimize", title: "Minimise windows into their app icon", pane: .behaviour, section: "Harbor", keywords: ["minimize", "minimise", "restore", "windows", "icon"]),
+        .init(id: "behaviour.hotKeys", title: "Keyboard shortcuts", pane: .behaviour, section: "Keyboard", keywords: ["hotkey", "shortcut", "global", "option command d", "edit mode", "hide harbor"]),
         .init(id: "behaviour.previews", title: "Window previews on hover", pane: .behaviour, section: "Windows", keywords: ["thumbnails", "preview", "windows", "tabs"]),
         .init(id: "behaviour.bounce", title: "Bounce when apps open", pane: .behaviour, section: "Harbor", keywords: ["animation", "launch", "attention"]),
         .init(id: "behaviour.login", title: "Open Harbor at login", pane: .behaviour, section: "Harbor", keywords: ["startup", "launch at login", "boot"]),

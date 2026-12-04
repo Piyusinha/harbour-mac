@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenu: StatusMenuController?
     private var watchdog: CrashWatchdog?
     private var systemAppearance: SystemAppearanceObserver?
+    private var hotKeys: GlobalHotKeyController?
     private var signalSources: [DispatchSourceSignal] = []
     private var didRestoreDock = false
 
@@ -49,6 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.windows = windows
         statusMenu = StatusMenuController(store: store, windows: windows, auxiliary: auxiliary)
 
+        // 5. Global shortcuts (⌥⌘D, ⌥⇧⌘D), while enabled in Settings → Behaviour.
+        let hotKeys = GlobalHotKeyController(service: container.hotKeys, store: store, windows: windows)
+        hotKeys.start()
+        self.hotKeys = hotKeys
+
         if !store.settings.hasCompletedOnboarding { auxiliary.showOnboarding() }
 
         Task { await container.start() }
@@ -69,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         didRestoreDock = true
         container?.store.saveNow()
         container?.registry.deactivateAll()
+        hotKeys?.stop()
         windows?.stop()
         systemAppearance?.stop()
         do { try container?.services.systemDock.restoreOriginalState() }

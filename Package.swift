@@ -42,6 +42,7 @@ let package = Package(
                 .linkedFramework("CoreLocation"),
                 .linkedFramework("IOKit"),
                 .linkedFramework("ServiceManagement"),
+                .linkedFramework("Carbon"),
             ]
         ),
         .target(name: "HarborDesign", dependencies: ["HarborCore", "HarborSDK"]),

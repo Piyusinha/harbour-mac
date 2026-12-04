@@ -16,6 +16,8 @@ final class AppContainer {
     let services: DockServices
     let store: DockStore
     let registry: ExtensionRegistry
+    /// Global shortcuts (Carbon hot keys).
+    let hotKeys: GlobalHotKeyRegistering = CarbonHotKeyService()
     private let hostAdapter: StoreExtensionHostAdapter
 
     init() {

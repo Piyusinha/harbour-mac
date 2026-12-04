@@ -34,6 +34,7 @@ STUB_DEPS=(
   "EventKit:CoreGraphics,AppKit"
   "CoreLocation:DarwinFoundationShim"
   "ServiceManagement:DarwinFoundationShim"
+  "Carbon:ApplicationServices,CoreServices"
   "UserNotifications:DarwinFoundationShim"
 )
 ALL_STUBS=$(printf '"%s",' "${STUB_DEPS[@]%%:*}")
