@@ -97,7 +97,25 @@ script: print `{"empty": "…"}` or `{"error": "…"}` (a failing script becomes
 Native extensions can let `WidgetLoader` do it (see below).
 
 In Settings › Extensions › Installed each extension shows a pill (**Installed**, **Update**, **Needs permission**,
-**Disabled**, **Incompatible**, **Error**) and one action: Open, Update, Review…, Enable or Retry.
+**Disabled**, **Incompatible**, **Error**) and one action: Open, Update, Review…, Enable, Retry or Re-enable.
+
+## When an extension misbehaves
+
+**Stopped responding.** Harbor counts failures of each extension from the Extensions folder: `activate` throwing
+(or the runtime failing to load), a script running past its 10 s timeout, a script that can't start or exits
+non-zero without printing anything, and a web widget whose WebKit content process dies. **Three failures within
+five minutes** (the limits VS Code uses for its extension host) turn the extension off: its pill says **Error**,
+the note reads "Stopped responding 3 times, so Harbor turned it off", and the row offers **Re-enable**, which also
+forgets the failures. The failure times are saved with the extension's state, so a crash loop across Harbor
+launches is caught too. Built-ins are never turned off this way. A script that prints `{"error": "…"}`, or text
+on a non-zero exit, is reporting an error, not failing: that never counts. While developer mode is on, failures
+are only logged, so iterating on a broken extension doesn't get it switched off.
+
+**Safe Mode.** Hold **⇧ Shift** while Harbor starts, or let it quit unexpectedly twice in a row (a session that
+runs two minutes counts as stable and resets the count), and Harbor starts in Safe Mode: every extension from the
+Extensions folder is paused for that session, built-ins keep working, and nothing about your extensions'
+enabled/disabled state changes. Settings › Extensions and the menu bar menu show "Safe Mode — extensions paused"
+with **Restart Normally**, which starts the paused extensions again (without quitting) and resets the crash count.
 
 
 ## Permissions
@@ -174,6 +192,7 @@ harbor.openURL("https://…")
 harbor.store.get(key); harbor.store.set(key, value)   // persisted per extension
 harbor.onUpdate(info => { … })             // size/tone/config changed
 harbor.log("message")
+console.log("…")                           // also shown in the developer log panel (as are uncaught errors)
 ```
 
 `<html>` gets `data-size`, `data-tone`, `data-kind`, and CSS variables `--harbor-accent`, `--harbor-padding`.
@@ -230,6 +249,10 @@ func makeWidgetView(kind: String, context: WidgetContext) -> AnyView? {
 }
 ```
 
+Once a load has produced a value, re-running it (the `id` changed) keeps that value on screen in the *ready* phase
+until the new result arrives, with no spinner on every refresh (stale-while-revalidate). Only the first load shows
+*loading*. A failed reload still shows the error tile with Retry.
+
 **Design-board names**: the SDK board sketches the protocol as `init(context:)`, `load() async throws -> TileState`
 and `tile(size:state:)`. In this SDK that is `activate(context:)` + `makeWidgetView(kind:context:)` +
 `WidgetLoader`/`.widgetPhase`; `TileSize` and `TileState` are type aliases of `WidgetSize` (`.small`/`.medium`/`.large`)
@@ -248,6 +271,11 @@ unloaded, so after rebuilding a native extension restart Harbor (developer mode 
 
 **Developer mode** (Settings › Extensions › "Reload extensions when files change"): script and web extensions
 reload in place when a file in their folder changes; their tiles carry a blue **DEV** tag while it is on.
+Each reload shows a small glass HUD just above the dock: "Reloaded World Clock in 0.4 s", or "Couldn't reload
+World Clock" with the reason. An extension's detail page then has a **Log** panel: the last 500 lines from its
+`context.logger`, its script's stderr, and its web page's `console.log/info/warn/error/debug`, uncaught errors and
+unhandled promise rejections (at most 100 console lines a second are forwarded), with **Copy** and **Clear**.
+Lines are kept in memory only.
 
 ## Claude Code status (optional built-in)
 

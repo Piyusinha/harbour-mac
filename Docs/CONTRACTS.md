@@ -49,6 +49,13 @@ These names are fixed so modules can be written in parallel. Change them only to
     public var widgetCatalog: [WidgetCatalogEntry] { get }   // for the gallery
     public func widgetView(for item: DockItem, render: WidgetRenderInfo) -> AnyView   // WidgetHostView
     public func dockItemView(for item: DockItem, extensionID: String, kind: String) -> AnyView?
+    // Health (additive): failure tracking, Safe Mode, developer diagnostics
+    public let diagnostics: ExtensionDiagnostics             // per-extension log ring buffers + `toast`
+    @Published public private(set) var safeModeReason: SafeModeReason?
+    public var safeModeEnded: (() -> Void)?
+    public func enterSafeMode(_ reason: SafeModeReason)      // before discover()
+    public func exitSafeMode() async
+    public func reenable(_ id: String) async                 // after "Stopped responding 3×"
 }
 public struct ExtensionRecord: Identifiable { manifest, status: ExtensionStatus, source: ExtensionSource, lastError: String? }
 public struct WidgetCatalogEntry: Identifiable, Hashable { extensionID, extensionName, contribution: WidgetContribution }

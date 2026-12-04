@@ -98,7 +98,11 @@ Tip: with ad-hoc signing macOS treats each build as a new app and asks again. Us
 - Three runtimes: **script** (any executable printing JSON or SwiftBar-style text; no compiling),
   **web** (HTML/JS in a locked-down web view with a `window.harbor` bridge) and **native**
   (`.bundle` built against `HarborSDK`). Built-in widgets use the same SDK.
-- Developer mode hot-reloads extension folders when they change.
+- Developer mode hot-reloads extension folders when they change, confirms each reload with a HUD
+  near the dock, and shows a per-extension log (logger, script stderr, web console) with Copy/Clear.
+- Misbehaving extensions are contained: 3 failures in 5 minutes (activation errors, script
+  timeouts/crashes, web page crashes) turn an extension off ("Stopped responding 3×", Re-enable).
+  Hold ⇧ at launch, or crash twice in a row, to start in **Safe Mode** with folder extensions paused.
 - Examples in [Examples/](Examples): uptime and battery scripts, a world-clock web widget, a
   native bundle template, and Claude Code hooks.
 - Optional **Claude Code status** plug-in (off by default): Claude Code hooks post JSON to a local

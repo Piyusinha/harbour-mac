@@ -100,7 +100,7 @@ Extensions board (gallery, installed list, permission sheet, row states):
 | E9 | Row note per state: "author · version" / "Built in · summary" / "Version 1.2 → 1.3 · summary" / error text / "Turned off by you…" | summary · runtime · version for everything | fixed: `ExtensionRowNote` (pure, tested). Disabled copy says tiles show as off (the canvas says "hidden from every Space", which the dock doesn't do) |
 | E10 | One action button per row: Update (blue), Retry (red tint), Enable (grey), Open (grey); no switch | switch + chevron on every row | fixed: `ExtensionStatus.rowAction`; the switch moved to the detail page only; row tap opens details |
 | E11 | Disabled rows at 70 % opacity | 60 % | fixed |
-| E12 | Error note "Stopped responding 3 times, so Harbor turned it off" | no crash counting | left: the registry has no crash/timeout counter yet |
+| E12 | Error note "Stopped responding 3 times, so Harbor turned it off" | no crash counting | fixed: `ExtensionFailurePolicy` (3 in 5 min), pill Error, status "Stopped responding 3×", row action Re-enable |
 
 SDK board (manifest, protocol, sizes, lifecycle, developer mode):
 | # | Canvas | Code before | Status |
@@ -118,7 +118,7 @@ SDK board (manifest, protocol, sizes, lifecycle, developer mode):
 | S11 | Empty = grey icon left of the message | icon above message | fixed for M/L (S stays stacked: no room) |
 | S12 | Error = red triangle, "Couldn't load" + reason, Retry capsule on the right | orange icon, message, Retry below | fixed for M/L (S stacked) |
 | S13 | Developer mode label "Reload extensions when files change"; dev tiles carry a blue DEV tag | longer label, no tag | fixed (tag on folder extensions while developer mode is on) |
-| S14 | Reload toast "Reloaded X in 0.9 s", DEV tag opens a log panel, `harbor dev` CLI, keep last good build | none | left: needs dock overlay/CLI work outside this module; native bundles can't be swapped without restart |
+| S14 | Reload toast "Reloaded X in 0.9 s", DEV tag opens a log panel, `harbor dev` CLI, keep last good build | none | partly: toast HUD near the dock (`ExtensionToastController`) and a Log panel on the detail page (not opened from the DEV tag yet); no CLI, no "keep last good build" (native bundles can't be swapped without restart) |
 | S15 | Folder `~/Library/Harbor/Extensions/*.harborext` built with `swift build` | `~/Library/Application Support/Harbor/Extensions/<folder>`; native = prebuilt `.bundle` | left: documented the difference in EXTENSIONS.md |
 | S16 | (found while testing) SwiftBar `----` (second-level submenu) lines were not flattened | — | fixed in `ScriptOutputParser` |
 | S17 | (found while testing) script output cut at 64 KB mid-character fell back to Latin-1 for the whole text | — | fixed: `ScriptOutputParser.decodeText` trims a split UTF-8 tail first |
@@ -149,4 +149,53 @@ Checked and left as is (stand-ins type-checked with the Linux toolchain where us
 - hello-native still matches the SDK (`HarborExtensionPrincipal`, `WidgetContext.configuration`, `widgetText/widgetRounded`,
   `intValue`); all example manifests (incl. hello-native's new `"kind": "widget"`) pass `ExtensionExamplesTests`.
 Behaviour note (not a compile issue): `WidgetLoader` sets `.loading` on every re-run, so a widget whose `id` changes
-hides its last value behind the spinner until the new load finishes.
+hides its last value behind the spinner until the new load finishes. (Fixed later: stale-while-revalidate, below.)
+
+## Health: failure tracking, Safe Mode, developer log and toast (worker Q)
+
+Research (2026-12-04):
+- **VS Code** (MIT), `src/vs/workbench/services/extensions/common/abstractExtensionService.ts`,
+  `ExtensionHostCrashTracker`: a sliding window of crash timestamps, `_TIME_LIMIT = 5 min`, `_CRASH_LIMIT = 3`,
+  then "Extension host terminated unexpectedly 3 times within the last 5 minutes" and no more auto-restarts.
+  Harbor's `ExtensionFailurePolicy` uses the same numbers, per extension instead of per host, persisted in
+  `ExtensionUserState.recentFailures` (independent implementation, no code copied).
+- **SwiftBar** (MIT, `SwiftBar/Plugin/PluginDebugInfo.swift`): per-plug-in debug events (content updates, errors,
+  refreshes) with Clear, only recorded in debug mode and unbounded. Harbor's `ExtensionLogBuffer` is a bounded ring
+  buffer (500 lines, 2 000 chars per line) recorded always, shown in developer mode or when it has lines.
+- **Übersicht** (GPL-3, ideas only): widget errors are rendered in the widget and sent to `console.error`.
+  Harbor keeps errors in the tile (host-drawn error phase) and forwards the page's console to the log panel.
+- **Safe Mode**: Mac Safe Boot (hold ⇧) and Firefox's troubleshoot mode (hold a modifier at launch) → ⇧ at launch.
+  Crash-loop detection reuses the crash watchdog's `running.marker`; a new `crash-count` file counts consecutive
+  unclean exits and resets after 2 minutes of uptime, a clean exit, or Restart Normally.
+
+Decisions:
+- Only folder extensions are tracked and paused; built-ins are part of Harbor.
+- Counted: activation throws, script timeout, script launch failure or non-zero exit with empty stdout, WebKit
+  content-process termination (`webViewWebContentProcessDidTerminate`, the page is reloaded). Not counted: a script's
+  own `{"error": …}`, output parse errors, web `harbor.error(…)`.
+- Developer mode logs failures but never auto-disables (editing a broken extension shouldn't switch it off).
+- Auto-disable writes `isEnabled = false, stoppedResponding = true`; the resolver maps that to
+  `.error("Stopped responding 3×")` (no new `ExtensionStatus` case, so no exhaustive switch breaks). Any user
+  toggle or Re-enable clears the flag (`ExtensionFailurePolicy.userSetEnabled` / `reenabled`).
+- Safe Mode is session-only (`ExtensionRegistry.enterSafeMode`/`exitSafeMode`, `safeModeReason`); paused extensions
+  report `.disabled` with the note "Paused for Safe Mode…" and no row action. "Restart Normally" resumes extensions
+  in place (no relaunch) and resets the crash count via `registry.safeModeEnded`.
+- Failure/log reporting goes through a host-internal `ExtensionMonitor` set on `ScriptExtension`/`WebExtension`
+  (`MonitoredExtension`), so `ExtensionContext` (HarborSDK) is unchanged. Native extensions' `context.logger` output
+  reaches the panel through `ScopedLogger`'s tap.
+- New public API is additive: `ExtensionUserState.recentFailures/stoppedResponding` (defaulted init params,
+  tolerant decoding), `ExtensionRowAction.reenable`, `ExtensionStatus.rowAction(…stoppedResponding:pausedBySafeMode:)`,
+  `WebBridgeMessage.console`, `ExtensionRecord.isPausedBySafeMode/stoppedResponding`, `ExtensionRegistry.diagnostics/
+  safeModeReason/safeModeEnded/enterSafeMode/exitSafeMode/reenable`, `ExtensionLogPanel`, `ExtensionToastView`,
+  `WidgetLoadState`. Two enum cases were added (`ExtensionRowAction.reenable`, `WebBridgeMessage.console`); their
+  only exhaustive switches are in HarborExtensionHost and were updated.
+- `WidgetLoader` now runs on `WidgetLoadState` (HarborCore, tested): stale-while-revalidate, a cancelled load
+  restores the previous phase, a failed revalidation shows the error but keeps the value underneath.
+
+Untested / risks:
+- The toast panel is positioned from the active Space's metrics on `NSScreen.main`, not from the dock window's real
+  frame; with per-display Spaces it may sit at the wrong height on other displays.
+- `NSEvent.modifierFlags` at `applicationDidFinishLaunching` reflects keys held during launch on macOS; if Harbor is
+  started by launchd at login no key is held (expected).
+- The console bridge wraps `console.*` before page scripts run (`atDocumentStart`); pages that replace `console`
+  themselves bypass it.
