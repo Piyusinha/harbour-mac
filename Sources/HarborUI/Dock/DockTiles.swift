@@ -168,26 +168,31 @@ private struct StatusPillPlacement: ViewModifier {
     let iconSize: Double
     let position: DockPosition
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
         let gap = CGFloat(DockStatusPillMetrics(iconSize: iconSize).gap)
         switch position {
         case .bottom:
             content.overlay(alignment: .top) {
-                pill.alignmentGuide(.top) { $0[.bottom] + gap }
+                pill(alignment: .center).alignmentGuide(.top) { $0[.bottom] + gap }
             }
         case .left:
             content.overlay(alignment: .trailing) {
-                pill.alignmentGuide(.trailing) { $0[.leading] - gap }
+                pill(alignment: .leading).alignmentGuide(.trailing) { $0[.leading] - gap }
             }
         case .right:
             content.overlay(alignment: .leading) {
-                pill.alignmentGuide(.leading) { $0[.trailing] + gap }
+                pill(alignment: .trailing).alignmentGuide(.leading) { $0[.trailing] + gap }
             }
         }
     }
 
-    @ViewBuilder private var pill: some View {
-        if let status { DockStatusPill(status: status, iconSize: iconSize) }
+    /// The pill at its natural width, truncated past `maxWidth`: a fixed-width
+    /// slot proposes `maxWidth` and the capsule hugs the text inside it.
+    @ViewBuilder private func pill(alignment: Alignment) -> some View {
+        if let status {
+            DockStatusPill(status: status, iconSize: iconSize)
+                .frame(width: CGFloat(DockStatusPillMetrics(iconSize: iconSize).maxWidth), alignment: alignment)
+        }
     }
 }
 
@@ -211,11 +216,9 @@ struct DockStatusPill: View {
         .foregroundStyle(.white)
         .padding(.horizontal, CGFloat(m.horizontalPadding))
         .frame(height: CGFloat(m.height))
-        .frame(maxWidth: CGFloat(m.maxWidth))
         .background(Capsule().fill(status.tone.fill))
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
-        .fixedSize()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
