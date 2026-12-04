@@ -21,7 +21,7 @@ public enum WidgetLoadResult<Value> {
 /// Retry button reloads the extension, which runs the load again.
 ///
 /// ```swift
-/// WidgetLoader(id: context.size, load: { try await shelf.items() }) { items in
+/// WidgetLoader(id: context.size, loadValue: { try await shelf.items() }) { items in
 ///     ShelfView(items: items)
 /// }
 /// ```
