@@ -1,0 +1,17 @@
+{
+  "id": "com.example.battery",
+  "name": "Battery",
+  "version": "1.0.0",
+  "author": "Harbor Examples",
+  "description": "Battery level and time remaining. Written in the SwiftBar text format.",
+  "icon": "battery.75",
+  "runtime": "script",
+  "entry": "battery.sh",
+  "permissions": ["runScript"],
+  "widgets": [
+    { "kind": "battery", "name": "Battery", "sizes": ["S", "M"], "defaultSize": "S", "refreshInterval": 120 }
+  ],
+  "settings": [
+    { "key": "lowThreshold", "label": "Warn below (%)", "type": "number", "default": 20 }
+  ]
+}

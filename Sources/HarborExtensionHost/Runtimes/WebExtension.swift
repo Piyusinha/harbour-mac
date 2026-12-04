@@ -41,8 +41,7 @@ final class WebExtension: HarborExtension {
 
     func makeWidgetView(kind: String, context: WidgetContext) -> AnyView? {
         guard manifest.widget(kind: kind) != nil, let ctx = self.context else { return nil }
-        var config = ctx.settings
-        context.instance.configuration.forEach { config[$0.key] = $0.value }
+        let config = ExtensionPolicy.resolvedConfiguration(manifest: manifest, settings: ctx.settings, instance: context.instance.configuration)
         let storage = (ctx.storage as? FileKeyValueStore).map { store in
             Dictionary(uniqueKeysWithValues: store.allKeys.compactMap { k in store.value(forKey: k).map { (k, $0) } })
         } ?? [:]

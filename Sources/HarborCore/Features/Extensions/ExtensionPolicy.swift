@@ -83,6 +83,16 @@ public enum ExtensionPolicy {
         }
     }
 
+    /// Manifest defaults, overridden by the user's extension settings, overridden
+    /// by per-widget configuration.
+    public static func resolvedConfiguration(manifest: ExtensionManifest, settings: [String: JSONValue], instance: [String: JSONValue]) -> [String: JSONValue] {
+        var out: [String: JSONValue] = [:]
+        for f in manifest.settings { if let d = f.defaultValue { out[f.key] = d } }
+        settings.forEach { out[$0.key] = $0.value }
+        instance.forEach { out[$0.key] = $0.value }
+        return out
+    }
+
     /// Environment passed to script extensions.
     public static func scriptEnvironment(manifest: ExtensionManifest, size: WidgetSize, tone: WidgetTone, kind: String,
                                          configuration: [String: JSONValue], supportDirectory: String, hostVersion: SemanticVersion,

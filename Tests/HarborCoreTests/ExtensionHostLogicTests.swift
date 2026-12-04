@@ -131,6 +131,18 @@ final class ExtensionHostLogicTests: XCTestCase {
         XCTAssertTrue(env["PATH"]!.hasPrefix("/opt/homebrew/bin"))
     }
 
+    func testResolvedConfigurationPrecedence() {
+        var m = manifest([.runScript])
+        m.settings = [ConfigField(key: "a", label: "A", type: .text, defaultValue: "default"),
+                      ConfigField(key: "b", label: "B", type: .number, defaultValue: 1),
+                      ConfigField(key: "c", label: "C", type: .toggle)]
+        let c = ExtensionPolicy.resolvedConfiguration(manifest: m, settings: ["b": 2, "x": "s"], instance: ["a": "inst"])
+        XCTAssertEqual(c["a"], "inst")
+        XCTAssertEqual(c["b"], 2)
+        XCTAssertEqual(c["x"], "s")
+        XCTAssertNil(c["c"])
+    }
+
     func testWebBridgeMessages() {
         XCTAssertEqual(WebBridgeMessage.parse(["type": "setBadge", "value": "3"]), .setBadge("3", bundleID: nil))
         XCTAssertEqual(WebBridgeMessage.parse(["type": "setProgress", "value": 2.0, "bundleID": "com.a"]), .setProgress(1, bundleID: "com.a"))

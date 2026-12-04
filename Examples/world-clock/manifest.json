@@ -1,0 +1,18 @@
+{
+  "id": "com.example.world-clock",
+  "name": "World Clock",
+  "version": "1.0.0",
+  "author": "Harbor Examples",
+  "description": "Three cities at a glance. A web widget using the window.harbor bridge.",
+  "icon": "globe.europe.africa",
+  "runtime": "web",
+  "entry": "index.html",
+  "permissions": [],
+  "widgets": [
+    { "kind": "cities", "name": "World Clock", "sizes": ["M", "L"], "defaultSize": "M" }
+  ],
+  "settings": [
+    { "key": "cities", "label": "Cities (Name=Time/Zone, comma separated)", "type": "text",
+      "default": "Lisbon=Europe/Lisbon, Tokyo=Asia/Tokyo, New York=America/New_York" }
+  ]
+}

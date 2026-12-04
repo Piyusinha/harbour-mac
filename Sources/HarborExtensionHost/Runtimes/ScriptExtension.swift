@@ -55,9 +55,8 @@ final class ScriptExtension: HarborExtension {
             }, refreshInterval: max(1, contribution.refreshInterval ?? 60))
             models[context.instanceID] = model
         }
-        var config = context.extensionContext.settings
-        context.instance.configuration.forEach { config[$0.key] = $0.value }
-        model.configuration = config
+        model.configuration = ExtensionPolicy.resolvedConfiguration(manifest: manifest, settings: context.extensionContext.settings,
+                                                                    instance: context.instance.configuration)
         return AnyView(ScriptWidgetView(model: model, size: context.size, openURL: { [weak self] url in self?.context?.open(url) }))
     }
 }

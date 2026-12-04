@@ -1,0 +1,17 @@
+{
+  "id": "com.example.hello-native",
+  "name": "Hello (native)",
+  "version": "1.0.0",
+  "author": "Harbor Examples",
+  "description": "Template for a compiled SwiftUI extension. Run build.sh first.",
+  "icon": "swift",
+  "runtime": "native",
+  "entry": "HelloWidget.bundle",
+  "permissions": [],
+  "widgets": [
+    { "kind": "hello", "name": "Hello", "sizes": ["S", "M"], "defaultSize": "S" }
+  ],
+  "settings": [
+    { "key": "name", "label": "Name", "type": "text", "default": "Harbor" }
+  ]
+}

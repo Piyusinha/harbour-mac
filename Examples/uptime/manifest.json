@@ -1,0 +1,14 @@
+{
+  "id": "com.example.uptime",
+  "name": "Uptime",
+  "version": "1.0.0",
+  "author": "Harbor Examples",
+  "description": "How long your Mac has been up, with load average. A JSON script widget.",
+  "icon": "clock.arrow.circlepath",
+  "runtime": "script",
+  "entry": "uptime.sh",
+  "permissions": ["runScript"],
+  "widgets": [
+    { "kind": "uptime", "name": "Uptime", "sizes": ["S", "M", "L"], "defaultSize": "S", "refreshInterval": 60 }
+  ]
+}
