@@ -183,3 +183,31 @@ Fixes:
 3. The quarantine error tells the user to use "Allow Downloaded Bundle…", which didn't exist:
    the extension detail page now shows that button (with a confirmation that native extensions
    get full access) when `needsDownloadApproval` is true, calling `allowDownloadedBundle`.
+
+## Final review Z1
+
+Pre-build compile review of `HarborUI`, `HarborApp` and `HarborDesign` (focus: the last ~40
+commits — keyboard focus, VoiceOver actions, Reduce Motion, status pills) against the real
+macOS 14/26 SDK, not the stubs. Checked and correct as written: `onKeyPress(phases:action:)` /
+`onKeyPress(keys:phases:action:)` returning `KeyPress.Result`, `KeyEquivalent` as a dictionary
+key and in `switch` (`.delete`, `.deleteForward`, `.escape`), `KeyPress.modifiers`/`.characters`,
+`focusable(_:)` + `focused(_:equals:)` with `FocusState<…>.Binding`, `focusEffectDisabled()`
+(14), `onExitCommand(perform:)`, `accessibilityAction(_:_:)`, `accessibilityAction(named:_:)`,
+`accessibilityActions { }` (13), `accessibilityElement(children:)`, `accessibilityAddTraits`
+with `cond ? .isSelected : []`, `accessibilitySortPriority`, `NSAccessibility.post(element:
+notification:userInfo:)` with `.announcement`/`.priority`, `NSWorkspace.accessibilityDisplay
+Should…` + `accessibilityDisplayOptionsDidChangeNotification` on the workspace centre,
+`NSRunningApplication.activate(options: [])`, `NSResponder.cancelOperation(_:)`,
+`setAccessibilityRole(.toolbar)`, `onChange(of:initial:_:)` two-parameter forms,
+`TimelineView(.animation(minimumInterval:paused:))`, `LabeledContent(_:value:)`, `glassEffect`
+still guarded by `#if compiler(>=6.2)` + `#available(macOS 26.0, *)`. No macOS 15+ API is used
+unguarded; the matching stubs already had the SDK's signatures, so no stub changes.
+
+Fixes:
+
+1. `WallpaperTintObserver.check` — the main-queue hop inside the background sample captured the
+   outer closure's `weak var self` ("reference to captured var 'self' in concurrently-executing
+   code", an error in Swift 6 mode); the inner closure now takes its own `[weak self]`.
+
+Left as is: `NSApp.activate(ignoringOtherApps:)` (deprecation warning only, see above — kept until
+`NSApp.activate()` is verified on a Mac to bring windows forward from the accessory state).

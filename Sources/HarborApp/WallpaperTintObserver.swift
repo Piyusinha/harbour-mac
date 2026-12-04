@@ -87,7 +87,7 @@ final class WallpaperTintObserver {
         let edge = store.behaviour.position
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let results = stale.map { key in (key, WallpaperSampler.sample(imageAt: key.imagePath, edge: edge)) }
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, token == self.generation else { return }
                     for (key, color) in results { self.cache.store(key, color: color) }
