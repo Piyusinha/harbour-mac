@@ -8,7 +8,7 @@ import HarborPlatform
 /// third-party widgets.
 @MainActor
 public final class BuiltinWidgetsExtension: HarborExtension {
-    public static let extensionID = BuiltinWidget.extensionID
+    public nonisolated static let extensionID = BuiltinWidget.extensionID
 
     public let manifest: ExtensionManifest = BuiltinWidgetsExtension.makeManifest()
 
@@ -152,7 +152,7 @@ public final class BuiltinWidgetsExtension: HarborExtension {
 
     // MARK: - Manifest
 
-    static func makeManifest() -> ExtensionManifest {
+    nonisolated static func makeManifest() -> ExtensionManifest {
         let widgets: [WidgetContribution] = BuiltinWidget.allCases.map { w in
             WidgetContribution(kind: w.kind, name: w.displayName, summary: w.summary, symbolName: w.symbolName,
                                sizes: w.supportedSizes, defaultSize: w.defaultSize, refreshInterval: nil, variants: variants(for: w))
@@ -189,7 +189,7 @@ public final class BuiltinWidgetsExtension: HarborExtension {
             ])
     }
 
-    private static func variants(for w: BuiltinWidget) -> [String]? {
+    nonisolated private static func variants(for w: BuiltinWidget) -> [String]? {
         switch w {
         case .analogClock, .digitalClock: return ["analog", "digital"]
         case .systemStats: return StatsMetric.allCases.map(\.rawValue)

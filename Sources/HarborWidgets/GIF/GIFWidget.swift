@@ -32,13 +32,13 @@ struct DecodedAnimation {
     }
 
     private static func frameDelay(source: CGImageSource, index: Int) -> TimeInterval {
-        guard let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] else { return 0.1 }
-        let containers: [(CFString, CFString, CFString)] = [
-            (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
-            (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [String: Any] else { return 0.1 }
+        let containers: [(String, String, String)] = [
+            (kCGImagePropertyGIFDictionary as String, kCGImagePropertyGIFUnclampedDelayTime as String, kCGImagePropertyGIFDelayTime as String),
+            (kCGImagePropertyPNGDictionary as String, kCGImagePropertyAPNGUnclampedDelayTime as String, kCGImagePropertyAPNGDelayTime as String),
         ]
         for (dictKey, unclamped, clamped) in containers {
-            if let dict = props[dictKey] as? [CFString: Any] {
+            if let dict = props[dictKey] as? [String: Any] {
                 let d = (dict[unclamped] as? Double) ?? (dict[clamped] as? Double) ?? 0.1
                 // Browsers treat very small delays as 0.1 s; do the same.
                 return d < 0.02 ? 0.1 : d
@@ -63,6 +63,8 @@ final class GIFModel: ObservableObject {
     @Published private(set) var animation: DecodedAnimation?
     @Published private(set) var error: String?
     @Published private(set) var path: String?
+    /// Animation clock origin, stable across view re-creation.
+    let startDate = Date()
     private let storage: KeyValueStoring
     private let storageKey: String
 
@@ -103,7 +105,6 @@ final class GIFModel: ObservableObject {
 struct GIFWidget: View {
     @StateObject private var model: GIFModel
     @Environment(\.harborWidget) private var info
-    private let start = Date()
 
     init(context: WidgetContext) {
         _model = StateObject(wrappedValue: GIFModel(instanceID: context.instanceID,
@@ -116,7 +117,7 @@ struct GIFWidget: View {
         WidgetCanvas { ref in
             if let anim = model.animation {
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: info.reduceMotion || anim.frames.count < 2)) { tl in
-                    let i = anim.frameIndex(at: tl.date.timeIntervalSince(start))
+                    let i = anim.frameIndex(at: tl.date.timeIntervalSince(model.startDate))
                     Image(decorative: anim.frames[i], scale: 1)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -138,6 +139,6 @@ struct GIFWidget: View {
                 .accessibilityLabel("Choose a GIF or image")
             }
         }
-        .widgetPhase(model.error.map { .error($0) } ?? .ready)
+        .widgetPhase(model.error.map { WidgetPhase.error($0) } ?? WidgetPhase.ready)
     }
 }

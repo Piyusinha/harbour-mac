@@ -79,6 +79,8 @@ struct WidgetCanvas<Content: View>: View {
             .scaleEffect(s, anchor: .topLeading)
             .frame(width: actualW, height: actualH, alignment: .topLeading)
             .clipShape(RoundedRectangle(cornerRadius: CGFloat(info.metrics.cornerRadius), style: .continuous))
+            // We apply the design's own insets, so ask the host not to pad.
+            .widgetContentMarginsDisabled()
     }
 }
 
