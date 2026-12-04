@@ -14,12 +14,14 @@ import HarborSDK
 ///   (and the user granted) `network` for those hosts.
 /// - The page talks to Harbor only through `window.harbor` (postMessage bridge).
 @MainActor
-final class WebExtension: HarborExtension {
+final class WebExtension: HarborExtension, MonitoredExtension {
     let manifest: ExtensionManifest
     let folder: URL
     let entryURL: URL
     private(set) var context: ExtensionContext?
     private var ruleList: WKContentRuleList?
+    /// Console messages and content-process crashes go here (set by the registry).
+    var monitor: ExtensionMonitor?
 
     init(manifest: ExtensionManifest, folder: URL) throws {
         guard let url = ExtensionPaths.entryURL(folder: folder, entry: manifest.entry),
@@ -46,7 +48,7 @@ final class WebExtension: HarborExtension {
             Dictionary(uniqueKeysWithValues: store.allKeys.compactMap { k in store.value(forKey: k).map { (k, $0) } })
         } ?? [:]
         return AnyView(WebWidgetView(entryURL: entryURL, folder: folder, kind: kind, size: context.size, configuration: config,
-                                     storage: storage, ruleList: ruleList, extensionContext: ctx))
+                                     storage: storage, ruleList: ruleList, extensionContext: ctx, monitor: monitor))
     }
 
     /// Blocks all http(s)/ws(s) loads except the allowed hosts.
@@ -78,15 +80,21 @@ struct WebWidgetView: View {
     let storage: [String: JSONValue]
     let ruleList: WKContentRuleList?
     let extensionContext: ExtensionContext
+    let monitor: ExtensionMonitor?
 
     @Environment(\.harborWidget) private var render
     @State private var phase: WidgetPhase = .loading
     @State private var badge: String?
 
     var body: some View {
-        WebWidgetRepresentable(entryURL: entryURL, folder: folder, info: bridgeInfo, ruleList: ruleList) { message in
+        WebWidgetRepresentable(entryURL: entryURL, folder: folder, info: bridgeInfo, ruleList: ruleList, onMessage: { message in
             handle(message)
-        }
+        }, onProcessTerminated: {
+            // WebKit's content process died (crash, memory, hang). It counts towards
+            // "Stopped responding 3×"; the coordinator reloads the page.
+            phase = .error("The page stopped responding")
+            monitor?.failure(.webContentTerminated, "The web content process was terminated")
+        })
         .widgetPhase(phase)
         .widgetBadge(badge)
         .widgetContentMarginsDisabled()
@@ -118,6 +126,8 @@ struct WebWidgetView: View {
             if let url = URL(string: s) { extensionContext.open(url) }
         case .log(let m):
             extensionContext.logger.info(m, category: "web")
+        case .console(let level, let m):
+            monitor?.log(level, source: .console, m)
         case .phase(let p):
             switch p {
             case .ready: phase = .ready
@@ -137,6 +147,7 @@ struct WebWidgetRepresentable: NSViewRepresentable {
     let info: [String: JSONValue]
     let ruleList: WKContentRuleList?
     let onMessage: (WebBridgeMessage) -> Void
+    var onProcessTerminated: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(folder: folder, onMessage: onMessage) }
 
@@ -155,12 +166,14 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         webView.allowsMagnification = false
         webView.allowsBackForwardNavigationGestures = false
         context.coordinator.lastInfo = info
+        context.coordinator.onProcessTerminated = onProcessTerminated
         webView.loadFileURL(entryURL, allowingReadAccessTo: folder)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onMessage = onMessage
+        context.coordinator.onProcessTerminated = onProcessTerminated
         guard context.coordinator.lastInfo != info else { return }
         context.coordinator.lastInfo = info
         webView.evaluateJavaScript("window.harbor && window.harbor._update(\(Self.json(info)));", completionHandler: nil)
@@ -185,6 +198,29 @@ struct WebWidgetRepresentable: NSViewRepresentable {
             try { window.webkit.messageHandlers.harbor.postMessage(m); } catch (e) {}
           };
           const listeners = [];
+          // console.* / uncaught errors → the developer log panel (at most 100 lines a second).
+          const fmt = (a) => {
+            if (typeof a === 'string') return a;
+            if (a instanceof Error) return a.stack || String(a);
+            try { return JSON.stringify(a); } catch (e) { return String(a); }
+          };
+          let budget = 100, budgetStart = Date.now();
+          const forward = (level, args) => {
+            const now = Date.now();
+            if (now - budgetStart > 1000) { budget = 100; budgetStart = now; }
+            if (budget <= 0) return;
+            budget -= 1;
+            try { post({ type: 'console', level: level, message: Array.prototype.map.call(args, fmt).join(' ') }); } catch (e) {}
+          };
+          ['log', 'info', 'warn', 'error', 'debug'].forEach((m) => {
+            const original = (console[m] || console.log || function () {}).bind(console);
+            console[m] = function () { forward(m, arguments); original.apply(null, arguments); };
+          });
+          window.addEventListener('error', (e) => {
+            const where = e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '';
+            forward('error', [(e.message || 'Script error') + where]);
+          });
+          window.addEventListener('unhandledrejection', (e) => forward('error', ['Unhandled promise rejection: ' + fmt(e.reason)]));
           const init = \(json(info));
           const applyData = (i) => {
             const d = document.documentElement;
@@ -217,6 +253,7 @@ struct WebWidgetRepresentable: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         let folder: URL
         var onMessage: (WebBridgeMessage) -> Void
+        var onProcessTerminated: () -> Void = {}
         var lastInfo: [String: JSONValue] = [:]
 
         init(folder: URL, onMessage: @escaping (WebBridgeMessage) -> Void) {
@@ -250,6 +287,15 @@ struct WebWidgetRepresentable: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             DispatchQueue.main.async { self.onMessage(.phase(.error(error.localizedDescription))) }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            DispatchQueue.main.async {
+                self.onProcessTerminated()
+                // Try again; if it keeps dying the registry turns the extension off,
+                // which replaces this view.
+                webView.reload()
+            }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

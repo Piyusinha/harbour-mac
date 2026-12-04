@@ -13,16 +13,49 @@ import HarborCore
 @MainActor
 final class CrashWatchdog {
     private let markerURL: URL
+    private let crashCountURL: URL
     private let logger: HarborLogger
     private var guardian: Process?
+    private var stableTimer: Timer?
 
     init(directory: URL, logger: HarborLogger) {
         markerURL = directory.appendingPathComponent("running.marker")
+        crashCountURL = directory.appendingPathComponent("crash-count")
         self.logger = logger
     }
 
     /// True if the previous session ended without `markCleanExit()`.
     var previousSessionCrashed: Bool { FileManager.default.fileExists(atPath: markerURL.path) }
+
+    /// Unclean exits in a row, including the previous session. Call once at
+    /// launch, before `markRunning()`; it stores the new count. The count goes
+    /// back to zero after a clean exit or `SafeModePolicy.stableUptime` of uptime.
+    func recordLaunch() -> Int {
+        let previous = SafeModePolicy.parseCount(try? String(contentsOf: crashCountURL, encoding: .utf8))
+        let count = SafeModePolicy.consecutiveCrashes(previous: previous, previousSessionCrashed: previousSessionCrashed)
+        writeCrashCount(count)
+        if count > 0 {
+            let t = Timer(timeInterval: SafeModePolicy.stableUptime, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.resetCrashCount() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            stableTimer = t
+        }
+        return count
+    }
+
+    /// Forget earlier crashes (stable session, clean exit, or "Restart Normally").
+    func resetCrashCount() {
+        stableTimer?.invalidate()
+        stableTimer = nil
+        try? FileManager.default.removeItem(at: crashCountURL)
+    }
+
+    private func writeCrashCount(_ count: Int) {
+        if count == 0 { try? FileManager.default.removeItem(at: crashCountURL); return }
+        try? FileManager.default.createDirectory(at: crashCountURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? "\(count)".write(to: crashCountURL, atomically: true, encoding: .utf8)
+    }
 
     func markRunning() {
         let pid = ProcessInfo.processInfo.processIdentifier
@@ -33,6 +66,7 @@ final class CrashWatchdog {
 
     func markCleanExit() {
         try? FileManager.default.removeItem(at: markerURL)
+        resetCrashCount()
         guardian?.terminate()
     }
 

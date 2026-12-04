@@ -25,6 +25,13 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     @Published public private(set) var reloadGeneration: [String: Int] = [:]
     /// Example extensions shipped with Harbor (Discover tab).
     @Published public private(set) var examples: [DiscoveredExtension] = []
+    /// Set for a Safe Mode session: folder extensions are paused (see `SafeModePolicy`).
+    @Published public private(set) var safeModeReason: SafeModeReason?
+
+    /// Per-extension log lines and reload toasts (developer mode).
+    public let diagnostics = ExtensionDiagnostics()
+    /// Called when the user leaves Safe Mode (e.g. reset the crash counter).
+    public var safeModeEnded: (() -> Void)?
 
     public weak var hostDelegate: ExtensionHostDelegate?
 
@@ -85,6 +92,8 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     private var pendingChangedPaths = Set<String>()
     private var reloadDebounce: Task<Void, Never>?
     private var notificationsAuthorized: Bool?
+    private let failurePolicy = ExtensionFailurePolicy.standard
+    private lazy var logTap = ExtensionLogTap(diagnostics: diagnostics)
 
     public init(services: ExtensionServices, logger: HarborLogger, supportDirectory: URL, hostVersion: SemanticVersion,
                 stateProvider: @escaping (String) -> ExtensionUserState,
@@ -153,9 +162,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
 
     public func setEnabled(_ id: String, _ enabled: Bool) async {
         guard entries[id] != nil else { return }
-        var s = effectiveState(id)
-        s.isEnabled = enabled
-        stateWriter(id, s)
+        stateWriter(id, ExtensionFailurePolicy.userSetEnabled(enabled, effectiveState(id)))
         loadErrors[id] = nil
         refreshRecords()
         await syncActivation(id)
@@ -228,6 +235,8 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     /// Stops and restarts an extension, re-reading its folder.
     public func reload(_ id: String) async {
         guard let e = entries[id] else { return }
+        let started = Date()
+        defer { if developerMode { reportReload(id, started: started) } }
         deactivateNow(id)
         loadErrors[id] = nil
         if let folder = e.source.folderURL {
@@ -309,7 +318,9 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
             let status = records.first { $0.id == instance.extensionID }?.status ?? .disabled
             switch status {
             case .disabled:
-                return .unavailable(title: entry.manifest.name, message: "Extension is off", symbol: "power", canRetry: false)
+                let paused = isPausedBySafeMode(instance.extensionID)
+                return .unavailable(title: entry.manifest.name, message: paused ? "Paused (Safe Mode)" : "Extension is off",
+                                    symbol: paused ? "pause.circle" : "power", canRetry: false)
             case .needsPermission:
                 return .unavailable(title: entry.manifest.name, message: "Needs permission", symbol: "hand.raised", canRetry: false)
             case .incompatible(let why), .error(let why):
@@ -389,6 +400,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
 
     private func status(_ id: String) -> ExtensionStatus {
         guard let e = entries[id] else { return .error("Not found") }
+        if isPausedBySafeMode(id) { return .disabled }
         return resolver.status(for: e.manifest, state: effectiveState(id), latestVersion: latestVersions[id], loadError: loadErrors[id])
     }
 
@@ -405,6 +417,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         defer { activating.remove(id) }
         do {
             let instance = try makeInstance(entry)
+            (instance as? MonitoredExtension)?.monitor = makeMonitor(id)
             let context = makeContext(entry)
             try await instance.activate(context: context)
             // The user may have disabled it while it was starting.
@@ -413,8 +426,11 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
             loadErrors[id] = nil
             logger.info("Activated \(id)", category: "extensions")
         } catch {
-            loadErrors[id] = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            loadErrors[id] = message
             logger.error("Failed to activate \(id): \(error)", category: "extensions")
+            diagnostics.append(id, level: .error, source: .logger, message: "Couldn't start: \(message)")
+            recordFailure(id, kind: .activation, message: message)
         }
         reloadGeneration[id, default: 0] += 1
         refreshRecords()
@@ -471,9 +487,86 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         let support = dataDirectory.appendingPathComponent(ExtensionPaths.folderName(for: id), isDirectory: true)
         try? fileManager.createDirectory(at: support, withIntermediateDirectories: true)
         let storage = FileKeyValueStore(fileURL: support.appendingPathComponent("storage.json"))
-        return ExtensionContext(manifest: entry.manifest, logger: ScopedLogger(base: logger, extensionID: id), storage: storage, services: gated,
+        return ExtensionContext(manifest: entry.manifest, logger: ScopedLogger(base: logger, extensionID: id, tap: logTap), storage: storage, services: gated,
                                 supportDirectory: support, bundleDirectory: entry.source.folderURL, settings: state.settings,
                                 grantedPermissions: state.grantedPermissions, host: self)
+    }
+
+    // MARK: - Health: failures, Safe Mode, reload toasts
+
+    /// Counts a failure (activation error, script timeout/crash, web content
+    /// process crash). Three within five minutes turn a folder extension off
+    /// ("Stopped responding 3×"). In developer mode failures are only logged,
+    /// so iterating on a broken extension doesn't get it switched off.
+    func recordFailure(_ id: String, kind: ExtensionFailureKind, message: String) {
+        guard let e = entries[id], ExtensionFailurePolicy.tracks(isBuiltin: e.source.isBuiltin) else { return }
+        logger.warning("\(id): \(kind.title): \(message)", category: "extensions")
+        guard !developerMode else { return }
+        let outcome = failurePolicy.recording(failureAt: Date(), in: effectiveState(id))
+        stateWriter(id, outcome.state)
+        if outcome.didStop {
+            logger.error("\(id) stopped responding \(outcome.count) times; turned it off", category: "extensions")
+            diagnostics.append(id, level: .error, source: .logger, message: failurePolicy.stoppedNote)
+            deactivateNow(id)
+            diagnostics.show(ExtensionToast(extensionID: id, extensionName: e.manifest.name, outcome: .stopped(failurePolicy.stoppedStatus)))
+        }
+        refreshRecords()
+    }
+
+    /// Turns an extension Harbor stopped back on, forgetting its failures.
+    public func reenable(_ id: String) async {
+        guard entries[id] != nil else { return }
+        stateWriter(id, ExtensionFailurePolicy.reenabled(effectiveState(id)))
+        loadErrors[id] = nil
+        refreshRecords()
+        await syncActivation(id)
+    }
+
+    /// Starts a Safe Mode session: folder extensions stop and stay paused until
+    /// `exitSafeMode()`. Nothing is persisted. Call before `discover()`.
+    public func enterSafeMode(_ reason: SafeModeReason) {
+        safeModeReason = reason
+        logger.warning("Safe Mode (\(reason)): extensions from the Extensions folder are paused", category: "extensions")
+        for id in Array(active.keys) where isPausedBySafeMode(id) { deactivateNow(id) }
+        refreshRecords()
+    }
+
+    /// Leaves Safe Mode and starts every enabled extension.
+    public func exitSafeMode() async {
+        guard safeModeReason != nil else { return }
+        safeModeReason = nil
+        safeModeEnded?()
+        refreshRecords()
+        for id in order { await syncActivation(id) }
+    }
+
+    private func isPausedBySafeMode(_ id: String) -> Bool {
+        guard safeModeReason != nil, let e = entries[id] else { return false }
+        return SafeModePolicy.pauses(isBuiltin: e.source.isBuiltin)
+    }
+
+    private func makeMonitor(_ id: String) -> ExtensionMonitor {
+        ExtensionMonitor(extensionID: id, diagnostics: diagnostics) { [weak self] kind, message in
+            self?.recordFailure(id, kind: kind, message: message)
+        }
+    }
+
+    /// Developer-mode HUD after a reload: "Reloaded X in 0.9 s" or the error.
+    private func reportReload(_ id: String, started: Date) {
+        guard let e = entries[id], !isPausedBySafeMode(id) else { return }
+        let outcome: ExtensionToast.Outcome
+        switch status(id) {
+        case .enabled, .updateAvailable:
+            if let err = loadErrors[id] { outcome = .failed(err) } else { outcome = .reloaded(duration: Date().timeIntervalSince(started)) }
+        case .error(let why), .incompatible(let why):
+            outcome = .failed(why)
+        case .disabled, .needsPermission:
+            return
+        }
+        let toast = ExtensionToast(extensionID: id, extensionName: e.manifest.name, outcome: outcome)
+        diagnostics.append(id, level: toast.isError ? .error : .info, source: .logger,
+                           message: [toast.title, toast.detail].compactMap { $0 }.joined(separator: ": "))
+        diagnostics.show(toast)
     }
 
     // MARK: - Records
@@ -486,6 +579,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
                                          issues: e.issues.filter { $0.severity == .warning }, isActive: active[id] != nil,
                                          missingPermissions: resolver.missingPermissions(e.manifest, state: state), userState: state)
             record.isTrustedBuiltin = e.source.isBuiltin && e.enabledByDefault
+            record.isPausedBySafeMode = isPausedBySafeMode(id)
             return record
         }
     }
@@ -549,7 +643,11 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
 struct ScopedLogger: HarborLogger {
     let base: HarborLogger
     let extensionID: String
+    /// Also copies each line into the developer log panel.
+    var tap: ExtensionLogTap? = nil
     func log(_ level: LogLevel, _ message: @autoclosure () -> String, category: String) {
-        base.log(level, message(), category: "ext:" + extensionID)
+        let text = message()
+        base.log(level, text, category: "ext:" + extensionID)
+        tap?.record(extensionID, level: level, message: category == "harbor" ? text : "[\(category)] \(text)")
     }
 }

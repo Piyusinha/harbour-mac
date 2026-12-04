@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import HarborCore
 import HarborUI
+import HarborExtensionHost
 
 /// The menu bar item: quick access to editing, Spaces, presets, Settings and Quit.
 /// Quit always restores the system Dock, so this menu is also the escape hatch.
@@ -12,6 +13,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let windows: DockWindowManager
     private let auxiliary: AuxiliaryWindows
     private var cancellables = Set<AnyCancellable>()
+    /// For the Safe Mode item (set after init).
+    weak var registry: ExtensionRegistry?
 
     init(store: DockStore, windows: DockWindowManager, auxiliary: AuxiliaryWindows) {
         self.store = store
@@ -41,6 +44,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     // Rebuild every time so Spaces and states are current.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        addSafeModeItems(to: menu)
 
         if let error = store.lastError {
             let item = NSMenuItem(title: error, action: nil, keyEquivalent: "")
@@ -100,6 +104,21 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func toggleHidden() { windows.setHidden(!windows.hidden) }
     @objc private func newSpace() { store.addSpace(named: "Space \(store.settings.spaces.count + 1)") }
     @objc private func quit() { NSApp.terminate(nil) }
+
+    /// "Safe Mode — extensions paused" + Restart Normally, while in Safe Mode.
+    private func addSafeModeItems(to menu: NSMenu) {
+        guard registry?.safeModeReason != nil else { return }
+        let banner = NSMenuItem(title: SafeModePolicy.bannerTitle, action: nil, keyEquivalent: "")
+        banner.image = NSImage(systemSymbolName: "shield.lefthalf.filled", accessibilityDescription: nil)
+        menu.addItem(banner)
+        menu.addItem(action(SafeModePolicy.restartTitle, #selector(restartNormally)))
+        menu.addItem(.separator())
+    }
+
+    @objc private func restartNormally() {
+        guard let registry else { return }
+        Task { await registry.exitSafeMode() }
+    }
 
     @objc private func switchSpace(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? UUID { store.switchToSpace(id) }

@@ -23,8 +23,19 @@ enum ScriptRunner {
         }
     }
 
+    /// What a successful run printed.
+    struct Output {
+        var stdout: Data
+        /// Shown in the developer log panel (a script may write diagnostics here and still succeed).
+        var stderr: Data
+    }
+
     static func run(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10) async throws -> Data {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+        try await runCapturing(script: script, workingDirectory: workingDirectory, environment: environment, timeout: timeout).stdout
+    }
+
+    static func runCapturing(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10) async throws -> Output {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Output, Error>) in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
                 if FileManager.default.isExecutableFile(atPath: script.path) {
@@ -70,7 +81,7 @@ enum ScriptRunner {
                 } else if process.terminationStatus != 0 && outData.isEmpty {
                     continuation.resume(throwing: Failure.exit(process.terminationStatus, String(data: errData.value, encoding: .utf8) ?? ""))
                 } else {
-                    continuation.resume(returning: outData)
+                    continuation.resume(returning: Output(stdout: outData, stderr: errData.value))
                 }
             }
         }

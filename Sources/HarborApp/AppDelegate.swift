@@ -1,6 +1,7 @@
 import AppKit
 import HarborCore
 import HarborPlatform
+import HarborExtensionHost
 
 /// App lifecycle: builds the container, hides/restores the system Dock,
 /// creates dock windows and the menu bar item, and shows onboarding once.
@@ -11,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var auxiliary: AuxiliaryWindows?
     private var statusMenu: StatusMenuController?
     private var watchdog: CrashWatchdog?
+    private var toasts: ExtensionToastController?
     private var systemAppearance: SystemAppearanceObserver?
     private var hotKeys: GlobalHotKeyController?
     private var signalSources: [DispatchSourceSignal] = []
@@ -27,6 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             container.logger.warning("Previous session did not exit cleanly; restoring the system Dock", category: "app")
         }
         (container.services.systemDock as? SystemDockController)?.restoreIfNeededAfterCrash()
+        // Safe Mode: ⇧ held at launch, or a crash loop. Pauses folder extensions for this session.
+        let crashes = watchdog.recordLaunch()
+        if let reason = SafeModePolicy.reason(shiftHeld: NSEvent.modifierFlags.contains(.shift), consecutiveCrashes: crashes) {
+            container.registry.enterSafeMode(reason)
+        }
+        container.registry.safeModeEnded = { [weak watchdog] in watchdog?.resetCrashCount() }
         watchdog.markRunning()
         self.watchdog = watchdog
         installSignalHandlers()
@@ -49,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.start()
         self.windows = windows
         statusMenu = StatusMenuController(store: store, windows: windows, auxiliary: auxiliary)
+        statusMenu?.registry = container.registry
+        toasts = ExtensionToastController(store: store, registry: container.registry)
 
         // 5. Global shortcuts (⌥⌘D, ⌥⇧⌘D), while enabled in Settings → Behaviour.
         let hotKeys = GlobalHotKeyController(service: container.hotKeys, store: store, windows: windows)

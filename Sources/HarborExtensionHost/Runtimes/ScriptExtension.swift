@@ -7,12 +7,14 @@ import HarborSDK
 /// declarative templates (see `ScriptWidgetView`). Inspired by BitBar/SwiftBar
 /// plug-ins (MIT) — independent implementation.
 @MainActor
-final class ScriptExtension: HarborExtension {
+final class ScriptExtension: HarborExtension, MonitoredExtension {
     let manifest: ExtensionManifest
     let folder: URL
     let scriptURL: URL
     let hostVersion: SemanticVersion
     private(set) var context: ExtensionContext?
+    /// Failure and stderr reporting (set by the registry).
+    var monitor: ExtensionMonitor?
     private var models: [UUID: ScriptWidgetModel] = [:]
 
     init(manifest: ExtensionManifest, folder: URL, hostVersion: SemanticVersion) throws {
@@ -50,8 +52,22 @@ final class ScriptExtension: HarborExtension {
                 let env = ExtensionPolicy.scriptEnvironment(manifest: self.manifest, size: size, tone: tone, kind: kind, configuration: config,
                                                             supportDirectory: ctx.supportDirectory.path, hostVersion: self.hostVersion,
                                                             base: ProcessInfo.processInfo.environment)
-                let data = try await ScriptRunner.run(script: self.scriptURL, workingDirectory: self.folder, environment: env)
-                return try ScriptOutputParser.parse(data)
+                let output: ScriptRunner.Output
+                do {
+                    output = try await ScriptRunner.runCapturing(script: self.scriptURL, workingDirectory: self.folder, environment: env)
+                } catch let failure as ScriptRunner.Failure {
+                    // Timeouts and crashes count towards "Stopped responding 3×".
+                    let message = failure.errorDescription ?? "\(failure)"
+                    switch failure {
+                    case .timedOut: self.monitor?.failure(.scriptTimeout, message)
+                    case .exit, .launch: self.monitor?.failure(.scriptCrash, message)
+                    }
+                    throw failure
+                }
+                if !output.stderr.isEmpty {
+                    self.monitor?.logLines(String(decoding: output.stderr.prefix(16_384), as: UTF8.self), level: .warning, source: .stderr)
+                }
+                return try ScriptOutputParser.parse(output.stdout)
             }, refreshInterval: max(1, contribution.refreshInterval ?? 60))
             models[context.instanceID] = model
         }

@@ -29,6 +29,10 @@ public struct ExtensionRecord: Identifiable, Hashable {
     public var userState: ExtensionUserState
     /// Built-ins that ship enabled get their declared permissions implicitly.
     public var isTrustedBuiltin: Bool = false
+    /// Folder extension paused for this Safe Mode session (its own state is untouched).
+    public var isPausedBySafeMode: Bool = false
+    /// Harbor turned it off after repeated failures ("Stopped responding 3×").
+    public var stoppedResponding: Bool { userState.stoppedResponding && !userState.isEnabled }
 
     public var id: String { manifest.id }
     public var isEnabled: Bool { userState.isEnabled }

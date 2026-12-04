@@ -49,6 +49,11 @@ public struct ExtensionsSettingsView: View {
 
     private var list: some View {
         Form {
+            if let reason = registry.safeModeReason {
+                Section {
+                    SafeModeBanner(reason: reason) { Task { await registry.exitSafeMode() } }
+                }
+            }
             Section {
                 HStack {
                     ExtensionsTabBar(selection: $tab, updateCount: updateCount)
@@ -123,7 +128,8 @@ public struct ExtensionsSettingsView: View {
     }
 
     private func row(_ r: ExtensionRecord) -> some View {
-        let action = r.status.rowAction(isBuiltin: r.source.isBuiltin, isEnabled: r.isEnabled)
+        let action = r.status.rowAction(isBuiltin: r.source.isBuiltin, isEnabled: r.isEnabled,
+                                        stoppedResponding: r.stoppedResponding, pausedBySafeMode: r.isPausedBySafeMode)
         return HStack(spacing: 12) {
             ExtensionIcon(manifest: r.manifest)
             VStack(alignment: .leading, spacing: 3) {
@@ -131,7 +137,8 @@ public struct ExtensionsSettingsView: View {
                     Text(r.manifest.name).font(.system(size: 14, weight: .semibold))
                     StatusPill(status: r.status)
                 }
-                Text(ExtensionRowNote.text(manifest: r.manifest, status: r.status, isBuiltin: r.source.isBuiltin, lastError: r.lastError))
+                Text(r.isPausedBySafeMode ? ExtensionRowNote.pausedBySafeMode
+                     : ExtensionRowNote.text(manifest: r.manifest, status: r.status, isBuiltin: r.source.isBuiltin, lastError: r.lastError))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 8)
@@ -152,7 +159,7 @@ public struct ExtensionsSettingsView: View {
         switch action {
         case .update: return .prominent
         case .retry: return .destructive
-        case .enable, .review, .open: return .plain
+        case .enable, .review, .open, .reenable: return .plain
         }
     }
 
@@ -162,6 +169,7 @@ public struct ExtensionsSettingsView: View {
         case .enable: toggle(r, true)
         case .review: permissionRequest = .init(kind: .enable(r))
         case .retry: Task { await registry.reload(r.id) }
+        case .reenable: Task { await registry.reenable(r.id) }
         case .update:
             let newer = registry.examples.first { ex in
                 guard let m = ex.manifest else { return false }
@@ -312,7 +320,16 @@ struct ExtensionDetailView: View {
                     .labelsHidden().toggleStyle(.switch)
                 }
                 if let summary = record.manifest.summary { Text(summary).foregroundStyle(.secondary) }
-                if let err = record.lastError {
+                if record.stoppedResponding {
+                    HStack {
+                        Label(ExtensionFailurePolicy.standard.stoppedNote, systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red)
+                        Spacer()
+                        Button(ExtensionRowAction.reenable.title) { Task { await registry.reenable(record.id) } }
+                    }
+                } else if record.isPausedBySafeMode {
+                    Label(ExtensionRowNote.pausedBySafeMode, systemImage: "pause.circle.fill").foregroundStyle(.orange)
+                }
+                if let err = record.lastError, !record.stoppedResponding {
                     Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
                 ForEach(record.issues, id: \.self) { issue in
@@ -365,6 +382,16 @@ struct ExtensionDetailView: View {
                     ExtensionConfigForm(fields: record.manifest.settings, values: record.userState.settings) { values in
                         registry.updateSettings(record.id, values)
                     }
+                }
+            }
+
+            if registry.developerMode || !registry.diagnostics.log(record.id).isEmpty {
+                Section {
+                    ExtensionLogPanel(diagnostics: registry.diagnostics, extensionID: record.id)
+                } header: {
+                    Text("Log")
+                } footer: {
+                    Text("Messages from the extension's logger, script stderr and web console.").font(.caption).foregroundStyle(.secondary)
                 }
             }
 

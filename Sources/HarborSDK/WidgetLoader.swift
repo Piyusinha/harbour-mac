@@ -20,6 +20,10 @@ public enum WidgetLoadResult<Value> {
 /// empty (`.empty("…")`) or error (the thrown error's description). The host's
 /// Retry button reloads the extension, which runs the load again.
 ///
+/// Stale-while-revalidate: when the load re-runs (`id` changed) after it has
+/// produced a value, the widget keeps showing that value instead of the
+/// loading spinner until the new result arrives (`WidgetLoadState` in HarborCore).
+///
 /// ```swift
 /// WidgetLoader(id: context.size, loadValue: { try await shelf.items() }) { items in
 ///     ShelfView(items: items)
@@ -30,8 +34,7 @@ public struct WidgetLoader<Value, Content: View>: View {
     private let load: @MainActor () async throws -> WidgetLoadResult<Value>
     private let content: (Value) -> Content
 
-    @State private var value: Value?
-    @State private var phase: WidgetPhase = .placeholder
+    @State private var state = WidgetLoadState<Value>()
 
     /// - Parameters:
     ///   - id: the load re-runs when this changes (e.g. the size or a setting).
@@ -53,34 +56,30 @@ public struct WidgetLoader<Value, Content: View>: View {
 
     public var body: some View {
         Group {
-            if let value {
+            if let value = state.value {
                 content(value)
             } else {
                 Color.clear
             }
         }
-        .widgetPhase(phase)
+        .widgetPhase(state.phase)
         .task(id: id) { await run() }
     }
 
     @MainActor private func run() async {
-        phase = .loading
+        state.begin()
         do {
             let result = try await load()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { state.cancel(); return }
             switch result {
-            case .value(let v):
-                value = v
-                phase = .ready
-            case .empty(let message):
-                value = nil
-                phase = .empty(message)
+            case .value(let v): state.succeed(v)
+            case .empty(let message): state.succeedEmpty(message)
             }
         } catch is CancellationError {
-            return
+            state.cancel()
         } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            phase = .error(message)
+            guard !Task.isCancelled else { state.cancel(); return }
+            state.fail((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
 }
