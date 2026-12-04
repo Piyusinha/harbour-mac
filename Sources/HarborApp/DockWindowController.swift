@@ -29,6 +29,13 @@ final class DockWindowController: NSObject {
     private var lastWindowCheck = Date.distantPast
     private var cachedFullScreen = false
     private var cachedOverlap = false
+    /// A context menu (or the menu bar item's menu) is open: keep the dock up,
+    /// like the system Dock, so an auto-hiding dock doesn't slide away under it.
+    private var menuTracking = false
+    /// A mouse press began on the dock (icon drag, reorder): keep taking events
+    /// until it ends, even if the pointer leaves the dock's regions meanwhile.
+    private var pressBeganInPanel = false
+    private var menuObservers: [NSObjectProtocol] = []
 
     var onOpenSettings: (() -> Void)?
     var onPresentGallery: (() -> Void)?
@@ -57,6 +64,18 @@ final class DockWindowController: NSObject {
         layoutPanel()
         observeStore()
         installMonitors()
+        observeMenus()
+    }
+
+    private func observeMenus() {
+        for (name, tracking) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            menuObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.menuTracking = tracking
+                    self?.evaluateAutoHide()
+                }
+            })
+        }
     }
 
     func show() { panel.orderFrontRegardless() }
@@ -74,6 +93,8 @@ final class DockWindowController: NSObject {
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors.removeAll()
         cancellables.removeAll()
+        menuObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        menuObservers.removeAll()
         panel.orderOut(nil)
     }
 
@@ -121,6 +142,14 @@ final class DockWindowController: NSObject {
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePointer() }
         }) { monitors.append(global) }
+        if let presses = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp], handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if event.type == .leftMouseDown { self.pressBeganInPanel = event.window === self.panel }
+                else { self.pressBeganInPanel = false; self.updatePointer() }
+            }
+            return event
+        }) { monitors.append(presses) }
         if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
             // Local monitors run on the main thread; the handler type isn't main-actor isolated.
             MainActor.assumeIsolated { self?.updatePointer() }
@@ -155,7 +184,8 @@ final class DockWindowController: NSObject {
 
     func updatePointer() {
         let p = NSEvent.mouseLocation
-        let inside = pointerInRegions(p)
+        if pressBeganInPanel && NSEvent.pressedMouseButtons & 1 == 0 { pressBeganInPanel = false }
+        let inside = pointerInRegions(p) || pressBeganInPanel
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         if bridge.pointerInside != inside { bridge.pointerInside = inside }
         evaluateAutoHide()
@@ -173,7 +203,7 @@ final class DockWindowController: NSObject {
         }
         let input = AutoHideInput(pointerOverDock: pointerInRegions(p), pointerAtEdge: zone.insetBy(dx: -1, dy: -1).contains(p),
                                   isFullScreen: cachedFullScreen, isOverlapped: cachedOverlap,
-                                  isPinnedOpen: pinnedOpen || store.isEditing)
+                                  isPinnedOpen: pinnedOpen || store.isEditing || menuTracking)
         let visible = autoHide.update(input, now: now)
         if bridge.isRevealed != visible { bridge.isRevealed = visible }
     }

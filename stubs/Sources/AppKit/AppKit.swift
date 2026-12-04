@@ -791,6 +791,8 @@ open class NSEvent: NSObject, NSCopying, NSCoding, @unchecked Sendable {
 
 @MainActor @preconcurrency
 open class NSMenu: NSObject, NSCopying, NSCoding {
+    public static let didBeginTrackingNotification = Notification.Name("NSMenuDidBeginTrackingNotification")
+    public static let didEndTrackingNotification = Notification.Name("NSMenuDidEndTrackingNotification")
     public init(title: String) {}
     public override convenience init() { self.init(title: "") }
     public required init(coder: NSCoder) {}
