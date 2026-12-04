@@ -213,7 +213,7 @@ public extension WidgetToneLegibility {
     static func backgrounds(tone: WidgetTone, accent: RGBAColor) -> [[RGBAColor]] {
         switch tone {
         case .light, .automatic:
-            return [[RGBAColor.white.withAlpha(0.96)], [RGBAColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 0.92)]]
+            return [[.white], [lightToneBottom]]
         case .dark:
             return [[RGBAColor(red: 0.17, green: 0.17, blue: 0.19)], [RGBAColor(red: 0.11, green: 0.11, blue: 0.12)]]
         case .glass:
@@ -222,6 +222,26 @@ public extension WidgetToneLegibility {
         case .colorful:
             let stops = colorfulStops(accent: accent)
             return [[stops.top], [stops.bottom]]
+        }
+    }
+
+    /// The Light tone's lower gradient stop. Both stops are opaque: at the
+    /// 92 % the design first used, a dark dock showing through dropped the
+    /// grey secondary text to 3.9:1.
+    static let lightToneBottom = RGBAColor(red: 0.95, green: 0.95, blue: 0.97)
+
+    /// Secondary (and primary) widget text colours per tone, as drawn by
+    /// `WidgetPalette` (HarborWidgets) and `WidgetRenderInfo.secondary` (SDK).
+    static func texts(tone: WidgetTone) -> [RGBAColor] {
+        switch tone {
+        case .light, .automatic:
+            return [RGBAColor(red: 0.11, green: 0.11, blue: 0.12), RGBAColor(red: 0.424, green: 0.424, blue: 0.44),
+                    RGBAColor(red: 0.24, green: 0.24, blue: 0.26, alpha: 0.75)]
+        case .dark:
+            return [.white, RGBAColor(red: 235.0 / 255, green: 235.0 / 255, blue: 245.0 / 255, alpha: 0.64),
+                    RGBAColor(red: 0.92, green: 0.92, blue: 0.96, alpha: 0.6)]
+        case .glass, .colorful:
+            return glassTexts
         }
     }
 

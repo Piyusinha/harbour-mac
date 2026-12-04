@@ -89,8 +89,11 @@ struct AnalogClockWidget: View {
                 .padding(.horizontal, d(9))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("Clock, \(t.hourMinute) \(t.period ?? "")"))
+            .widgetSummary(WidgetSpokenSummary.clock(
+                time: t, dateText: now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
+                worldClocks: info.size == .large ? cities.map { city in
+                    (city.name, DigitalTime(date: now, use24Hour: use24h, timeZone: city.timeZone ?? .current).hourMinute)
+                } : []))
         }
         .widgetPhase(.ready)
     }
@@ -167,8 +170,8 @@ struct DigitalClockWidget: View {
                 .padding(.horizontal, d(9))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("Time \(t.hourMinute) \(t.period ?? "")"))
+            .widgetSummary(WidgetSpokenSummary.clock(name: "Digital Clock", time: t,
+                                                     dateText: now.formatted(.dateTime.weekday(.wide).month(.wide).day())))
         }
         .widgetPhase(.ready)
     }
@@ -197,7 +200,8 @@ struct DigitalClockWidget: View {
         VStack(alignment: .leading, spacing: d(3)) {
             Text(now, format: .dateTime.weekday(.wide)).font(d.pro(13, .semibold))
             Text(now, format: .dateTime.month(.wide).day()).font(d.pro(11)).foregroundStyle(palette.fg2)
-            Text(":" + t.seconds).font(d.pro(18, .semibold)).monospacedDigit().foregroundStyle(WidgetPalette.orange)
+            Text(":" + t.seconds).font(d.pro(18, .semibold)).monospacedDigit()
+                .foregroundStyle(WidgetPalette.legibleAccent(WidgetPalette.orangeRGBA, info))
         }
         .padding(.leading, d(6))
         .lineLimit(1)

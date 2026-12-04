@@ -126,6 +126,9 @@ struct GIFWidget: View {
     @StateObject private var model: GIFModel
     @Environment(\.harborWidget) private var info
     @ObservedObject private var activity = WidgetActivity.shared
+    /// Reduce Motion stops autoplay; a click (or the VoiceOver action) plays
+    /// this widget's animation anyway until it is clicked again.
+    @State private var playsDespiteReduceMotion = false
 
     // GIFModel and ExtensionContext are main-actor isolated (explicit for pre-Xcode 16 SDKs,
     // where only `View.body` is main-actor).
@@ -141,17 +144,37 @@ struct GIFWidget: View {
         // Same frame as the pet: full-bleed in the host's rounded tile.
         WidgetCanvas { ref in
             if let anim = model.animation {
+                let animated = anim.frames.count > 1
+                let held = info.reduceMotion && !playsDespiteReduceMotion
+                let playing = animated && !held && activity.isDockOnScreen
                 // Redraw at the GIF's own frame rate (not a fixed 30 fps), and not at all
-                // while the dock is hidden, the user is away, or for stills.
-                TimelineView(.animation(minimumInterval: anim.redrawInterval,
-                                        paused: info.reduceMotion || anim.frames.count < 2 || !activity.isDockOnScreen)) { tl in
-                    let i = anim.frameIndex(at: tl.date.timeIntervalSince(model.startDate))
+                // while the dock is hidden, the user is away, or for stills. Under
+                // Reduce Motion it shows the first frame and doesn't autoplay.
+                TimelineView(.animation(minimumInterval: anim.redrawInterval, paused: !playing)) { tl in
+                    let i = held ? 0 : anim.frameIndex(at: tl.date.timeIntervalSince(model.startDate))
                     Image(decorative: anim.frames[i], scale: 1)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: ref.width, height: ref.height)
                         .clipped()
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if animated && info.reduceMotion {
+                        // A still frame should look still on purpose: a play/pause hint.
+                        Image(systemName: held ? "play.circle.fill" : "pause.circle.fill")
+                            .font(.system(size: d(14), weight: .semibold))
+                            .foregroundStyle(Color.white, Color.black.opacity(0.55))
+                            .padding(d(6))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { if animated && info.reduceMotion { playsDespiteReduceMotion.toggle() } }
+                .widgetSummary(WidgetSpokenSummary.image(fileName: model.path.map { ($0 as NSString).lastPathComponent },
+                                                         frameCount: anim.frames.count, isAnimating: animated && !held,
+                                                         reduceMotion: info.reduceMotion))
+                .accessibilityAction(named: Text("Choose Image…")) { model.choose() }
+                .modifier(PlayAnimationAction(isOn: animated && info.reduceMotion, held: held) { playsDespiteReduceMotion.toggle() })
                 .contextMenu { Button("Choose Image…") { model.choose() } }
             } else {
                 Button { model.choose() } label: {
@@ -167,8 +190,25 @@ struct GIFWidget: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Choose a GIF or image")
+                .accessibilityValue(Text(model.error ?? ""))
             }
         }
         .widgetPhase(model.error.map { WidgetPhase.error($0) } ?? WidgetPhase.ready)
+    }
+}
+
+/// "Play Animation"/"Pause Animation" for VoiceOver, only while Reduce Motion
+/// holds the GIF on its first frame (or the user started it anyway).
+private struct PlayAnimationAction: ViewModifier {
+    var isOn: Bool
+    var held: Bool
+    var toggle: () -> Void
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.accessibilityAction(named: Text(held ? "Play Animation" : "Pause Animation"), toggle)
+        } else {
+            content
+        }
     }
 }

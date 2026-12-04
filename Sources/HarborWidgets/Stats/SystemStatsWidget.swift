@@ -49,12 +49,13 @@ struct SystemStatsWidget: View {
                         .foregroundStyle(palette.fg)
                 }
                 .widgetPhase(.ready)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("CPU \(WidgetFormat.percent(s.cpuUsage)), memory \(WidgetFormat.percent(s.memoryUsage))"))
             } else {
                 WidgetCanvas { _ in placeholder(palette, d: d) }.widgetPhase(.loading)
             }
         }
+        .widgetSummary(model.isAvailable
+            ? WidgetSpokenSummary.stats(model.snapshot, metric: StatsMetric(variant: context.variant).rawValue, unit: unit)
+            : WidgetSpokenSummary(label: "System Stats", value: "needs permission"))
         .onAppear { model.addDemand() }
         .onDisappear { model.removeDemand() }
     }

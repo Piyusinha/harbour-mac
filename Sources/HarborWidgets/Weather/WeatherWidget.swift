@@ -23,13 +23,24 @@ struct WeatherWidget: View {
                 sky(isDaylight: true) { loading(d: d) }.widgetPhase(.loading)
             }
         }
+        .widgetSummary(WidgetSpokenSummary.weather(
+            model.report,
+            errorMessage: model.isAvailable ? model.errorMessage : "Weather needs location and network access.",
+            hours: info.size == .large ? 4 : 0))
         .onAppear { model.start() }
     }
 
-    /// Day: #2F8CFF → #86C3FF; night: #0E1A3E → #2B3F7E (top to bottom).
+    /// Day sky, darkened just enough for the white text (`WidgetToneLegibility.weatherSky`).
+    private static let daySky: (top: Color, bottom: Color) = {
+        let s = WidgetToneLegibility.weatherSky(top: RGBAColor(red: 0.184, green: 0.549, blue: 1),
+                                                bottom: RGBAColor(red: 0.525, green: 0.765, blue: 1))
+        return (Color(rgba: s.top), Color(rgba: s.bottom))
+    }()
+
+    /// Day: #2F8CFF → #86C3FF (darkened for contrast, see `daySky`); night: #0E1A3E → #2B3F7E (top to bottom).
     private func sky<C: View>(isDaylight: Bool, @ViewBuilder _ inner: @escaping () -> C) -> some View {
         let night = WidgetDesign.weatherUsesNightSky(tone: info.tone, isDaylight: isDaylight)
-        let dayColors = [Color(red: 0.184, green: 0.549, blue: 1), Color(red: 0.525, green: 0.765, blue: 1)]
+        let dayColors = [Self.daySky.top, Self.daySky.bottom]
         let nightColors = [Color(red: 0.055, green: 0.102, blue: 0.243), Color(red: 0.169, green: 0.247, blue: 0.494)]
         return WidgetCanvas { _ in
             ZStack {
@@ -73,7 +84,6 @@ struct WeatherWidget: View {
 
     private func content(_ r: WeatherReport, d: DesignScale) -> some View {
         let isS = info.size == .small
-        let label: String = "Weather in \(r.locationName): \(WidgetFormat.degrees(r.temperature)), \(r.condition.displayName(isDaylight: r.isDaylight))"
         return HStack(spacing: d(8)) {
             summary(r, d: d)
                 .frame(maxWidth: isS ? .infinity : nil, alignment: .leading)
@@ -88,8 +98,6 @@ struct WeatherWidget: View {
         }
         .padding(.horizontal, d(11))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label))
     }
 
     /// City 11.5/600 (S: initials + 18 pt icon), temperature 30 (S) or 34 light

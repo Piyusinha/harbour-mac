@@ -51,13 +51,43 @@ struct WidgetPalette {
 
     // Shared system colours come from `RGBAColor` (HarborCore) so every module uses one value;
     // the light-mode variants below (#FF9500, #FF3B30) and the crab are widget-specific.
-    static let orange = Color(red: 1, green: 0.584, blue: 0)            // #FF9500 (seconds hand)
+    static let orangeRGBA = RGBAColor(red: 1, green: 0.584, blue: 0)    // #FF9500
+    static let redRGBA = RGBAColor(red: 1, green: 0.231, blue: 0.188)   // #FF3B30
+    static let orange = Color(rgba: orangeRGBA)                         // seconds hand (a shape, not text)
     static let timerOrange = Color(rgba: .systemOrange)                // #FF9F0A
-    static let red = Color(red: 1, green: 0.231, blue: 0.188)           // #FF3B30
+    static let red = Color(rgba: redRGBA)
+    /// Red behind white text (the calendar's "today" circle), darkened to 4.5:1.
+    static let redFill = Color(rgba: ContrastMath.legibleFill(redRGBA))
     static let blue = Color(rgba: .systemBlue)                         // #0A84FF
     static let green = Color(rgba: .systemGreen)                       // #30D158
     static let pink = Color(rgba: .systemPink)                         // #FF375F
     static let crab = Color(red: 1, green: 0.353, blue: 0.235)          // #FF5A3C
+
+    /// A coloured text label (`WidgetToneLegibility.accentText`) adjusted just
+    /// enough to read at 4.5:1 on the widget's tone. Cached: the solver sweeps
+    /// backdrops and the clock asks every second.
+    static func legibleAccent(_ color: RGBAColor, _ info: WidgetRenderInfo) -> Color {
+        let key = "\(color.hexString)|\(info.tone.rawValue)|\(info.tone == .colorful ? info.accent.hexString : "")"
+        let rgba = LegibleAccentCache.shared.value(for: key) {
+            WidgetToneLegibility.accentText(color, tone: info.tone, accent: info.accent)
+        }
+        return Color(rgba: rgba)
+    }
+}
+
+/// Memo for `WidgetPalette.legibleAccent` (a handful of tone × colour pairs).
+private final class LegibleAccentCache: @unchecked Sendable {
+    static let shared = LegibleAccentCache()
+    private let lock = NSLock()
+    private var values: [String: RGBAColor] = [:]
+
+    func value(for key: String, compute: () -> RGBAColor) -> RGBAColor {
+        lock.lock(); defer { lock.unlock() }
+        if let hit = values[key] { return hit }
+        let v = compute()
+        values[key] = v
+        return v
+    }
 }
 
 /// Converts canvas measurements (drawn at an 80 pt unit) into points at the

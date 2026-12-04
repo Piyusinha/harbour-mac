@@ -21,7 +21,9 @@ public struct WidgetToneBackground: View {
         ZStack {
             switch tone {
             case .light, .automatic:
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.96), Color(red: 0.95, green: 0.95, blue: 0.97).opacity(0.92)],
+                // Opaque (`WidgetToneLegibility.lightToneBottom`): a dark dock
+                // showing through would pull the grey secondary text under 4.5:1.
+                shape.fill(LinearGradient(colors: [Color.white, Color(rgba: WidgetToneLegibility.lightToneBottom)],
                                           startPoint: .top, endPoint: .bottom))
                 shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
             case .dark:

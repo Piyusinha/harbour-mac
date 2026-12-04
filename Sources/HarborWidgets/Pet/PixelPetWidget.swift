@@ -29,7 +29,6 @@ struct PixelSprite: View {
             }
         }
         .frame(width: CGFloat(PetSprites.width) * pixel, height: CGFloat(grid.count) * pixel)
-        .accessibilityHidden(true)
     }
 }
 
@@ -45,26 +44,35 @@ struct PixelPetWidget: View {
         let palette = WidgetPalette(info)
         let d = DesignScale(info)
         let state = model.brain.state
-        let grid = PetSprites.grid(activity: state.activity, frame: info.reduceMotion ? 0 : state.frame)
+        let summary = WidgetSpokenSummary.pet(state)
+        // Reduce Motion: one still frame, no bobbing, and the walk is parked in
+        // the middle of the sand (it would otherwise jump across the tile).
+        let frame = info.reduceMotion ? 0 : state.frame
+        let grid = PetSprites.grid(activity: state.activity, frame: frame)
         WidgetCanvas { size in
             let spriteW: CGFloat = d(CGFloat(PetSprites.width) * 3)
             let spriteH: CGFloat = d(CGFloat(grid.count) * 3)
-            let x = spriteX(size: size, spriteWidth: spriteW, walk: CGFloat(state.x), d: d)
+            let x = spriteX(size: size, spriteWidth: spriteW, walk: info.reduceMotion ? 0.5 : CGFloat(state.x), d: d)
             let bob: CGFloat = (state.frame == 1 && state.activity != .sleep && !info.reduceMotion) ? d(-2) : 0
             let spriteY: CGFloat = size.height - d(13) - spriteH + bob
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(palette.sand)
                     .frame(width: size.width, height: d(17))
                     .offset(y: size.height - d(17))
+                // The sprite speaks for the pet (name, mood, snacks); Feed is a button.
                 PixelSprite(grid: grid, pixel: d(3), bodyColor: WidgetPalette.crab, detailColor: palette.fg)
-                    .scaleEffect(x: info.size == .large ? CGFloat(state.direction) : 1, y: 1)
+                    .scaleEffect(x: info.size == .large && !info.reduceMotion ? CGFloat(state.direction) : 1, y: 1)
+                    .widgetSummary(summary)
+                    .accessibilityAction(named: Text("Feed \(state.name)")) { model.feed() }
                     .offset(x: x, y: spriteY)
                     .animation(info.reduceMotion ? nil : .linear(duration: 0.9), value: state.x)
-                decoration(state, palette: palette, d: d)
+                decoration(state, frame: frame, palette: palette, d: d)
                     .offset(x: x + spriteW - d(4), y: spriteY - d(14))
+                    .accessibilityHidden(true)
                 if info.size != .small {
                     nameBlock(state, palette: palette, d: d)
                         .offset(x: d(info.size == .medium ? 66 : 12), y: d(10))
+                        .accessibilityHidden(true)
                 }
                 if info.size == .medium {
                     feedButton(state, palette: palette, d: d)
@@ -80,8 +88,7 @@ struct PixelPetWidget: View {
                 }
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("\(state.name), \(state.statusText)"))
+        .widgetContainer(summary)
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
         .widgetPhase(.ready)
@@ -118,13 +125,13 @@ struct PixelPetWidget: View {
     }
 
     @ViewBuilder
-    private func decoration(_ s: PetState, palette: WidgetPalette, d: DesignScale) -> some View {
+    private func decoration(_ s: PetState, frame: Int, palette: WidgetPalette, d: DesignScale) -> some View {
         switch s.activity {
         case .sleep:
-            Text(s.frame == 0 ? "z" : "Z").font(d.rounded(10, .bold)).foregroundStyle(palette.fg2)
+            Text(frame == 0 ? "z" : "Z").font(d.rounded(10, .bold)).foregroundStyle(palette.fg2)
         case .dance:
             Image(systemName: "music.note").font(.system(size: d(10), weight: .bold)).foregroundStyle(palette.accent)
-                .offset(y: s.frame == 0 ? 0 : d(-3))
+                .offset(y: frame == 0 ? 0 : d(-3))
         case .eat:
             RoundedRectangle(cornerRadius: d(1)).fill(WidgetPalette.timerOrange).frame(width: d(5), height: d(4)) // snack
         default:

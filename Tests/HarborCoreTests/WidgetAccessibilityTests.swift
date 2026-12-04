@@ -134,6 +134,19 @@ final class WidgetToneTextContrastTests: XCTestCase {
         }
     }
 
+    func testToneTextColoursPassOnEveryToneSurface() {
+        for tone in WidgetTone.allCases {
+            for accent in RGBAColor.tintSwatches {
+                for bg in WidgetToneLegibility.backgrounds(tone: tone, accent: accent) {
+                    for text in WidgetToneLegibility.texts(tone: tone) {
+                        XCTAssertGreaterThanOrEqual(ContrastMath.worstCaseRatio(text: text, layers: bg), 4.5,
+                                                    "\(tone) \(accent.hexString) \(text.hexString)")
+                    }
+                }
+            }
+        }
+    }
+
     func testRedIsDarkenedOnLightAndLightenedOnDark() {
         // As designed, #FF3B30 is about 3.5:1 on white: it must change, and stay red-ish.
         let onLight = WidgetToneLegibility.accentText(red, tone: .light, accent: .systemBlue)

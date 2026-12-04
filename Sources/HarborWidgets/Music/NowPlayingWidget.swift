@@ -51,6 +51,15 @@ struct NowPlayingWidget: View {
         .onAppear { model.start() }
     }
 
+    /// Play/pause and skip as VoiceOver actions on the summary, so the Small
+    /// size (play button only) and Medium (no skip buttons) can still skip.
+    private func withTransportActions<V: View>(_ view: V, isPlaying: Bool) -> some View {
+        view
+            .accessibilityAction(named: Text(isPlaying ? "Pause" : "Play")) { model.send(.togglePlayPause) }
+            .accessibilityAction(named: Text("Next track")) { model.send(.nextTrack) }
+            .accessibilityAction(named: Text("Previous track")) { model.send(.previousTrack) }
+    }
+
     @ViewBuilder
     private func artwork(width: CGFloat, height: CGFloat, corner: CGFloat) -> some View {
         Group {
@@ -69,13 +78,17 @@ struct NowPlayingWidget: View {
         let progress = np.progress(at: now) ?? 0
         let playIcon = np.isPlaying ? "pause.fill" : "play.fill"
         let playLabel = np.isPlaying ? "Pause" : "Play"
+        let summary = WidgetSpokenSummary.nowPlaying(np, at: now)
         WidgetCanvas { size in
             switch info.size {
             case .small:
-                smallLayout(size: size, progress: progress, playIcon: playIcon, playLabel: playLabel, d: d)
+                smallLayout(size: size, np: np, summary: summary, progress: progress, playIcon: playIcon, playLabel: playLabel, d: d)
             case .medium, .large:
                 HStack(spacing: d(10)) {
-                    artwork(width: d(62), height: d(62), corner: d(11))
+                    // The artwork speaks for the track (title, artist, state, time);
+                    // the text beside it is hidden so it isn't read twice.
+                    withTransportActions(artwork(width: d(62), height: d(62), corner: d(11))
+                        .widgetSummary(summary), isPlaying: np.isPlaying)
                         .shadow(color: .black.opacity(0.2), radius: d(3), y: d(2))
                     details(np, now: now, progress: progress, playIcon: playIcon, playLabel: playLabel, palette: palette, d: d)
                     if info.size == .large {
@@ -86,15 +99,16 @@ struct NowPlayingWidget: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Now playing: \(np.title) by \(np.artist)"))
+        .widgetContainer(summary)
     }
 
     /// S: full-bleed artwork, 28 pt frosted play button (right 8, bottom 15),
     /// 3 pt white progress bar 8 pt from the edges and 7 pt from the bottom.
-    private func smallLayout(size: CGSize, progress: Double, playIcon: String, playLabel: String, d: DesignScale) -> some View {
+    private func smallLayout(size: CGSize, np: NowPlayingInfo, summary: WidgetSpokenSummary, progress: Double,
+                             playIcon: String, playLabel: String, d: DesignScale) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            artwork(width: size.width, height: size.height, corner: 0)
+            withTransportActions(artwork(width: size.width, height: size.height, corner: 0).widgetSummary(summary),
+                                 isPlaying: np.isPlaying)
             Button { model.send(.togglePlayPause) } label: {
                 Image(systemName: playIcon)
                     .font(.system(size: d(11), weight: .bold))
@@ -112,6 +126,7 @@ struct NowPlayingWidget: View {
             BarGauge(progress: progress, color: .white, track: Color.white.opacity(0.35), height: d(3))
                 .padding(.horizontal, d(8))
                 .padding(.bottom, d(7))
+                .accessibilityHidden(true) // in the summary's value
         }
         .frame(width: size.width, height: size.height)
     }
@@ -121,17 +136,20 @@ struct NowPlayingWidget: View {
     private func details(_ np: NowPlayingInfo, now: Date, progress: Double, playIcon: String, playLabel: String,
                          palette: WidgetPalette, d: DesignScale) -> some View {
         VStack(alignment: .leading, spacing: d(1)) {
-            Text(np.title).font(d.pro(13.5, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
-            Text(np.artist.isEmpty ? np.album : np.artist).font(d.pro(11.5)).foregroundStyle(palette.fg2).lineLimit(1)
-            if info.size == .large {
-                HStack {
-                    Text(WidgetFormat.duration(np.elapsed(at: now) ?? 0))
-                    Spacer(minLength: 0)
-                    Text(WidgetDesign.trackLength(np.duration))
+            Group {
+                Text(np.title).font(d.pro(13.5, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
+                Text(np.artist.isEmpty ? np.album : np.artist).font(d.pro(11.5)).foregroundStyle(palette.fg2).lineLimit(1)
+                if info.size == .large {
+                    HStack {
+                        Text(WidgetFormat.duration(np.elapsed(at: now) ?? 0))
+                        Spacer(minLength: 0)
+                        Text(WidgetDesign.trackLength(np.duration))
+                    }
+                    .font(d.pro(10)).monospacedDigit().foregroundStyle(palette.fg2)
+                    .padding(.top, d(5))
                 }
-                .font(d.pro(10)).monospacedDigit().foregroundStyle(palette.fg2)
-                .padding(.top, d(5))
             }
+            .accessibilityHidden(true) // spoken by the artwork's summary
             HStack(spacing: d(6)) {
                 if info.size == .medium {
                     WidgetIconButton(systemName: playIcon, label: playLabel, size: d(22), iconSize: d(8.5),
@@ -171,7 +189,15 @@ struct NowPlayingWidget: View {
         .frame(height: d(10))
         .accessibilityElement()
         .accessibilityLabel("Playback position")
-        .accessibilityValue(WidgetFormat.percent(progress))
+        .accessibilityValue(Text(np.duration.map { "\(WidgetSpokenSummary.spokenDuration(np.elapsed(at: Date()) ?? 0)) of \(WidgetSpokenSummary.spokenDuration($0))" }
+                                 ?? WidgetFormat.percent(progress)))
+        // VoiceOver's adjust gesture (and ↑/↓ while it's focused) seeks by 10 seconds.
+        .accessibilityAdjustableAction { direction in
+            guard let duration = np.duration, duration > 0 else { return }
+            let elapsed = np.elapsed(at: Date()) ?? 0
+            let step: TimeInterval = direction == .increment ? 10 : -10
+            model.seek(to: min(max(0, elapsed + step), duration))
+        }
     }
 
     private func skipButton(_ symbol: String, _ label: String, _ palette: WidgetPalette, d: DesignScale,
@@ -205,5 +231,7 @@ struct NowPlayingWidget: View {
             .padding(.horizontal, d(9))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
         }
+        .widgetSummary(WidgetSpokenSummary.nowPlaying(nil, at: Date(), isAvailable: model.isAvailable,
+                                                      isLoading: !model.hasReceivedFirstValue))
     }
 }

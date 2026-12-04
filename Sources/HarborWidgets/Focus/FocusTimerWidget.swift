@@ -15,9 +15,12 @@ struct FocusTimerWidget: View {
         let timer = model.timer
         let remaining = model.remaining
         let ringColor = timer.phase.isBreak ? WidgetPalette.green : WidgetPalette.timerOrange
+        let summary = WidgetSpokenSummary.focusTimer(timer, now: model.now)
         WidgetCanvas { _ in
             HStack(spacing: d(10)) {
+                // The ring is the timer's summary and its Start/Pause button.
                 ring(timer, remaining: remaining, color: ringColor, palette: palette, d: d)
+                    .accessibilityValue(Text(summary.value))
                 if info.size != .small {
                     details(timer, remaining: remaining, color: ringColor, palette: palette, d: d)
                 }
@@ -30,9 +33,9 @@ struct FocusTimerWidget: View {
             .padding(.horizontal, d(9))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: info.size == .small ? .center : .leading)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityValue(Text("\(timer.phase.title), \(WidgetFormat.duration(remaining)) left"))
+        .widgetContainer(summary)
         .accessibilityAction(named: Text("Skip to next phase")) { model.skip() }
+        .accessibilityAction(named: Text("Reset focus timer")) { model.reset() }
         .widgetPhase(.ready)
     }
 
@@ -43,6 +46,7 @@ struct FocusTimerWidget: View {
                 RingGauge(progress: model.fractionRemaining, color: color, track: palette.track, diameter: d(62))
                 VStack(spacing: 0) {
                     Text(WidgetFormat.duration(remaining))
+                        .accessibilityHidden(true)
                         .font(d.rounded(14, .bold))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -71,10 +75,14 @@ struct FocusTimerWidget: View {
             buttonTitle = timer.remaining(at: model.now) < timer.phaseDuration ? "Resume" : "Start"
         }
         return VStack(alignment: .leading, spacing: d(3)) {
-            Text(timer.phase == .focus ? "Deep work" : timer.phase.title).font(d.pro(13, .semibold)).lineLimit(1)
-            Text(subtitle(timer, remaining)).font(d.pro(10.5)).foregroundStyle(palette.fg2).lineLimit(1)
+            Group {
+                Text(timer.phase == .focus ? "Deep work" : timer.phase.title).font(d.pro(13, .semibold)).lineLimit(1)
+                Text(subtitle(timer, remaining)).font(d.pro(10.5)).foregroundStyle(palette.fg2).lineLimit(1)
+            }
+            .accessibilityHidden(true) // spoken by the ring's value
             WidgetPillButton(title: buttonTitle, foreground: Color(red: 0.11, green: 0.11, blue: 0.12), background: color,
                              height: d(24), font: d.pro(11.5, .semibold), horizontalPadding: d(12)) { model.toggle() }
+                .accessibilityLabel("\(buttonTitle) focus timer")
                 .padding(.top, d(3))
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -84,15 +92,19 @@ struct FocusTimerWidget: View {
     private func sessions(_ timer: FocusTimer, palette: WidgetPalette, d: DesignScale) -> some View {
         let count = max(1, timer.configuration.sessionsBeforeLongBreak)
         return VStack(alignment: .trailing, spacing: d(6)) {
-            HStack(spacing: d(4)) {
-                ForEach(0..<count, id: \.self) { i in
-                    sessionDot(index: i, timer: timer, palette: palette, d: d)
+            Group {
+                HStack(spacing: d(4)) {
+                    ForEach(0..<count, id: \.self) { i in
+                        sessionDot(index: i, timer: timer, palette: palette, d: d)
+                    }
                 }
+                Text("Session \(timer.sessionNumber) of \(count)")
+                    .font(d.pro(10)).foregroundStyle(palette.fg2).lineLimit(1)
             }
-            Text("Session \(timer.sessionNumber) of \(count)")
-                .font(d.pro(10)).foregroundStyle(palette.fg2).lineLimit(1)
+            .accessibilityHidden(true) // the session is in the ring's value
             WidgetPillButton(title: "Reset", foreground: palette.fg, background: palette.tile,
                              height: d(22), font: d.pro(10.5, .semibold), horizontalPadding: d(10)) { model.reset() }
+                .accessibilityLabel("Reset focus timer")
         }
         .padding(.trailing, d(2))
         .fixedSize()

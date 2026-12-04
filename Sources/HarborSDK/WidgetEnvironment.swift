@@ -29,7 +29,8 @@ public struct WidgetRenderInfo: Equatable {
         switch tone {
         case .dark: return Color(red: 0.92, green: 0.92, blue: 0.96).opacity(0.6)
         case .glass, .colorful: return Color.white.opacity(0.72)
-        default: return Color(red: 0.24, green: 0.24, blue: 0.26).opacity(0.6)
+        // 75 %: at 60 % it was 3.3:1 on the Light tone (`WidgetToneLegibility.texts`).
+        default: return Color(red: 0.24, green: 0.24, blue: 0.26).opacity(0.75)
         }
     }
     public var accentColor: Color { Color(rgba: accent) }
