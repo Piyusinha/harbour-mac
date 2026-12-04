@@ -49,13 +49,14 @@ public enum ContrastMath {
         }.min() ?? 1
     }
 
-    /// The least opacity of `scrim`, added on top of `layers`, that gives every
-    /// colour in `texts` at least `target` against any backdrop. Nil when even an
-    /// opaque scrim isn't enough.
+    /// The least opacity of `scrim` that gives every colour in `texts` at least
+    /// `target` against any backdrop. The scrim goes on top of `layers`, or under
+    /// them with `scrimBelow` (a smoke layer under a glass highlight). Nil when
+    /// even an opaque scrim isn't enough.
     public static func minimumScrim(texts: [RGBAColor], layers: [RGBAColor], scrim: RGBAColor = .black,
-                                    target: Double = minimumTextContrast) -> Double? {
+                                    scrimBelow: Bool = false, target: Double = minimumTextContrast) -> Double? {
         func passes(_ alpha: Double) -> Bool {
-            let stack = layers + [scrim.withAlpha(alpha)]
+            let stack = scrimBelow ? [scrim.withAlpha(alpha)] + layers : layers + [scrim.withAlpha(alpha)]
             return texts.allSatisfy { worstCaseRatio(text: $0, layers: stack) >= target }
         }
         if passes(0) { return 0 }
@@ -98,10 +99,11 @@ public enum ContrastMath {
 /// the white text the design uses stays at 4.5:1 or better.
 public enum WidgetToneLegibility {
     /// Primary and secondary text in the Glass/Colourful tones (`WidgetPalette`).
-    public static let glassTexts: [RGBAColor] = [.white, RGBAColor.white.withAlpha(0.8)]
+    /// (0.72 white is `WidgetRenderInfo.secondary`, used by extension widgets.)
+    public static let glassTexts: [RGBAColor] = [.white, RGBAColor.white.withAlpha(0.8), RGBAColor.white.withAlpha(0.72)]
 
-    /// Glass-tone tile layers (bottom first): the 16 % white fill and the top of
-    /// the 22 % specular gradient (`WidgetToneBackground`). The dock slab under
+    /// Glass-tone tile layers under the smoke scrim (bottom first): the 16 % white
+    /// fill and the top of the 22 % specular gradient (`WidgetToneBackground`). The dock slab under
     /// the tile is left out: its fill is at most as bright as white, which the
     /// backdrop sweep already covers.
     public static let glassLayers: [RGBAColor] = [RGBAColor.white.withAlpha(0.16), RGBAColor.white.withAlpha(0.22)]
@@ -110,15 +112,15 @@ public enum WidgetToneLegibility {
     /// dark wallpaper it is barely visible; over a white one it is what keeps
     /// white text readable.
     public static let glassScrimOpacity: Double =
-        ContrastMath.minimumScrim(texts: glassTexts, layers: glassLayers) ?? 0.7
+        ContrastMath.minimumScrim(texts: glassTexts, layers: glassLayers) ?? 0.75
 
     /// The Colourful tone's gradient stops for an accent, darkened together when
     /// white text would fall under 4.5:1 on the lighter (top) stop.
     public static func colorfulStops(accent: RGBAColor) -> (top: RGBAColor, bottom: RGBAColor) {
         let top = accent.mixed(with: .white, amount: 0.12).withAlpha(1)
         let bottom = accent.mixed(with: .black, amount: 0.22).withAlpha(1)
-        // 0.8 white is the secondary text; it is the stricter of the two.
-        let t = ContrastMath.darkening(of: top, forText: RGBAColor.white.withAlpha(0.8))
+        // The translucent secondary texts are the stricter ones.
+        let t = glassTexts.map { ContrastMath.darkening(of: top, forText: $0) }.max() ?? 0
         guard t > 0 else { return (top, bottom) }
         return (top.mixed(with: .black, amount: t), bottom.mixed(with: .black, amount: t))
     }

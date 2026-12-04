@@ -317,7 +317,7 @@ open class NSResponder: NSObject, NSCoding {
 
 public enum NSAccessibility {
     public struct Role: RawRepresentable, Hashable, Sendable { public var rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }
-        public static let button = Role(rawValue: "AXButton"), group = Role(rawValue: "AXGroup"), window = Role(rawValue: "AXWindow"), image = Role(rawValue: "AXImage"), list = Role(rawValue: "AXList") }
+        public static let button = Role(rawValue: "AXButton"), group = Role(rawValue: "AXGroup"), window = Role(rawValue: "AXWindow"), image = Role(rawValue: "AXImage"), list = Role(rawValue: "AXList"), toolbar = Role(rawValue: "AXToolbar") }
     public struct Subrole: RawRepresentable, Hashable, Sendable { public var rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }
         public static let floatingWindow = Subrole(rawValue: "AXFloatingWindow"), standardWindow = Subrole(rawValue: "AXStandardWindow"), dialog = Subrole(rawValue: "AXDialog"), systemFloatingWindow = Subrole(rawValue: "AXSystemFloatingWindow") }
     public struct Notification: RawRepresentable, Hashable, Sendable { public var rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }

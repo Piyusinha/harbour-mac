@@ -21,6 +21,7 @@ public struct GlassBackground: View {
 
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
     @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.harborAccessibility) private var options
 
     public init(material: DockMaterial, tint: RGBAColor, opacity: Double = 1, cornerRadius: CGFloat,
                 reduceTransparency: Bool = false, showsShadow: Bool = true, increaseContrast: Bool = false) {
@@ -30,7 +31,8 @@ public struct GlassBackground: View {
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
-    private var highContrast: Bool { increaseContrast || systemContrast == .increased }
+    private var highContrast: Bool { increaseContrast || options.increaseContrast || systemContrast == .increased }
+    private var solid: Bool { reduceTransparency || options.reduceTransparency || systemReduceTransparency }
     private var palette: MaterialPalette {
         // Increase Contrast ignores a see-through glass opacity setting.
         let p = MaterialPalette.forMaterial(material, tint: tint, opacity: highContrast ? 1 : opacity)
@@ -39,7 +41,7 @@ public struct GlassBackground: View {
 
     public var body: some View {
         Group {
-            if reduceTransparency || systemReduceTransparency {
+            if solid {
                 shape.fill(solidColor)
                     .overlay(shape.strokeBorder(palette.isDark ? Color.white.opacity(highContrast ? 0.45 : 0.25)
                                                               : Color.black.opacity(highContrast ? 0.4 : 0.18), lineWidth: 1))

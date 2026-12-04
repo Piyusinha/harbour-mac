@@ -72,7 +72,9 @@ public enum DesignTokens {
     public enum Colors {
         public static let accent = Color(rgba: .systemBlue)
         public static let destructive = Color(red: 0.84, green: 0, blue: 0.08)
-        public static let badge = Color(red: 1, green: 0.23, blue: 0.19)
+        /// #E0241A: a touch deeper than the system Dock's #FF3B30 (3.6:1) so the
+        /// white count reaches 4.5:1 (`GlassTextContrastTests`).
+        public static let badge = Color(red: 224 / 255, green: 36 / 255, blue: 26 / 255)
         public static let attention = Color(rgba: .systemOrange)
         public static let removeButton = Color(red: 72 / 255, green: 72 / 255, blue: 74 / 255).opacity(0.92)
         /// Status pills (progress, build) and the stack fan's file labels.

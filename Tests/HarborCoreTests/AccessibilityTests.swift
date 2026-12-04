@@ -35,6 +35,9 @@ final class ContrastMathTests: XCTestCase {
     func testMinimumScrimIsTightAndSufficient() throws {
         let layers = [RGBAColor.white.withAlpha(0.16)]
         let s = try XCTUnwrap(ContrastMath.minimumScrim(texts: [.white], layers: layers))
+        // Under a highlight the scrim has to be darker than on top of it.
+        let below = try XCTUnwrap(ContrastMath.minimumScrim(texts: [.white], layers: layers, scrimBelow: true))
+        XCTAssertGreaterThan(below, s)
         XCTAssertGreaterThan(s, 0)
         XCTAssertGreaterThanOrEqual(ContrastMath.worstCaseRatio(text: .white, layers: layers + [RGBAColor.black.withAlpha(s)]), 4.5)
         XCTAssertLessThan(ContrastMath.worstCaseRatio(text: .white, layers: layers + [RGBAColor.black.withAlpha(s - 0.02)]), 4.5)
@@ -101,7 +104,7 @@ final class GlassTextContrastTests: XCTestCase {
     func testGlassWidgetScrimMakesWhiteTextLegible() {
         let s = WidgetToneLegibility.glassScrimOpacity
         XCTAssertGreaterThan(s, 0.3)
-        XCTAssertLessThan(s, 0.75)
+        XCTAssertLessThan(s, 0.8)
         let layers = WidgetToneLegibility.glassLayers + [RGBAColor.black.withAlpha(s)]
         for text in WidgetToneLegibility.glassTexts {
             XCTAssertGreaterThanOrEqual(ContrastMath.worstCaseRatio(text: text, layers: layers), 4.5)
