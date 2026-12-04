@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var watchdog: CrashWatchdog?
     private var toasts: ExtensionToastController?
     private var systemAppearance: SystemAppearanceObserver?
+    private var wallpaperTint: WallpaperTintObserver?
     private var hotKeys: GlobalHotKeyController?
     private var signalSources: [DispatchSourceSignal] = []
     private var didRestoreDock = false
@@ -47,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 3. Follow the system's Light/Dark appearance (DockAppearance.followSystemAppearance).
         systemAppearance = SystemAppearanceObserver { [weak store] dark in store?.setSystemIsDark(dark) }
+        // Tinted glass follows each display's wallpaper when "Match wallpaper" is on.
+        wallpaperTint = WallpaperTintObserver(store: store)
 
         // 4. Windows.
         let auxiliary = AuxiliaryWindows(store: store, registry: container.registry)
@@ -88,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys?.stop()
         windows?.stop()
         systemAppearance?.stop()
+        wallpaperTint?.stop()
         do { try container?.services.systemDock.restoreOriginalState() }
         catch { container?.logger.error("Restoring the system Dock failed: \(error)", category: "app") }
         watchdog?.markCleanExit()

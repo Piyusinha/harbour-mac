@@ -121,6 +121,7 @@ public struct SettingsSearchIndex: Sendable {
         // Appearance
         .init(id: "appearance.material", title: "Material", pane: .appearance, section: "Dock", keywords: ["glass", "light", "dark", "clear", "tinted", "liquid", "theme", "style"]),
         .init(id: "appearance.tint", title: "Tint colour", pane: .appearance, section: "Dock", keywords: ["color", "colour", "accent", "swatch", "tinted"]),
+        .init(id: "appearance.matchWallpaper", title: "Match wallpaper colour", pane: .appearance, section: "Dock", keywords: ["wallpaper", "desktop", "background", "picture", "automatic", "tint", "colour", "color"]),
         .init(id: "appearance.opacity", title: "Glass opacity", pane: .appearance, section: "Dock", keywords: ["transparency", "translucent", "see-through"]),
         .init(id: "appearance.followSystem", title: "Follow system appearance", pane: .appearance, section: "Dock", keywords: ["dark mode", "light mode", "auto", "night", "day", "theme"]),
         .init(id: "appearance.iconStyle", title: "Icon style", pane: .appearance, section: "Icons and widgets", keywords: ["tinted", "clear", "monochrome", "icons", "default"]),

@@ -43,7 +43,7 @@ final class DockWindowController: NSObject {
         self.panel = DockPanel(contentRect: .zero)
         super.init()
 
-        let root = DockRootView(store: store, registry: registry, displayID: spaceDisplayID, bridge: bridge)
+        let root = DockRootView(store: store, registry: registry, displayID: spaceDisplayID, screenID: display.id, bridge: bridge)
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         panel.contentView = hosting

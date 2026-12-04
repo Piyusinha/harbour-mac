@@ -85,7 +85,8 @@ public struct DockAppearance: Codable, Hashable, Sendable {
     public var showLabelsOnHover: Bool
     public var showBadges: Bool
     public var showDividers: Bool
-    /// Follow the wallpaper's dominant colour for Tinted (future: wallpaper tint).
+    /// Tinted glass takes the wallpaper's colour on each display (`WallpaperTint`,
+    /// sampled by the app shell's `WallpaperTintObserver`); `tint` is the fallback.
     public var matchWallpaperTint: Bool
     /// Solid, opaque slab instead of glass.
     public var reduceTransparency: Bool

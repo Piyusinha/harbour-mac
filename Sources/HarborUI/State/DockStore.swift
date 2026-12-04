@@ -31,6 +31,9 @@ public final class DockStore: ObservableObject {
     /// Whether macOS is in Dark Mode. Set by the app shell (HarborApp observes
     /// `NSApp.effectiveAppearance`); drives `followSystemAppearance`.
     @Published public private(set) var systemIsDark = false
+    /// Wallpaper-matched tint per physical display id (`DisplayInfo.id`), set by
+    /// the app shell's `WallpaperTintObserver`; drives `matchWallpaperTint`.
+    @Published public private(set) var wallpaperTints: [String: RGBAColor] = [:]
 
     public let services: DockServices
     private let store: SettingsStoring
@@ -103,10 +106,36 @@ public final class DockStore: ObservableObject {
     /// Light/Dark resolved against the system when `followSystemAppearance` is on.
     /// Settings panes edit `appearance`; only rendering uses this.
     public func effectiveAppearance(forDisplay displayID: String?) -> DockAppearance {
-        appearance(forDisplay: displayID).resolved(systemIsDark: systemIsDark)
+        effectiveAppearance(forDisplay: displayID, screen: displayID)
     }
-    /// `effectiveAppearance` for the active Space (previews, toolbars).
-    public var effectiveAppearance: DockAppearance { appearance.resolved(systemIsDark: systemIsDark) }
+    /// `effectiveAppearance` for the active Space (previews, toolbars), tinted
+    /// from the main display's wallpaper when that is on.
+    public var effectiveAppearance: DockAppearance {
+        appearance.resolved(systemIsDark: systemIsDark).applyingWallpaperTint(wallpaperTint(forScreen: nil))
+    }
+
+    /// The appearance to draw for a Space display id (nil = active Space) on a
+    /// physical screen (`DisplayInfo.id`, used for the wallpaper tint; nil = main).
+    public func effectiveAppearance(forDisplay displayID: String?, screen screenID: String?) -> DockAppearance {
+        appearance(forDisplay: displayID).resolved(systemIsDark: systemIsDark)
+            .applyingWallpaperTint(wallpaperTint(forScreen: screenID))
+    }
+
+    /// The sampled wallpaper colour for a screen (nil id = main display).
+    public func wallpaperTint(forScreen screenID: String?) -> RGBAColor? {
+        if let screenID, let c = wallpaperTints[screenID] { return c }
+        let main = displays.first(where: \.isMain)?.id ?? displays.first?.id
+        return main.flatMap { wallpaperTints[$0] } ?? (screenID == nil ? wallpaperTints.values.first : nil)
+    }
+
+    /// Whether any Space currently draws with the wallpaper tint (the shell
+    /// samples wallpapers only while this is true).
+    public var needsWallpaperTint: Bool { settings.usesWallpaperTint }
+
+    /// Called by the app shell with freshly sampled wallpaper colours.
+    public func setWallpaperTints(_ tints: [String: RGBAColor]) {
+        if wallpaperTints != tints { wallpaperTints = tints }
+    }
 
     /// Called by the app shell when the system appearance changes.
     public func setSystemIsDark(_ dark: Bool) {

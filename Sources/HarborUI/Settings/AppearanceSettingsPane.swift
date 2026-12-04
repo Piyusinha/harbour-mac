@@ -46,6 +46,14 @@ struct AppearanceSettingsPane: View {
                     Text("Used by the Tinted material").font(.caption).foregroundStyle(.secondary)
                 }
 
+                Toggle(isOn: matchWallpaperBinding) {
+                    Text("Match wallpaper colour")
+                    Text("Tinted glass takes its colour from the desktop picture on each display").font(.caption)
+                }
+                if appearance.matchWallpaperTint {
+                    wallpaperTintStatus(appearance)
+                }
+
                 LabeledContent("Glass opacity") {
                     Slider(value: store.bindAppearance(\.glassOpacity), in: 0.2...1) {
                         Text("Glass opacity")
@@ -100,6 +108,37 @@ struct AppearanceSettingsPane: View {
                 }
             }
         )
+    }
+
+    /// Turning "Match wallpaper colour" on also switches the material to Tinted
+    /// (like picking a swatch); turning it off leaves the material alone.
+    private var matchWallpaperBinding: Binding<Bool> {
+        Binding(
+            get: { store.appearance.matchWallpaperTint },
+            set: { on in
+                store.updateAppearance {
+                    $0.matchWallpaperTint = on
+                    if on { $0.material = .tinted }
+                }
+            }
+        )
+    }
+
+    /// What the wallpaper tint is doing right now.
+    @ViewBuilder private func wallpaperTintStatus(_ appearance: DockAppearance) -> some View {
+        if appearance.material != .tinted {
+            Text("Only applies to the Tinted material.").font(.caption).foregroundStyle(.secondary)
+        } else if let color = store.wallpaperTint(forScreen: nil) {
+            HStack(spacing: 8) {
+                Circle().fill(Color(rgba: color)).frame(width: 14, height: 14)
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.15)))
+                Text("Using \(color.hexString) from your wallpaper. Your tint colour is used when it can't be read.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            Text("Reading your wallpaper… If it's a dynamic or video wallpaper Harbor can't read, your tint colour is used.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     /// Selecting a swatch also switches the material to Tinted, as in the design.

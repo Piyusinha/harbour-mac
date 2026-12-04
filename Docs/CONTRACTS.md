@@ -73,5 +73,7 @@ Views exported for Settings: `ExtensionsSettingsView(registry:)`, `PermissionShe
 `HarborPopover` (glass pop-over container), `DesignTokens` (spacing, radii, colours), `WidgetToneBackground(tone:accent:cornerRadius:)`.
 
 ## HarborUI
-`DockStore` and `DockServices` (written). `DockRootView(store:registry:displayID:)` is the dock content.
+`DockStore` and `DockServices` (written). `DockRootView(store:registry:displayID:screenID:bridge:)` is the dock content
+(`screenID`, defaulted, is the physical display for the wallpaper tint: `DockStore.wallpaperTints`/`setWallpaperTints`,
+`effectiveAppearance(forDisplay:screen:)`; sampled by `WallpaperTintObserver` in HarborApp with `WallpaperSampler` in HarborPlatform).
 Settings: `SettingsRootView(store:registry:)`, `EditModeToolbar`, `WidgetGallerySheet`, `WidgetStylePopover`, `OnboardingView`.

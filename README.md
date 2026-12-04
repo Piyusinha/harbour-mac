@@ -57,7 +57,7 @@ Tip: with ad-hoc signing macOS treats each build as a new app and asks again. Us
 
 **Dock**
 - Liquid Glass dock (`glassEffect` on macOS 26, blur fallback) in Light, Dark, Clear and Tinted
-  with any colour, glass opacity, icon size, magnification (off/small/medium/large, Dock-style
+  with any colour (or the wallpaper's colour, per display), glass opacity, icon size, magnification (off/small/medium/large, Dock-style
   cosine falloff), running indicators (dot/line/glow), hover labels, badges, launch and
   attention bounce, live progress rings, live status pills above icons set by extensions
   ("Exporting · 42 %", a call timer, a build tick/cross chip).

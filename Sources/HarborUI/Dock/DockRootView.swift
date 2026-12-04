@@ -18,6 +18,8 @@ public struct DockRootView: View {
     @ObservedObject private var registry: ExtensionRegistry
     @ObservedObject private var bridge: DockHostBridge
     private let displayID: String?
+    /// The physical display (`DisplayInfo.id`) the dock is on; picks the wallpaper tint.
+    private let screenID: String?
 
     @StateObject private var model = DockInteractionModel()
     @State private var measuredSize: CGSize = .zero
@@ -25,17 +27,22 @@ public struct DockRootView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.colorSchemeContrast) private var systemContrast
 
-    public init(store: DockStore, registry: ExtensionRegistry, displayID: String?, bridge: DockHostBridge) {
+    /// - Parameters:
+    ///   - displayID: picks the Dock Space (nil = active Space).
+    ///   - screenID: the physical display the dock is drawn on (wallpaper tint); defaults to `displayID`.
+    public init(store: DockStore, registry: ExtensionRegistry, displayID: String?, screenID: String? = nil, bridge: DockHostBridge) {
         self.store = store
         self.registry = registry
         self.displayID = displayID
+        self.screenID = screenID
         self.bridge = bridge
     }
 
     // MARK: Derived
 
     /// Light/Dark already resolved against the system when "Follow system appearance" is on.
-    private var appearance: DockAppearance { store.effectiveAppearance(forDisplay: displayID) }
+    /// Wallpaper tint applied for the physical screen this dock is on (Tinted + "Match wallpaper").
+    private var appearance: DockAppearance { store.effectiveAppearance(forDisplay: displayID, screen: screenID ?? displayID) }
     private var behaviour: DockBehaviour { store.behaviour }
     private var position: DockPosition { behaviour.position }
     private var reduceMotion: Bool { behaviour.reduceMotion || systemReduceMotion }

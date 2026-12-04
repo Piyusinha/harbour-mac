@@ -232,3 +232,43 @@ Verified (no change)
 Remaining risks (unchanged): `.named(...)` overloads for `DragGesture`/`onContinuousHover`/`frame(in:)`
 (CoordinateSpace vs `some CoordinateSpaceProtocol`) are assumed to resolve as in common code;
 Sendable warnings for service existentials captured by `Task.detached`.
+
+## Wallpaper-matched tint (2026-12-04)
+
+Settings → Appearance → "Match wallpaper colour" (`DockAppearance.matchWallpaperTint`). Applies only when the
+material is Tinted; turning it on switches to Tinted (like picking a swatch). The user's tint stays the fallback.
+
+Research (GitHub, before implementing):
+- UIImageColors (MIT, jathu/UIImageColors): counted-set histogram of a downsampled image; skips "black or white"
+  pixels (all channels < 23 or > 232) when picking the background colour. Cut-offs adopted.
+- node-vibrant (MIT, Vibrant-Colors/node-vibrant, port of Android Palette): scores swatches by population plus
+  saturation/luma targets. Adopted the idea of nudging the population score towards saturated buckets.
+- ColorThiefSwift (MIT, yamoridon/ColorThiefSwift): MMCQ quantisation. Considered; a 512-bucket histogram on a
+  48 × 48 thumbnail is enough for a single tint and simpler to test.
+- Ice (GPL-3.0, jordanbaird/Ice, ideas only): its menu bar colour manager recomputes the average colour on
+  `NSWorkspace.activeSpaceDidChangeNotification`, `didChangeScreenParametersNotification` and a short timer,
+  because there is no reliable wallpaper-changed notification. Same triggers here, with a 3-minute timer.
+No code was copied; `WallpaperTint` is an independent implementation.
+
+Design:
+- `HarborCore/Features/Dock/WallpaperTint.swift` (pure, tested in `DockWallpaperTintTests`): RGBA buffer →
+  histogram (8 levels/channel) skipping transparent/near-black/near-white pixels → bucket score
+  `population × (1 + 1.5 × saturation)` → mean of the winning bucket's pixels → saturation × 1.2 (cap 0.85) →
+  HSL lightness clamped to 0.32…0.62 so white and dark labels stay legible on the glass. The quarter of the
+  image nearest the dock edge counts 3×, since that is what the glass sits on. nil when nothing usable is left
+  (pure black/white picture) → the user's tint.
+- `WallpaperTintCache`/`WallpaperSampleKey`: per-screen cache keyed by picture path + modification date, so the
+  periodic check is a URL lookup and a `stat` per display; only a changed key decodes.
+- `HarborPlatform/Displays/WallpaperSampler.swift`: `NSWorkspace.desktopImageURL(for:)` → ImageIO thumbnail
+  (≤ 64 px, subsampled decode) → 48 × 48 sRGB RGBA bitmap, off the main thread.
+- `HarborApp/WallpaperTintObserver.swift`: triggers are Space change, wake, screen parameters, display list, the
+  undocumented `com.apple.desktop`/`BackgroundChanged` distributed notification (when it fires), settings changes
+  (toggle, material, dock edge) and a 3-minute timer; bursts coalesce for 0.4 s. Does nothing (and clears the
+  tints) while no Space uses the wallpaper tint.
+- `DockStore.wallpaperTints` (keyed by physical display id) feeds `effectiveAppearance(forDisplay:screen:)`; each
+  dock panel passes its own display as `screenID`, so per-display docks get their own wallpaper's colour even
+  when they share a Space. Previews and the edit toolbar use the main display's colour.
+
+Untested / risks: `desktopImageURL` returns nothing readable for aerial/video wallpapers and some dynamic ones
+(fallback: user tint). Per-Space wallpapers on one display are picked up on the Space-change notification after
+a 0.4 s delay; if macOS swaps the picture later than that, the 3-minute check catches it.
