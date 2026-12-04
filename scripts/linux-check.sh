@@ -4,7 +4,7 @@
 # Usage: scripts/linux-check.sh [--parse-only]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="${TMPDIR:-/tmp}/harbor-linux-check"
+WORK="${TMPDIR:-/tmp}/harbor-linux-check-$(echo "$ROOT" | md5sum | cut -c1-8)"
 mkdir -p "$WORK/Sources" "$WORK/Tests"
 ln -sfn "$ROOT/Sources/HarborCore" "$WORK/Sources/HarborCore"
 ln -sfn "$ROOT/Tests/HarborCoreTests" "$WORK/Tests/HarborCoreTests"
