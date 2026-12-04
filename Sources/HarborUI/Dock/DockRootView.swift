@@ -90,7 +90,7 @@ public struct DockRootView: View {
     }
 
     static func isMagnifiable(_ content: DockItemContent) -> Bool {
-        switch content { case .app, .folder, .stack, .trash: return true; default: return false }
+        switch content { case .app, .folder, .stack, .trash, .extensionItem: return true; default: return false }
     }
 
     // MARK: Body
@@ -298,6 +298,22 @@ public struct DockRootView: View {
             Color.clear
         case .widget(let instance):
             widgetTile(entry: entry, instance: instance, style: style)
+        case .extensionItem(let ref):
+            extensionItemTile(entry: entry, ref: ref, size: size)
+        }
+    }
+
+    /// An icon-sized item provided by an extension; falls back to a generic glyph
+    /// when the extension is disabled or doesn't draw one.
+    @ViewBuilder private func extensionItemTile(entry: DockEntry, ref: ExtensionItemReference, size: CGFloat) -> some View {
+        if let view = registry.dockItemView(for: entry.item, extensionID: ref.extensionID, kind: ref.kind) {
+            view.frame(width: size, height: size)
+        } else {
+            SquircleShape()
+                .fill(Color.gray.opacity(0.35))
+                .overlay(Image(systemName: "puzzlepiece.extension").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white))
+                .frame(width: size, height: size)
+                .accessibilityLabel(Text("\(ref.name) (extension unavailable)"))
         }
     }
 
@@ -493,6 +509,9 @@ public struct DockRootView: View {
         case .trash:
             model.close()
             store.services.trash.openTrash()
+        case .extensionItem(let ref):
+            model.close()
+            registry.performDockItemAction(for: entry.item, extensionID: ref.extensionID, kind: ref.kind)
         case .widget, .divider, .spacer:
             break
         }
@@ -629,6 +648,10 @@ public struct DockRootView: View {
             Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
         case .divider, .spacer:
             Button("Remove", role: .destructive) { store.remove(entry.id) }
+        case .extensionItem(let ref):
+            Text(ref.name)
+            Divider()
+            Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
         }
     }
 

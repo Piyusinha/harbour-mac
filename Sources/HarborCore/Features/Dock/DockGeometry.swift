@@ -73,7 +73,7 @@ public enum DockGeometry {
             case .divider: return 1 + 2 * dividerMargin
             case .spacer: return iconSize / 2
             case .widget(let w): return widgetMetrics(w.size).width
-            case .app, .folder, .stack, .trash: return iconSize
+            case .app, .folder, .stack, .trash, .extensionItem: return iconSize
             }
         }
 

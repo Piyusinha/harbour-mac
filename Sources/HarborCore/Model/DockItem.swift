@@ -67,6 +67,16 @@ public struct WidgetInstance: Codable, Hashable, Sendable {
     }
 }
 
+/// An icon-sized dock item contributed by an extension (see `DockItemContribution`).
+public struct ExtensionItemReference: Codable, Hashable, Sendable {
+    public var extensionID: String
+    public var kind: String
+    public var name: String
+    public init(extensionID: String, kind: String, name: String) {
+        self.extensionID = extensionID; self.kind = kind; self.name = name
+    }
+}
+
 /// What a dock slot holds.
 public enum DockItemContent: Codable, Hashable, Sendable {
     case app(AppReference)
@@ -76,6 +86,7 @@ public enum DockItemContent: Codable, Hashable, Sendable {
     case divider
     case spacer
     case widget(WidgetInstance)
+    case extensionItem(ExtensionItemReference)
 
     public var isWidget: Bool { if case .widget = self { return true }; return false }
     public var isTrash: Bool { if case .trash = self { return true }; return false }
@@ -113,6 +124,7 @@ public struct DockItem: Codable, Hashable, Identifiable, Sendable {
         case .divider: return "Divider"
         case .spacer: return "Spacer"
         case .widget(let w): return w.kind
+        case .extensionItem(let e): return e.name
         }
     }
 

@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !didRestoreDock else { return }
         didRestoreDock = true
         container?.store.saveNow()
+        container?.registry.deactivateAll()
         windows?.stop()
         do { try container?.services.systemDock.restoreOriginalState() }
         catch { container?.logger.error("Restoring the system Dock failed: \(error)", category: "app") }

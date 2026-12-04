@@ -37,6 +37,18 @@ public struct EditModeToolbar: View {
                 Button("Folder") { EditModeActions.addFolder(to: store) }
                 Button("Stack…") { EditModeActions.addStack(to: store) }
                 Button("Divider") { EditModeActions.addDivider(to: store) }
+                let itemSources = registry.records.filter { $0.status.isRunnable && !$0.manifest.dockItems.isEmpty }
+                if !itemSources.isEmpty {
+                    Divider()
+                    ForEach(itemSources) { record in
+                        ForEach(record.manifest.dockItems, id: \.kind) { contribution in
+                            Button(contribution.name) {
+                                store.add(DockItem(content: .extensionItem(ExtensionItemReference(
+                                    extensionID: record.manifest.id, kind: contribution.kind, name: contribution.name))))
+                            }
+                        }
+                    }
+                }
             } label: {
                 Label("Add", systemImage: "plus")
             }

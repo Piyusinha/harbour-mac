@@ -61,6 +61,7 @@ final class AppContainer {
         hostAdapter = StoreExtensionHostAdapter(store: store)
         registry.hostDelegate = hostAdapter
         registry.developerMode = store.settings.developerMode
+        registry.developerModeChanged = { [weak store] on in store?.setDeveloperMode(on) }
         if let examples = Bundle.main.resourceURL?.appendingPathComponent("Examples", isDirectory: true),
            FileManager.default.fileExists(atPath: examples.path) {
             registry.examplesDirectory = examples
