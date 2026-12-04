@@ -32,3 +32,9 @@ Running log kept while building Harbor overnight (2026-12-04/05). Newest at the 
   dock items), because there is no public API.
 - Native extension bundles link with `-undefined dynamic_lookup` against the host's exported
   symbols, so there is only one copy of SDK types at runtime.
+
+## Name clashes found by review (fixed)
+- `Clock` → `HarborClock` (Swift stdlib `Clock` protocol).
+- `Subscription` → `HarborSubscription` (Combine's `Subscription` protocol, visible via SwiftUI).
+- `Rect` → `HarborRect` (MacTypes' QuickDraw `Rect`, visible via Foundation/AppKit on macOS).
+Rule: prefix new core type names that sound generic.

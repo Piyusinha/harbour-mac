@@ -6,11 +6,6 @@ import HarborDesign
 import HarborPlatform
 import HarborExtensionHost
 
-/// `Rect` alone is ambiguous here: AppKit/Foundation re-export MacTypes' QuickDraw
-/// `Rect` (top/left/bottom/right shorts). A module-level alias makes HarborUI's
-/// unqualified `Rect` mean HarborCore's.
-typealias Rect = HarborCore.Rect
-
 /// The dock: a Liquid Glass slab with app icons, folders, stacks, Trash and
 /// widgets, laid out along a screen edge inside a transparent panel.
 ///
@@ -266,7 +261,7 @@ public struct DockRootView: View {
     // MARK: Items
 
     @ViewBuilder
-    private func itemView(entry: DockEntry, row: Int, index: Int, rect: Rect, scale: Double, style: DockTileStyle,
+    private func itemView(entry: DockEntry, row: Int, index: Int, rect: HarborRect, scale: Double, style: DockTileStyle,
                           layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
         let isDragged = model.dragging == entry.id
         let dragOffset = dragTranslation(for: entry, rect: rect)
@@ -307,7 +302,7 @@ public struct DockRootView: View {
     }
 
     @ViewBuilder
-    private func tileContent(entry: DockEntry, rect: Rect, scale: Double, style: DockTileStyle) -> some View {
+    private func tileContent(entry: DockEntry, rect: HarborRect, scale: Double, style: DockTileStyle) -> some View {
         let size = CGFloat(style.metrics.iconSize * scale)
         switch entry.item.content {
         case .app(let ref):
@@ -422,7 +417,7 @@ public struct DockRootView: View {
         switch popup { case .folder: return 316; case .stack: return 360; case .windows: return 680; case .widgetStyle: return 0 }
     }
 
-    private func locate(_ id: UUID, layout: DockSceneLayout, rows: [[DockEntry]]) -> (entry: DockEntry, rect: Rect)? {
+    private func locate(_ id: UUID, layout: DockSceneLayout, rows: [[DockEntry]]) -> (entry: DockEntry, rect: HarborRect)? {
         for (r, row) in rows.enumerated() {
             if let i = row.firstIndex(where: { $0.id == id }), layout.items.indices.contains(r), layout.items[r].indices.contains(i) {
                 return (entry: row[i], rect: layout.items[r][i])
@@ -444,7 +439,7 @@ public struct DockRootView: View {
         }
     }
 
-    private func toolbarAnchor(body: Rect) -> CGPoint {
+    private func toolbarAnchor(body: HarborRect) -> CGPoint {
         switch position {
         case .bottom: return CGPoint(x: body.midX, y: body.minY - 16)
         case .left: return CGPoint(x: body.maxX + 16, y: body.minY)
@@ -455,7 +450,7 @@ public struct DockRootView: View {
     // MARK: Geometry helpers
 
     /// The point just beyond an item on the side away from the screen edge.
-    private func farPoint(of rect: Rect, gap: Double) -> CGPoint {
+    private func farPoint(of rect: HarborRect, gap: Double) -> CGPoint {
         switch position {
         case .bottom: return CGPoint(x: rect.midX, y: rect.minY - gap)
         case .left: return CGPoint(x: rect.maxX + gap, y: rect.midY)
@@ -625,7 +620,7 @@ public struct DockRootView: View {
 
     // MARK: Reordering
 
-    private func dragTranslation(for entry: DockEntry, rect: Rect) -> CGSize {
+    private func dragTranslation(for entry: DockEntry, rect: HarborRect) -> CGSize {
         guard model.dragging == entry.id, let loc = model.dragLocation else { return .zero }
         // Constrain to the dock's main axis.
         return position.isVertical ? CGSize(width: 0, height: loc.y - CGFloat(rect.midY))

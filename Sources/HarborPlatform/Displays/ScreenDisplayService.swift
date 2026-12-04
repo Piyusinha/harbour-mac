@@ -25,7 +25,7 @@ public final class ScreenDisplayService: DisplayProviding {
         let screens = NSScreen.screens
         let infos = screens.enumerated().map { index, screen in
             DisplayInfo(id: Self.identifier(for: screen) ?? "display-\(index)", name: screen.localizedName,
-                        frame: Rect(screen.frame), visibleFrame: Rect(screen.visibleFrame),
+                        frame: HarborRect(screen.frame), visibleFrame: HarborRect(screen.visibleFrame),
                         isMain: index == 0, backingScale: Double(screen.backingScaleFactor))
         }
         if infos != broadcaster.latest { broadcaster.publish(infos) }

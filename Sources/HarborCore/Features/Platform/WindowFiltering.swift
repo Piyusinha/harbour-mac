@@ -5,7 +5,7 @@ public struct RawWindow: Hashable, Sendable {
     public var windowID: UInt32
     public var processID: Int32
     public var title: String
-    public var frame: Rect
+    public var frame: HarborRect
     public var layer: Int
     public var alpha: Double
     public var isOnScreen: Bool
@@ -13,7 +13,7 @@ public struct RawWindow: Hashable, Sendable {
     /// AXSubrole when known ("AXStandardWindow", "AXDialog", "AXFloatingWindow"...).
     public var subrole: String?
 
-    public init(windowID: UInt32, processID: Int32, title: String, frame: Rect, layer: Int = 0, alpha: Double = 1,
+    public init(windowID: UInt32, processID: Int32, title: String, frame: HarborRect, layer: Int = 0, alpha: Double = 1,
                 isOnScreen: Bool = true, isMinimized: Bool = false, subrole: String? = nil) {
         self.windowID = windowID; self.processID = processID; self.title = title; self.frame = frame; self.layer = layer
         self.alpha = alpha; self.isOnScreen = isOnScreen; self.isMinimized = isMinimized; self.subrole = subrole

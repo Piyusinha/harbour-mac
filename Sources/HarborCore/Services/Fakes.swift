@@ -168,8 +168,8 @@ public final class FakeDisplayService: DisplayProviding {
     public func set(_ d: [DisplayInfo]) { broadcaster.publish(d) }
     public func subscribe(_ handler: @escaping ([DisplayInfo]) -> Void) -> HarborSubscription { broadcaster.subscribe(handler) }
     public static let builtIn = DisplayInfo(id: "BUILTIN-0000", name: "Built-in Retina Display",
-                                            frame: Rect(x: 0, y: 0, width: 1512, height: 982),
-                                            visibleFrame: Rect(x: 0, y: 0, width: 1512, height: 949), isMain: true)
+                                            frame: HarborRect(x: 0, y: 0, width: 1512, height: 982),
+                                            visibleFrame: HarborRect(x: 0, y: 0, width: 1512, height: 949), isMain: true)
 }
 
 public final class FakeSystemDockController: SystemDockControlling {

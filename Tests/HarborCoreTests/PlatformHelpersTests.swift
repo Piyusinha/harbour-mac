@@ -64,14 +64,14 @@ final class PlatformHelpersTests: XCTestCase {
 
     func testWindowFiltering() {
         let raw = [
-            RawWindow(windowID: 1, processID: 9, title: "Doc", frame: Rect(x: 0, y: 0, width: 800, height: 600)),
-            RawWindow(windowID: 2, processID: 9, title: "", frame: Rect(x: 0, y: 0, width: 400, height: 300), isMinimized: true),
-            RawWindow(windowID: 3, processID: 9, title: "Tooltip", frame: Rect(x: 0, y: 0, width: 20, height: 20)),
-            RawWindow(windowID: 4, processID: 9, title: "Menu", frame: Rect(x: 0, y: 0, width: 300, height: 300), layer: 25),
-            RawWindow(windowID: 5, processID: 9, title: "Panel", frame: Rect(x: 0, y: 0, width: 300, height: 300), subrole: "AXFloatingWindow"),
-            RawWindow(windowID: 6, processID: 9, title: "Clear", frame: Rect(x: 0, y: 0, width: 300, height: 300), alpha: 0),
-            RawWindow(windowID: 1, processID: 9, title: "Doc dup", frame: Rect(x: 0, y: 0, width: 800, height: 600)),
-            RawWindow(windowID: 7, processID: 9, title: "Sheet", frame: Rect(x: 0, y: 0, width: 300, height: 300), subrole: "AXDialog"),
+            RawWindow(windowID: 1, processID: 9, title: "Doc", frame: HarborRect(x: 0, y: 0, width: 800, height: 600)),
+            RawWindow(windowID: 2, processID: 9, title: "", frame: HarborRect(x: 0, y: 0, width: 400, height: 300), isMinimized: true),
+            RawWindow(windowID: 3, processID: 9, title: "Tooltip", frame: HarborRect(x: 0, y: 0, width: 20, height: 20)),
+            RawWindow(windowID: 4, processID: 9, title: "Menu", frame: HarborRect(x: 0, y: 0, width: 300, height: 300), layer: 25),
+            RawWindow(windowID: 5, processID: 9, title: "Panel", frame: HarborRect(x: 0, y: 0, width: 300, height: 300), subrole: "AXFloatingWindow"),
+            RawWindow(windowID: 6, processID: 9, title: "Clear", frame: HarborRect(x: 0, y: 0, width: 300, height: 300), alpha: 0),
+            RawWindow(windowID: 1, processID: 9, title: "Doc dup", frame: HarborRect(x: 0, y: 0, width: 800, height: 600)),
+            RawWindow(windowID: 7, processID: 9, title: "Sheet", frame: HarborRect(x: 0, y: 0, width: 300, height: 300), subrole: "AXDialog"),
         ]
         let out = WindowFiltering.userWindows(raw)
         XCTAssertEqual(out.map(\.windowID), [1, 7, 2])

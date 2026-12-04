@@ -54,18 +54,18 @@ public struct DockSceneLayout: Equatable, Sendable {
     }
 
     /// Dock body (the glass slab), including magnification growth.
-    public var body: Rect
+    public var body: HarborRect
     /// Resting body, used for hit testing when not hovered.
-    public var restingBody: Rect
+    public var restingBody: HarborRect
     /// Frames of every item, per row.
-    public var items: [[Rect]]
+    public var items: [[HarborRect]]
     /// Magnification scale per item (1 for non-magnifiable).
     public var scales: [[Double]]
     public var hoveredRow: Int?
     /// (row, index) of the item under the pointer.
     public var hoveredItem: (row: Int, index: Int)?
     /// Body plus the space magnified icons and labels grow into.
-    public var interactiveRect: Rect
+    public var interactiveRect: HarborRect
 
     public static func == (l: DockSceneLayout, r: DockSceneLayout) -> Bool {
         l.body == r.body && l.restingBody == r.restingBody && l.items == r.items && l.scales == r.scales &&
@@ -121,7 +121,7 @@ public struct DockSceneLayout: Equatable, Sendable {
             }
         }
 
-        var itemRects: [[Rect]] = []
+        var itemRects: [[HarborRect]] = []
         var scales: [[Double]] = []
         var unionMin = bodyRestStart + rim + pad, unionMax = bodyRestStart + bodyRestLength - pad - rim
         var hoveredItem: (Int, Int)?
@@ -131,7 +131,7 @@ public struct DockSceneLayout: Equatable, Sendable {
             let mag = Magnification(baseSize: input.iconSize, amplitude: input.amplitude)
             let pointerInRow: Double? = (hovered == r && pm != nil) ? pm! - rowOrigins[r] : nil
             let lay = mag.layout(widths: row.map(\.mainExtent), magnifiable: row.map(\.magnifiable), gap: input.gap, pointer: pointerInRow)
-            var rects: [Rect] = []
+            var rects: [HarborRect] = []
             for (i, item) in row.enumerated() {
                 let s = lay.scales[i]
                 let m0 = rowOrigins[r] + lay.offsets[i]
@@ -160,11 +160,11 @@ public struct DockSceneLayout: Equatable, Sendable {
     }
 
     /// Maps (main, cross) to a panel rect.
-    static func rect(main m0: Double, mainLength ml: Double, cross c0: Double, crossLength cl: Double, input: Input) -> Rect {
+    static func rect(main m0: Double, mainLength ml: Double, cross c0: Double, crossLength cl: Double, input: Input) -> HarborRect {
         switch input.position {
-        case .bottom: return Rect(x: m0, y: input.panelHeight - c0 - cl, width: ml, height: cl)
-        case .left: return Rect(x: c0, y: m0, width: cl, height: ml)
-        case .right: return Rect(x: input.panelWidth - c0 - cl, y: m0, width: cl, height: ml)
+        case .bottom: return HarborRect(x: m0, y: input.panelHeight - c0 - cl, width: ml, height: cl)
+        case .left: return HarborRect(x: c0, y: m0, width: cl, height: ml)
+        case .right: return HarborRect(x: input.panelWidth - c0 - cl, y: m0, width: cl, height: ml)
         }
     }
 

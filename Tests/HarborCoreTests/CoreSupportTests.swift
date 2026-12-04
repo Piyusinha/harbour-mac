@@ -88,11 +88,11 @@ final class CoreSupportTests: XCTestCase {
     }
 
     func testRect() {
-        let r = Rect(x: 10, y: 20, width: 100, height: 50)
+        let r = HarborRect(x: 10, y: 20, width: 100, height: 50)
         XCTAssertEqual(r.maxX, 110); XCTAssertEqual(r.midY, 45)
         XCTAssertTrue(r.contains(x: 50, y: 30))
         XCTAssertFalse(r.contains(x: 5, y: 30))
-        XCTAssertEqual(Rect(r.cgRect), r)
+        XCTAssertEqual(HarborRect(r.cgRect), r)
     }
 
     func testNowPlayingExtrapolation() {

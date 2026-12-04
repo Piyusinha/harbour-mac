@@ -8,17 +8,17 @@ public enum DockGeometry {
     /// - Parameters:
     ///   - screen: full display frame.
     ///   - thickness: panel depth perpendicular to the edge.
-    public static func panelFrame(screen: Rect, position: DockPosition, thickness: Double) -> Rect {
+    public static func panelFrame(screen: HarborRect, position: DockPosition, thickness: Double) -> HarborRect {
         let t = min(thickness, position.isVertical ? screen.width : screen.height)
         switch position {
-        case .bottom: return Rect(x: screen.minX, y: screen.minY, width: screen.width, height: t)
-        case .left: return Rect(x: screen.minX, y: screen.minY, width: t, height: screen.height)
-        case .right: return Rect(x: screen.maxX - t, y: screen.minY, width: t, height: screen.height)
+        case .bottom: return HarborRect(x: screen.minX, y: screen.minY, width: screen.width, height: t)
+        case .left: return HarborRect(x: screen.minX, y: screen.minY, width: t, height: screen.height)
+        case .right: return HarborRect(x: screen.maxX - t, y: screen.minY, width: t, height: screen.height)
         }
     }
 
     /// The thin strip at the edge that reveals a hidden dock.
-    public static func revealZone(screen: Rect, position: DockPosition, depth: Double = 2) -> Rect {
+    public static func revealZone(screen: HarborRect, position: DockPosition, depth: Double = 2) -> HarborRect {
         panelFrame(screen: screen, position: position, thickness: depth)
     }
 

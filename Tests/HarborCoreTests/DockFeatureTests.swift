@@ -85,19 +85,19 @@ final class DockBounceTests: XCTestCase {
 }
 
 final class DockGeometryTests: XCTestCase {
-    let screen = Rect(x: 0, y: 0, width: 1440, height: 900)
+    let screen = HarborRect(x: 0, y: 0, width: 1440, height: 900)
 
     func testPanelFrames() {
-        XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .bottom, thickness: 300), Rect(x: 0, y: 0, width: 1440, height: 300))
-        XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .left, thickness: 300), Rect(x: 0, y: 0, width: 300, height: 900))
-        XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .right, thickness: 300), Rect(x: 1140, y: 0, width: 300, height: 900))
+        XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .bottom, thickness: 300), HarborRect(x: 0, y: 0, width: 1440, height: 300))
+        XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .left, thickness: 300), HarborRect(x: 0, y: 0, width: 300, height: 900))
+        XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .right, thickness: 300), HarborRect(x: 1140, y: 0, width: 300, height: 900))
         // Clamped to screen size.
         XCTAssertEqual(DockGeometry.panelFrame(screen: screen, position: .bottom, thickness: 5000).height, 900)
     }
 
     func testSecondaryDisplayOffsets() {
-        let s2 = Rect(x: 1440, y: -200, width: 1920, height: 1080)
-        XCTAssertEqual(DockGeometry.panelFrame(screen: s2, position: .right, thickness: 100), Rect(x: 3260, y: -200, width: 100, height: 1080))
+        let s2 = HarborRect(x: 1440, y: -200, width: 1920, height: 1080)
+        XCTAssertEqual(DockGeometry.panelFrame(screen: s2, position: .right, thickness: 100), HarborRect(x: 3260, y: -200, width: 100, height: 1080))
     }
 
     func testWidgetRowHeightAndCornerStyle() {
@@ -113,7 +113,7 @@ final class DockGeometryTests: XCTestCase {
     }
 
     func testMinimizeIntoIconRestoresOnlyWhenAllMinimized() {
-        let r = Rect(x: 0, y: 0, width: 10, height: 10)
+        let r = HarborRect(x: 0, y: 0, width: 10, height: 10)
         let a = WindowInfo(windowID: 1, processID: 9, title: "A", frame: r, isMinimized: true)
         let b = WindowInfo(windowID: 2, processID: 9, title: "B", frame: r, isMinimized: false)
         XCTAssertEqual(MinimizeIntoIcon.windowToRestore([a], enabled: true), a)
@@ -152,8 +152,8 @@ final class DockGeometryTests: XCTestCase {
     }
 
     func testDisplayPlacement() {
-        let a = DisplayInfo(id: "A", name: "A", frame: Rect(x: 0, y: 0, width: 100, height: 100), visibleFrame: .zero, isMain: true)
-        let b = DisplayInfo(id: "B", name: "B", frame: Rect(x: 100, y: 0, width: 100, height: 100), visibleFrame: .zero, isMain: false)
+        let a = DisplayInfo(id: "A", name: "A", frame: HarborRect(x: 0, y: 0, width: 100, height: 100), visibleFrame: .zero, isMain: true)
+        let b = DisplayInfo(id: "B", name: "B", frame: HarborRect(x: 100, y: 0, width: 100, height: 100), visibleFrame: .zero, isMain: false)
         XCTAssertEqual(DisplayPlacement.displays(for: .mainOnly, all: [b, a], pointer: nil).map(\.id), ["A"])
         XCTAssertEqual(DisplayPlacement.displays(for: .perDisplay, all: [a, b], pointer: nil).count, 2)
         XCTAssertEqual(DisplayPlacement.displays(for: .followPointer, all: [a, b], pointer: (150, 50)).map(\.id), ["B"])

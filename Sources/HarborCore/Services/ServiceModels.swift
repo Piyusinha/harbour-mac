@@ -159,11 +159,11 @@ public struct WindowInfo: Hashable, Identifiable, Sendable {
     public var windowID: UInt32
     public var processID: Int32
     public var title: String
-    public var frame: Rect
+    public var frame: HarborRect
     public var isMinimized: Bool
     public var isOnScreen: Bool
     public var spaceID: UInt64?
-    public init(windowID: UInt32, processID: Int32, title: String, frame: Rect, isMinimized: Bool = false, isOnScreen: Bool = true, spaceID: UInt64? = nil) {
+    public init(windowID: UInt32, processID: Int32, title: String, frame: HarborRect, isMinimized: Bool = false, isOnScreen: Bool = true, spaceID: UInt64? = nil) {
         self.windowID = windowID; self.processID = processID; self.title = title; self.frame = frame
         self.isMinimized = isMinimized; self.isOnScreen = isOnScreen; self.spaceID = spaceID
     }
@@ -174,11 +174,11 @@ public struct DisplayInfo: Hashable, Identifiable, Sendable {
     /// Stable UUID string (CGDisplayCreateUUIDFromDisplayID).
     public var id: String
     public var name: String
-    public var frame: Rect
-    public var visibleFrame: Rect
+    public var frame: HarborRect
+    public var visibleFrame: HarborRect
     public var isMain: Bool
     public var backingScale: Double
-    public init(id: String, name: String, frame: Rect, visibleFrame: Rect, isMain: Bool, backingScale: Double = 2) {
+    public init(id: String, name: String, frame: HarborRect, visibleFrame: HarborRect, isMain: Bool, backingScale: Double = 2) {
         self.id = id; self.name = name; self.frame = frame; self.visibleFrame = visibleFrame; self.isMain = isMain; self.backingScale = backingScale
     }
 }
@@ -194,7 +194,7 @@ public enum PermissionState: String, Codable, Hashable, Sendable { case granted,
 // MARK: - Geometry
 
 /// Hashable, Codable rectangle (CGRect is neither on every platform).
-public struct Rect: Codable, Hashable, Sendable {
+public struct HarborRect: Codable, Hashable, Sendable {
     public var x: Double, y: Double, width: Double, height: Double
     public init(x: Double, y: Double, width: Double, height: Double) { self.x = x; self.y = y; self.width = width; self.height = height }
     public init(_ r: CGRect) { self.init(x: Double(r.origin.x), y: Double(r.origin.y), width: Double(r.size.width), height: Double(r.size.height)) }
@@ -205,6 +205,6 @@ public struct Rect: Codable, Hashable, Sendable {
     public var maxY: Double { y + height }
     public var midX: Double { x + width / 2 }
     public var midY: Double { y + height / 2 }
-    public static let zero = Rect(x: 0, y: 0, width: 0, height: 0)
+    public static let zero = HarborRect(x: 0, y: 0, width: 0, height: 0)
     public func contains(x px: Double, y py: Double) -> Bool { px >= x && px <= maxX && py >= y && py <= maxY }
 }

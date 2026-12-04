@@ -36,7 +36,7 @@ public final class WindowService: WindowProviding {
             let origin = w.position ?? .zero, size = w.size ?? .zero
             let cg = cgInfo[id]
             raw.append(RawWindow(windowID: id, processID: pid, title: w.title ?? "",
-                                 frame: Rect(x: Double(origin.x), y: Double(origin.y), width: Double(size.width), height: Double(size.height)),
+                                 frame: HarborRect(x: Double(origin.x), y: Double(origin.y), width: Double(size.width), height: Double(size.height)),
                                  layer: cg?.layer ?? 0, alpha: cg?.alpha ?? 1, isOnScreen: cg?.onScreen ?? false,
                                  isMinimized: w.isMinimized, subrole: w.subrole))
             found[id] = w
@@ -55,7 +55,7 @@ public final class WindowService: WindowProviding {
         return WindowFiltering.userWindows(raw.sorted { $0.windowID < $1.windowID })
     }
 
-    private struct CGInfo { var layer: Int; var alpha: Double; var onScreen: Bool; var title: String; var frame: Rect }
+    private struct CGInfo { var layer: Int; var alpha: Double; var onScreen: Bool; var title: String; var frame: HarborRect }
 
     private static func cgWindowInfo(pid: Int32) -> [UInt32: CGInfo] {
         guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [:] }
@@ -63,9 +63,9 @@ public final class WindowService: WindowProviding {
         for w in list {
             guard let owner = w[kCGWindowOwnerPID as String] as? Int32, owner == pid,
                   let num = w[kCGWindowNumber as String] as? UInt32 else { continue }
-            var frame = Rect.zero
+            var frame = HarborRect.zero
             if let b = w[kCGWindowBounds as String] as? [String: Any],
-               let rect = CGRect(dictionaryRepresentation: b as CFDictionary) { frame = Rect(rect) }
+               let rect = CGRect(dictionaryRepresentation: b as CFDictionary) { frame = HarborRect(rect) }
             out[num] = CGInfo(layer: w[kCGWindowLayer as String] as? Int ?? 0,
                               alpha: w[kCGWindowAlpha as String] as? Double ?? 1,
                               onScreen: w[kCGWindowIsOnscreen as String] as? Bool ?? false,

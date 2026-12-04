@@ -86,8 +86,7 @@ final class DockWindowManager {
         NSScreen.screens.enumerated().map { index, screen in
             let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? UInt32(index)
             let uuid = CGDisplayCreateUUIDFromDisplayID(number).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String } ?? "display-\(number)"
-            // Qualified: MacTypes' QuickDraw `Rect` is also visible through AppKit.
-            return DisplayInfo(id: uuid, name: screen.localizedName, frame: HarborCore.Rect(screen.frame), visibleFrame: HarborCore.Rect(screen.visibleFrame),
+            return DisplayInfo(id: uuid, name: screen.localizedName, frame: HarborRect(screen.frame), visibleFrame: HarborRect(screen.visibleFrame),
                                isMain: index == 0, backingScale: Double(screen.backingScaleFactor))
         }
     }
