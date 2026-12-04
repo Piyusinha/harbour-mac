@@ -6,7 +6,7 @@ final class SettingsHelpersTests: XCTestCase {
 
     func testSearchFindsByTitleAndKeyword() {
         let index = SettingsSearchIndex()
-        XCTAssertEqual(index.search("magnif").first?.entry.id, "appearance.magnification")
+        XCTAssertEqual(index.search("magnif").first?.entry.id, "layout.magnification")
         XCTAssertEqual(index.search("autohide").first?.entry.pane, .behaviour)
         XCTAssertTrue(index.search("tint colour").contains { $0.entry.id == "appearance.tint" })
     }

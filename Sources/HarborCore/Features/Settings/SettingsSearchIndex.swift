@@ -2,7 +2,7 @@ import Foundation
 
 /// The panes of Harbor's Settings window, in sidebar order.
 public enum SettingsPane: String, CaseIterable, Hashable, Identifiable, Sendable {
-    case appearance, layout, behaviour, spaces, presets, extensions, permissions, accessibility, about
+    case appearance, layout, behaviour, spaces, extensions, presets, permissions, accessibility, about
 
     public var id: String { rawValue }
 
@@ -122,13 +122,9 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "appearance.material", title: "Material", pane: .appearance, section: "Dock", keywords: ["glass", "light", "dark", "clear", "tinted", "liquid", "theme", "style"]),
         .init(id: "appearance.tint", title: "Tint colour", pane: .appearance, section: "Dock", keywords: ["color", "colour", "accent", "swatch", "tinted"]),
         .init(id: "appearance.opacity", title: "Glass opacity", pane: .appearance, section: "Dock", keywords: ["transparency", "translucent", "see-through"]),
-        .init(id: "appearance.iconSize", title: "Icon size", pane: .appearance, section: "Size", keywords: ["bigger", "smaller", "scale"]),
-        .init(id: "appearance.magnification", title: "Magnification", pane: .appearance, section: "Size", keywords: ["zoom", "hover", "grow", "magnify"]),
-        .init(id: "appearance.widgetTone", title: "Widget style", pane: .appearance, section: "Icons and widgets", keywords: ["tone", "widget", "material", "colorful"]),
-        .init(id: "appearance.indicator", title: "Open app indicator", pane: .appearance, section: "Icons and widgets", keywords: ["dot", "running", "line", "glow"]),
+        .init(id: "appearance.widgetTone", title: "Widgets match the dock material", pane: .appearance, section: "Icons and widgets", keywords: ["tone", "widget", "style", "colorful"]),
         .init(id: "appearance.labels", title: "Show names on hover", pane: .appearance, section: "Icons and widgets", keywords: ["labels", "tooltip", "title"]),
         .init(id: "appearance.badges", title: "Show badges", pane: .appearance, section: "Icons and widgets", keywords: ["notification", "count", "unread"]),
-        .init(id: "appearance.reduceTransparency", title: "Reduce transparency", pane: .appearance, section: "Dock", keywords: ["solid", "contrast", "opaque"]),
         // Layout
         .init(id: "layout.rows", title: "Rows", pane: .layout, section: "Arrangement", keywords: ["one row", "two rows", "widgets row"]),
         .init(id: "layout.position", title: "Position on screen", pane: .layout, section: "Arrangement", keywords: ["bottom", "left", "right", "edge", "side"]),
@@ -136,6 +132,9 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "layout.running", title: "Show open apps that aren't in the dock", pane: .layout, section: "Details", keywords: ["running", "unpinned"]),
         .init(id: "layout.recent", title: "Show recent apps", pane: .layout, section: "Details", keywords: ["recents", "history"]),
         .init(id: "layout.dividers", title: "Show dividers", pane: .layout, section: "Details", keywords: ["separator", "section"]),
+        .init(id: "layout.indicator", title: "Show indicators for open apps", pane: .layout, section: "Details", keywords: ["dot", "running", "line", "glow"]),
+        .init(id: "layout.iconSize", title: "Icon size", pane: .layout, section: "Size", keywords: ["bigger", "smaller", "scale"]),
+        .init(id: "layout.magnification", title: "Magnification", pane: .layout, section: "Size", keywords: ["zoom", "hover", "grow", "magnify", "amount"]),
         // Behaviour
         .init(id: "behaviour.hideSystemDock", title: "Hide the system Dock", pane: .behaviour, section: "System Dock", keywords: ["apple dock", "replace", "restore", "defaults", "autohide"]),
         .init(id: "behaviour.autoHide", title: "Automatically hide and show Harbor", pane: .behaviour, section: "Harbor", keywords: ["auto-hide", "autohide", "reveal", "full screen"]),
@@ -148,6 +147,7 @@ public struct SettingsSearchIndex: Sendable {
         // Spaces
         .init(id: "spaces.list", title: "Dock Spaces", pane: .spaces, section: "Spaces", keywords: ["layouts", "profiles", "work", "home", "switch"]),
         .init(id: "spaces.new", title: "New Space", pane: .spaces, section: "Spaces", keywords: ["add", "create", "duplicate"]),
+        .init(id: "spaces.displays", title: "Space for each display", pane: .spaces, section: "Switching", keywords: ["monitor", "screen", "external", "per display"]),
         .init(id: "spaces.ownAppearance", title: "Space has its own look", pane: .spaces, section: "Spaces", keywords: ["appearance", "override"]),
         // Presets
         .init(id: "presets.apply", title: "Apply a preset", pane: .presets, section: "Presets", keywords: ["template", "everyday", "studio", "developer", "minimal", "focus"]),
@@ -165,7 +165,7 @@ public struct SettingsSearchIndex: Sendable {
         .init(id: "permissions.location", title: "Location for weather", pane: .permissions, section: "Privacy", keywords: ["gps", "city", "weather"]),
         // Accessibility
         .init(id: "a11y.reduceMotion", title: "Reduce motion", pane: .accessibility, section: "Motion", keywords: ["animation", "bounce", "magnification"]),
-        .init(id: "a11y.contrast", title: "Increase contrast", pane: .accessibility, section: "Display", keywords: ["solid glass", "transparency", "legibility"]),
+        .init(id: "a11y.contrast", title: "Increase contrast", pane: .accessibility, section: "Display", keywords: ["solid glass", "transparency", "reduce transparency", "opaque", "legibility"]),
         // About
         .init(id: "about.reset", title: "Reset Harbor", pane: .about, section: "Maintenance", keywords: ["defaults", "factory", "start over"]),
         .init(id: "about.backup", title: "Export or import settings", pane: .about, section: "Maintenance", keywords: ["backup", "restore", "migrate"]),
