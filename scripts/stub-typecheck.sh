@@ -31,7 +31,7 @@ STUB_DEPS=(
   "SwiftUI:AppKit,Combine"
   "WebKit:AppKit"
   "ScreenCaptureKit:CoreGraphics,AppKit"
-  "EventKit:CoreGraphics"
+  "EventKit:CoreGraphics,AppKit"
   "CoreLocation:DarwinFoundationShim"
   "ServiceManagement:DarwinFoundationShim"
   "UserNotifications:DarwinFoundationShim"
