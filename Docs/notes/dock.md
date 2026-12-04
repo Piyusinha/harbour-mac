@@ -152,3 +152,34 @@ Left (need data or features outside this scope)
 - Wiggle is an oscillation (system-like) rather than the canvas's static ±1.3° tilt.
 - macOS 26 native glass tints are an approximation of the CSS fills; check on Tahoe.
 - Context-menu shortcuts (⌘N, ⌘H, ⌘Q) and "New Window"/"Open at Login" items are not wired.
+
+## Review N (pre-build compile review: Dock, State, HarborDesign, HarborApp)
+Read every file in scope after the design-fidelity and new-settings changes; checked each
+cross-module symbol against HarborCore/HarborSDK/HarborPlatform/HarborExtensionHost sources.
+
+Fixed
+- **`Rect` is ambiguous** wherever a file imports AppKit/SwiftUI/Foundation *and* HarborCore:
+  MacTypes.h (re-exported by Foundation) declares the QuickDraw `struct Rect` (top/left/bottom/right).
+  Reproduced on Linux with a Clang stand-in module: `error: 'Rect' is ambiguous for type lookup`.
+  HarborUI now has `typealias Rect = HarborCore.Rect` (DockRootView.swift; the module's own alias
+  wins over imports, verified); HarborApp's `DockWindowManager` qualifies `HarborCore.Rect(...)`.
+  **Outside this scope, same error**: `HarborPlatform/Windows/WindowService.swift` (lines 39, 58, 66)
+  and `HarborPlatform/Displays/ScreenDisplayService.swift` (line 28) use bare `Rect` and need the
+  same alias or qualification. (Inside HarborCore itself it is fine: a module's own decls win.)
+
+Verified (no change)
+- `DockStore`/`DockServices` type-check on Linux against the real HarborCore with a minimal
+  SwiftUI stand-in (`ObservableObject`, `@Published`, `Array.move(fromOffsets:toOffset:)`).
+- Every memberwise init used across files (tiles, pop-ups, `WindowThumbnailCard`): no plain
+  `private var` with a default (that would make the init private; wrapped `@State`/`@StateObject`
+  privates are fine, verified on Linux).
+- `[weak self]` + `Task { @MainActor in self?… }` and `{ [weak self] in …$0… }` compile in Swift 5 mode.
+- New settings plumbing (`resolved(systemIsDark:)`, `iconStyle`, `cornerStyle`, `widgetRowHeight`,
+  `minimizeIntoIcon`, `increaseContrast`, `glassOpacity`) matches HarborCore signatures; all
+  `switch`es over HarborCore enums are exhaustive; `DockSceneLayout` is `Equatable` for `.animation(value:)`.
+- No public type name in HarborCore/SDK/Design/Platform/ExtensionHost/Widgets collides with
+  another imported module or SwiftUI/AppKit (besides `Rect` above).
+
+Remaining risks (unchanged): `.named(...)` overloads for `DragGesture`/`onContinuousHover`/`frame(in:)`
+(CoordinateSpace vs `some CoordinateSpaceProtocol`) are assumed to resolve as in common code;
+Sendable warnings for service existentials captured by `Task.detached`.
