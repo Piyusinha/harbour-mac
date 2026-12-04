@@ -47,6 +47,8 @@ public struct HotKeyCombo: Codable, Hashable, Sendable {
 
     /// `kVK_ANSI_D`.
     public static let keyCodeD: UInt32 = 0x02
+    /// `kVK_F3`.
+    public static let keyCodeF3: UInt32 = 0x63
 }
 
 /// Harbor's global shortcuts.
@@ -55,11 +57,17 @@ public enum HarborHotKeyAction: String, CaseIterable, Codable, Hashable, Sendabl
     case toggleDock
     /// Enter or leave edit mode (⌥⇧⌘D).
     case toggleEditMode
+    /// Move keyboard focus into the dock (⌃F3, the system's "Move focus to the
+    /// Dock"). macOS keeps ⌃F3 for its own Dock unless that shortcut is turned off
+    /// in System Settings › Keyboard › Keyboard Shortcuts › Keyboard; until then
+    /// registration still succeeds but the system Dock gets the key first.
+    case focusDock
 
     public var title: String {
         switch self {
         case .toggleDock: return "Show or hide Harbor"
         case .toggleEditMode: return "Edit the dock"
+        case .focusDock: return "Move keyboard focus to the dock"
         }
     }
 
@@ -67,6 +75,7 @@ public enum HarborHotKeyAction: String, CaseIterable, Codable, Hashable, Sendabl
         switch self {
         case .toggleDock: return HotKeyCombo(keyCode: HotKeyCombo.keyCodeD, modifiers: [.option, .command], keyLabel: "D")
         case .toggleEditMode: return HotKeyCombo(keyCode: HotKeyCombo.keyCodeD, modifiers: [.option, .shift, .command], keyLabel: "D")
+        case .focusDock: return HotKeyCombo(keyCode: HotKeyCombo.keyCodeF3, modifiers: [.control], keyLabel: "F3")
         }
     }
 

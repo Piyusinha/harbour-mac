@@ -137,10 +137,14 @@ final class GlobalHotKeyTests: XCTestCase {
         XCTAssertEqual(edit.displayString, "⌥⇧⌘D")
         XCTAssertEqual(edit.carbonModifiers, 0x0100 | 0x0200 | 0x0800)
         XCTAssertEqual(HotKeyCombo(keyCode: 1, modifiers: [.command, .control], keyLabel: "S").displayString, "⌃⌘S")
+        let focus = HarborHotKeyAction.focusDock.defaultCombo
+        XCTAssertEqual(focus.displayString, "⌃F3")
+        XCTAssertEqual(focus.keyCode, 0x63)
+        XCTAssertEqual(focus.carbonModifiers, 0x1000)
     }
 
     func testRegistrationsFollowSetting() {
-        XCTAssertEqual(HarborHotKeyAction.registrations(for: DockBehaviour()).map(\.action), [.toggleDock, .toggleEditMode])
+        XCTAssertEqual(HarborHotKeyAction.registrations(for: DockBehaviour()).map(\.action), [.toggleDock, .toggleEditMode, .focusDock])
         XCTAssertTrue(HarborHotKeyAction.registrations(for: DockBehaviour(globalHotKeys: false)).isEmpty)
     }
 
