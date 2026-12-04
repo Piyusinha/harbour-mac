@@ -31,35 +31,47 @@ struct FolderPopup: View {
                     Text("Drag apps here to add them.")
                         .font(DesignTokens.Typography.popoverMeta).foregroundStyle(palette.popoverSecondary)
                         .frame(maxWidth: .infinity, minHeight: 80)
+                } else if folder.apps.count > Self.maxUnscrolledApps {
+                    // The dock panel leaves ~440 pt above the icons; a tall grid
+                    // would be clipped at the panel's top, so it scrolls instead.
+                    ScrollView { grid(palette: palette) }
+                        .frame(maxHeight: 344)
                 } else {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
-                        ForEach(folder.apps, id: \.key) { app in
-                            Button { onOpen(app) } label: {
-                                VStack(spacing: 6) {
-                                    AppIconView(image: IconProvider.shared.icon(for: app, size: iconSize * 2), size: iconSize)
-                                        .overlay(alignment: .bottom) {
-                                            if runningApps.contains(where: { $0.matches(app) }) {
-                                                Circle().fill(palette.popoverForeground.opacity(0.6)).frame(width: 4, height: 4).offset(y: 6)
-                                            }
-                                        }
-                                    Text(app.displayName).font(DesignTokens.Typography.popoverItem).lineLimit(1).truncationMode(.tail)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PopupItemButtonStyle())
-                            .contextMenu {
-                                Button("Open") { onOpen(app) }
-                                if let onRemoveApp { Button("Remove from Folder", role: .destructive) { onRemoveApp(app) } }
-                            }
-                            .accessibilityLabel(app.displayName)
-                        }
-                    }
+                    grid(palette: palette)
                 }
             }
             .frame(width: 284)
             // Canvas padding is 16 16 14.
             .padding(.bottom, -2)
+        }
+    }
+
+    /// Four rows of four (about 344 pt) fit without scrolling.
+    static let maxUnscrolledApps = 16
+
+    private func grid(palette: MaterialPalette) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
+            ForEach(folder.apps, id: \.key) { app in
+                Button { onOpen(app) } label: {
+                    VStack(spacing: 6) {
+                        AppIconView(image: IconProvider.shared.icon(for: app, size: iconSize * 2), size: iconSize)
+                            .overlay(alignment: .bottom) {
+                                if runningApps.contains(where: { $0.matches(app) }) {
+                                    Circle().fill(palette.popoverForeground.opacity(0.6)).frame(width: 4, height: 4).offset(y: 6)
+                                }
+                            }
+                        Text(app.displayName).font(DesignTokens.Typography.popoverItem).lineLimit(1).truncationMode(.tail)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PopupItemButtonStyle())
+                .contextMenu {
+                    Button("Open") { onOpen(app) }
+                    if let onRemoveApp { Button("Remove from Folder", role: .destructive) { onRemoveApp(app) } }
+                }
+                .accessibilityLabel(app.displayName)
+            }
         }
     }
 }
@@ -149,26 +161,31 @@ struct StackPopup: View {
             }
             .frame(maxHeight: 320)
         } else {
-            VStack(spacing: 0) {
-                ForEach(model.entries.prefix(12)) { file in
-                    Button { onOpenFile(file) } label: {
-                        HStack(spacing: 10) {
-                            AppIconView(image: IconProvider.shared.icon(forFile: file.path, size: 68), size: 34)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(file.name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                                Text(StackPopup.meta(for: file)).font(.system(size: 11)).foregroundStyle(palette.popoverSecondary)
+            // Scrolls past ~7 rows: twelve 46 pt rows plus title and footer would
+            // be taller than the room the dock panel leaves above the icons.
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(model.entries.prefix(12)) { file in
+                        Button { onOpenFile(file) } label: {
+                            HStack(spacing: 10) {
+                                AppIconView(image: IconProvider.shared.icon(forFile: file.path, size: 68), size: 34)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(file.name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                    Text(StackPopup.meta(for: file)).font(.system(size: 11)).foregroundStyle(palette.popoverSecondary)
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer(minLength: 0)
+                            .padding(6)
+                            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.popupRow, style: .continuous))
                         }
-                        .padding(6)
-                        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.popupRow, style: .continuous))
+                        .buttonStyle(PopupItemButtonStyle())
+                        .contextMenu { fileMenu(file) }
+                        .onDrag { NSItemProvider(object: URL(fileURLWithPath: file.path) as NSURL) }
+                        .accessibilityLabel(file.name)
                     }
-                    .buttonStyle(PopupItemButtonStyle())
-                    .contextMenu { fileMenu(file) }
-                    .onDrag { NSItemProvider(object: URL(fileURLWithPath: file.path) as NSURL) }
-                    .accessibilityLabel(file.name)
                 }
             }
+            .frame(maxHeight: 320)
         }
     }
 

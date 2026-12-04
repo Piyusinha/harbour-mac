@@ -34,6 +34,21 @@ public enum DockGeometry {
         return edgeOffset + dockDepth + max(magnifyHeadroom, popupHeadroom)
     }
 
+    /// Room the panel leaves beyond the dock for pop-ups, which are drawn inside
+    /// the panel and clipped by it. Bottom docks: the tallest pop-up (a 10-file
+    /// fan or a scrolling grid, ~430 pt with its gap). Side docks: pop-ups open
+    /// sideways, and window previews are up to three cards wide (~712 pt).
+    public static func popupHeadroom(for position: DockPosition) -> Double {
+        position.isVertical ? 720 : 460
+    }
+
+    /// Centre of a pop-up along the dock's edge, moved so a pop-up `extent` long
+    /// stays inside a panel `panelLength` long (with `margin` on both ends).
+    public static func clampedPopupCenter(_ center: Double, extent: Double, panelLength: Double, margin: Double = 10) -> Double {
+        let half = min(extent, panelLength) / 2
+        return min(max(center, margin + half), max(margin + half, panelLength - margin - half))
+    }
+
     /// Scales the icon size down so the dock fits the display (system Dock behaviour).
     /// - Parameters:
     ///   - requested: the user's icon size.

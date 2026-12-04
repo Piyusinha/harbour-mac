@@ -14,12 +14,12 @@ import HarborExtensionHost
 /// clicks reach the windows below.
 @MainActor
 final class DockWindowController: NSObject {
-    let display: DisplayInfo
+    private(set) var display: DisplayInfo
     private(set) var panel: DockPanel
     private let store: DockStore
     private let registry: ExtensionRegistry
     private let bridge = DockHostBridge()
-    private let spaceDisplayID: String?
+    let spaceDisplayID: String?
     private var regions: [CGRect] = []       // panel coordinates, top-left origin
     private var pinnedOpen = false
     private var autoHide: AutoHideController
@@ -44,7 +44,7 @@ final class DockWindowController: NSObject {
         super.init()
 
         let root = DockRootView(store: store, registry: registry, displayID: spaceDisplayID, screenID: display.id, bridge: bridge)
-        let hosting = NSHostingView(rootView: root)
+        let hosting = DockHostingView(rootView: root)
         hosting.sizingOptions = []
         panel.contentView = hosting
 
@@ -60,6 +60,14 @@ final class DockWindowController: NSObject {
     }
 
     func show() { panel.orderFrontRegardless() }
+
+    /// Same physical display with new metadata (e.g. `visibleFrame` changed
+    /// because the system Dock or menu bar moved): keep the panel and its state.
+    func update(display new: DisplayInfo) {
+        guard new != display else { return }
+        display = new
+        layoutPanel()
+    }
 
     func close() {
         timer?.invalidate(); timer = nil
@@ -87,10 +95,12 @@ final class DockWindowController: NSObject {
         }
         let thickness = DockGeometry.panelThickness(dockDepth: depth, iconSize: metrics.iconSize,
                                                     magnification: appearance.magnification, edgeOffset: behaviour.edgeOffset,
-                                                    popupHeadroom: behaviour.position.isVertical ? 380 : 460)
+                                                    popupHeadroom: DockGeometry.popupHeadroom(for: behaviour.position))
         let frame = DockGeometry.panelFrame(screen: display.frame, position: behaviour.position, thickness: thickness).cgRect
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        bridge.panelSize = frame.size
+        // `@Published` fires on every assignment; this runs on every store change
+        // (and every pointer move in follow-the-pointer mode), so only set on change.
+        if bridge.panelSize != frame.size { bridge.panelSize = frame.size }
         panel.level = behaviour.keepAboveFullScreen ? DockPanel.raisedLevel : DockPanel.dockLevel
         autoHide.mode = behaviour.autoHide
         autoHide.revealDelay = behaviour.revealDelay
@@ -116,6 +126,12 @@ final class DockWindowController: NSObject {
             MainActor.assumeIsolated { self?.updatePointer() }
             return event
         }) { monitors.append(local) }
+        // A click in another app (global monitors only see those) closes an open
+        // folder/stack/preview pop-up, like the system Dock; otherwise the pop-up
+        // would stay open and keep the dock pinned visible.
+        if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.bridge.reportOutsideClick() }
+        }) { monitors.append(clicks) }
         // Timed transitions (hide/reveal delays), periodic window checks, and a
         // pointer re-check: once the panel accepts events, an inactive app gets
         // neither global nor local mouse-moved events, so without polling the
@@ -166,6 +182,13 @@ final class DockWindowController: NSObject {
         guard let first = regions.first else { return .zero }
         return screenRect(first)
     }
+}
+
+/// Hosting view for the dock: takes the first click, so an icon launches on a
+/// single click even though Harbor (an agent app) is never active and the panel
+/// is not key. Without this AppKit uses the first click to focus the window.
+final class DockHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// Window-server queries used by auto-hide (main actor: uses `NSScreen`).

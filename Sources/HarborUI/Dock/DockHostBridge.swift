@@ -26,7 +26,16 @@ public final class DockHostBridge: ObservableObject {
     /// The panel must become key (text fields in pop-overs, keyboard focus).
     public var requestKeyFocus: (() -> Void)?
 
+    /// Bumped by the host when the user clicks outside Harbor; open pop-ups close.
+    @Published public private(set) var outsideClicks = 0
+
     public init() {}
+
+    /// Set by the view while a pop-up is open, so clicks elsewhere only cause a
+    /// redraw when there is something to close.
+    var hasOpenPopup = false
+
+    public func reportOutsideClick() { if hasOpenPopup { outsideClicks &+= 1 } }
 
     private var lastRegions: [CGRect] = []
     private var lastPinned = false

@@ -10,10 +10,15 @@ public struct EditModeToolbar: View {
     @ObservedObject var store: DockStore
     @ObservedObject var registry: ExtensionRegistry
     @State private var showingGallery = false
+    /// Opens the gallery in its own window. A sheet on the borderless,
+    /// non-activating dock panel can't take keyboard focus and is placed against
+    /// the panel's top edge, so the dock passes the host's gallery here.
+    private let onAddWidget: (() -> Void)?
 
-    public init(store: DockStore, registry: ExtensionRegistry) {
+    public init(store: DockStore, registry: ExtensionRegistry, onAddWidget: (() -> Void)? = nil) {
         self.store = store
         self.registry = registry
+        self.onAddWidget = onAddWidget
     }
 
     public var body: some View {
@@ -26,7 +31,7 @@ public struct EditModeToolbar: View {
 
             Divider().frame(height: 18)
 
-            Button { showingGallery = true } label: {
+            Button { if let onAddWidget { onAddWidget() } else { showingGallery = true } } label: {
                 Label("Add Widget", systemImage: "plus.square.on.square")
             }
             .keyboardShortcut("n", modifiers: [.command])

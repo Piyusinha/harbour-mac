@@ -174,6 +174,8 @@ public struct DockRootView: View {
         .onChange(of: store.runningApps) { _, _ in settleLaunchBounces(rows: rows) }
         .onChange(of: size, initial: true) { _, s in measuredSize = s }
         .onChange(of: store.isEditing) { _, editing in if !editing { model.close() } }
+        .onChange(of: model.popup != nil, initial: true) { _, open in bridge.hasOpenPopup = open }
+        .onChange(of: bridge.outsideClicks) { _, _ in model.close() }
         .onChange(of: bridge.pointerInside) { _, inside in
             // The panel stops receiving events once the pointer leaves the
             // dock, so hover-ended may never arrive; the host tells us instead.
@@ -392,7 +394,7 @@ public struct DockRootView: View {
 
     @ViewBuilder private func popupLayer(layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
         if let popup = model.popup, let found = locate(popup.itemID, layout: layout, rows: rows) {
-            let anchor = clampedAnchor(farPoint(of: found.rect, gap: DockIconDecorationMetrics.popupGap), estimatedWidth: estimatedWidth(popup))
+            let anchor = clampedAnchor(farPoint(of: found.rect, gap: DockIconDecorationMetrics.popupGap), estimatedLength: estimatedLength(popup))
             anchored(at: anchor, alignment: farAlignment) {
                 popupContent(popup, entry: found.entry)
                     .dockInteractiveRegion()
@@ -426,7 +428,12 @@ public struct DockRootView: View {
         }
     }
 
-    private func estimatedWidth(_ popup: DockInteractionModel.Popup) -> CGFloat {
+    /// Rough pop-up size along the dock's edge: width for a bottom dock, height
+    /// for a side dock (where pop-ups are centred on the icon vertically).
+    private func estimatedLength(_ popup: DockInteractionModel.Popup) -> CGFloat {
+        if position.isVertical {
+            switch popup { case .folder: return 410; case .stack: return 430; case .windows: return 240; case .widgetStyle: return 0 }
+        }
         switch popup { case .folder: return 316; case .stack: return 360; case .windows: return 680; case .widgetStyle: return 0 }
     }
 
@@ -444,7 +451,7 @@ public struct DockRootView: View {
     @ViewBuilder private func editToolbar(layout: DockSceneLayout) -> some View {
         if store.isEditing {
             anchored(at: toolbarAnchor(body: layout.body), alignment: position == .bottom ? .bottom : (position == .left ? .topLeading : .topTrailing)) {
-                EditModeToolbar(store: store, registry: registry)
+                EditModeToolbar(store: store, registry: registry, onAddWidget: presentGallery)
                     .dockInteractiveRegion()
             }
             .transition(.opacity.combined(with: .move(edge: position == .bottom ? .bottom : .top)))
@@ -483,16 +490,12 @@ public struct DockRootView: View {
         switch position { case .bottom: return .top; case .left: return .trailing; case .right: return .leading }
     }
 
-    /// Keeps a pop-up of a given width on screen.
-    private func clampedAnchor(_ p: CGPoint, estimatedWidth w: CGFloat) -> CGPoint {
-        let margin: CGFloat = 10
+    /// Keeps a pop-up of a given length (along the dock's edge) inside the panel.
+    private func clampedAnchor(_ p: CGPoint, estimatedLength l: CGFloat) -> CGPoint {
         if position.isVertical {
-            let h = panelSize.height
-            return CGPoint(x: p.x, y: min(max(p.y, margin + 160), max(margin + 160, h - margin - 160)))
+            return CGPoint(x: p.x, y: DockGeometry.clampedPopupCenter(Double(p.y), extent: Double(l), panelLength: Double(panelSize.height)))
         }
-        let width = panelSize.width
-        let half = min(w, width) / 2
-        return CGPoint(x: min(max(p.x, margin + half), max(margin + half, width - margin - half)), y: p.y)
+        return CGPoint(x: DockGeometry.clampedPopupCenter(Double(p.x), extent: Double(l), panelLength: Double(panelSize.width)), y: p.y)
     }
 
     /// Places content so that its `alignment` edge sits on `point`, at its ideal size.

@@ -151,6 +151,25 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(m.bodyLength([row]), 130 + 20 + 2)
     }
 
+    func testPopupHeadroomFitsTallestPopups() {
+        // Bottom: a 10-file fan (10 × 36 + button + padding) plus the 22 pt gap.
+        XCTAssertGreaterThanOrEqual(DockGeometry.popupHeadroom(for: .bottom), 10 * StackFanGeometry.rowPitch + 44 + DockIconDecorationMetrics.popupGap)
+        // Sides: three window preview cards (3 × 214 + 20, 14 pt padding each side) open sideways.
+        for side in [DockPosition.left, .right] {
+            XCTAssertGreaterThanOrEqual(DockGeometry.popupHeadroom(for: side), 3 * 214 + 20 + 28 + DockIconDecorationMetrics.popupGap)
+        }
+    }
+
+    func testClampedPopupCenter() {
+        // Room to spare: unchanged.
+        XCTAssertEqual(DockGeometry.clampedPopupCenter(700, extent: 300, panelLength: 1440), 700)
+        // Near either end: pulled in so the whole pop-up (plus margin) fits.
+        XCTAssertEqual(DockGeometry.clampedPopupCenter(20, extent: 300, panelLength: 1440), 160)
+        XCTAssertEqual(DockGeometry.clampedPopupCenter(1430, extent: 300, panelLength: 1440), 1280)
+        // Taller than the panel: pinned to the start rather than flipping past it.
+        XCTAssertEqual(DockGeometry.clampedPopupCenter(50, extent: 2000, panelLength: 900), 460)
+    }
+
     func testDisplayPlacement() {
         let a = DisplayInfo(id: "A", name: "A", frame: HarborRect(x: 0, y: 0, width: 100, height: 100), visibleFrame: .zero, isMain: true)
         let b = DisplayInfo(id: "B", name: "B", frame: HarborRect(x: 100, y: 0, width: 100, height: 100), visibleFrame: .zero, isMain: false)

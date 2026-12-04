@@ -64,21 +64,34 @@ final class DockWindowManager {
         let mode = store.behaviour.multiDisplay
         let p = NSEvent.mouseLocation
         let wanted = DisplayPlacement.displays(for: mode, all: currentDisplays(), pointer: (Double(p.x), Double(p.y)))
-        let wantedIDs = Set(wanted.map(\.id))
 
-        for (id, controller) in controllers where !wantedIDs.contains(id) || controller.display != wanted.first(where: { $0.id == id }) {
-            controller.close()
-            controllers[id] = nil
+        // Only a display that went away is torn down. A changed frame or visible
+        // frame (hiding the system Dock restarts it and changes every screen's
+        // `visibleFrame`) updates the existing panel in place, keeping its state.
+        // Switching between Mirrored and Separate Spaces changes which Dock Space a
+        // panel shows (fixed at creation), so those panels are rebuilt.
+        for (id, controller) in controllers {
+            if let display = wanted.first(where: { $0.id == id }), controller.spaceDisplayID == Self.spaceDisplayID(for: display, mode: mode) {
+                controller.update(display: display)
+            } else {
+                controller.close()
+                controllers[id] = nil
+            }
         }
         for display in wanted where controllers[display.id] == nil {
-            let spaceDisplay = mode == .perDisplay ? display.id : nil
-            let c = DockWindowController(display: display, spaceDisplayID: spaceDisplay, store: store, registry: registry)
+            let c = DockWindowController(display: display, spaceDisplayID: Self.spaceDisplayID(for: display, mode: mode), store: store, registry: registry)
             c.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
             c.onPresentGallery = { [weak self] in self?.onPresentGallery?() }
             controllers[display.id] = c
             if !isHidden { c.show() }
         }
         controllers.values.forEach { $0.layoutPanel() }
+    }
+
+    /// The Dock Space display id a panel uses: its own display with separate
+    /// Spaces per display, otherwise nil (the active Space).
+    static func spaceDisplayID(for display: DisplayInfo, mode: MultiDisplayMode) -> String? {
+        mode == .perDisplay ? display.id : nil
     }
 
     /// Used before the display service has published (first run loop pass).
