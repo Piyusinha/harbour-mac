@@ -12,24 +12,43 @@ struct DecodedAnimation: @unchecked Sendable {
     var delays: [TimeInterval]
     var totalDuration: TimeInterval { delays.reduce(0, +) }
 
-    /// Loads an animated GIF/PNG/WebP or a still image, downsampled to `maxPixelSize`.
+    /// Redraw cadence matching the frames (≥ 1/30 s), computed once at decode time.
+    var redrawInterval: TimeInterval = AnimationFramePlan.minimumFrameInterval
+
+    /// Loads an animated GIF/PNG/WebP or a still image, downsampled to `maxPixelSize`
+    /// (the largest widget is ~300 × 72 pt, so 512 px covers Retina aspect-fill).
+    /// Frames are decoded within `AnimationFramePlan`'s memory budget (~40 MB): long
+    /// or large animations drop frames evenly instead of decoding up to 300 full
+    /// bitmaps (which could reach ~300 MB). Call off the main thread.
     static func load(url: URL, maxPixelSize: Int = 512) -> DecodedAnimation? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let count = min(CGImageSourceGetCount(source), 300)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let count = CGImageSourceGetCount(source)
         guard count > 0 else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: true,
         ]
+        // Size from the first frame's properties (no decode), then plan the frames.
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+        let w = props?[kCGImagePropertyPixelWidth as String] as? Int ?? maxPixelSize
+        let h = props?[kCGImagePropertyPixelHeight as String] as? Int ?? maxPixelSize
+        let fitted = AnimationFramePlan.fittedSize(width: w, height: h, maxPixelSize: maxPixelSize)
+        let allDelays = (0..<count).map { frameDelay(source: source, index: $0) }
+        let plan = AnimationFramePlan.make(delays: allDelays,
+                                           frameBytes: AnimationFramePlan.bytesPerFrame(width: fitted.width, height: fitted.height))
         var frames: [CGImage] = []
         var delays: [TimeInterval] = []
-        for i in 0..<count {
+        for (i, delay) in zip(plan.indices, plan.delays) {
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, i, options as CFDictionary) else { continue }
             frames.append(image)
-            delays.append(frameDelay(source: source, index: i))
+            delays.append(delay)
         }
-        return frames.isEmpty ? nil : DecodedAnimation(frames: frames, delays: delays)
+        guard !frames.isEmpty else { return nil }
+        var animation = DecodedAnimation(frames: frames, delays: delays)
+        animation.redrawInterval = AnimationFramePlan(indices: Array(frames.indices), delays: delays).redrawInterval
+        return animation
     }
 
     private static func frameDelay(source: CGImageSource, index: Int) -> TimeInterval {
@@ -106,6 +125,7 @@ final class GIFModel: ObservableObject {
 struct GIFWidget: View {
     @StateObject private var model: GIFModel
     @Environment(\.harborWidget) private var info
+    @ObservedObject private var activity = WidgetActivity.shared
 
     // GIFModel and ExtensionContext are main-actor isolated (explicit for pre-Xcode 16 SDKs,
     // where only `View.body` is main-actor).
@@ -121,7 +141,10 @@ struct GIFWidget: View {
         // Same frame as the pet: full-bleed in the host's rounded tile.
         WidgetCanvas { ref in
             if let anim = model.animation {
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: info.reduceMotion || anim.frames.count < 2)) { tl in
+                // Redraw at the GIF's own frame rate (not a fixed 30 fps), and not at all
+                // while the dock is hidden, the user is away, or for stills.
+                TimelineView(.animation(minimumInterval: anim.redrawInterval,
+                                        paused: info.reduceMotion || anim.frames.count < 2 || !activity.isDockOnScreen)) { tl in
                     let i = anim.frameIndex(at: tl.date.timeIntervalSince(model.startDate))
                     Image(decorative: anim.frames[i], scale: 1)
                         .resizable()

@@ -7,6 +7,7 @@ import HarborSDK
 struct NowPlayingWidget: View {
     @ObservedObject var model: NowPlayingModel
     @Environment(\.harborWidget) private var info
+    @ObservedObject private var activity = WidgetActivity.shared
 
     /// Artwork placeholder from the canvas: a 135° #FF5E3A → #C1338F gradient
     /// with a warm highlight (28 %, 30 %; 42 %) and a violet glow (72 %, 72 %; 58 %).
@@ -36,7 +37,8 @@ struct NowPlayingWidget: View {
                 emptyState(palette, d: d, icon: "lock.fill", subtitle: "Allow access")
                     .widgetPhase(.error("Allow \"See and control what's playing\" for Harbor's built-in widgets."))
             } else if let np = model.info {
-                TimelineView(.periodic(from: Date(), by: np.isPlaying ? 1 : 60)) { tl in
+                // Progress moves only while playing and visible; a paused track is static.
+                TimelineView(AlignedTimelineSchedule(every: 1, paused: !np.isPlaying || !activity.isDockOnScreen)) { tl in
                     content(np, now: tl.date, palette: palette, d: d)
                 }
                 .widgetPhase(.ready)

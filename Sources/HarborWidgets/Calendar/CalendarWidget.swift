@@ -6,11 +6,12 @@ import HarborSDK
 struct CalendarWidget: View {
     @ObservedObject var model: CalendarModel
     @Environment(\.harborWidget) private var info
+    @ObservedObject private var activity = WidgetActivity.shared
 
     var body: some View {
         let palette = WidgetPalette(info)
         let d = DesignScale(info)
-        TimelineView(.everyMinute) { tl in
+        TimelineView(AlignedTimelineSchedule(every: 60, paused: !activity.isDockOnScreen)) { tl in
             let now = tl.date
             let tile = CalendarTileModel(now: now, events: model.events, locale: Locale.current)
             let nextText: String = tile.nextEvent.map { ". Next: " + $0.title } ?? ""

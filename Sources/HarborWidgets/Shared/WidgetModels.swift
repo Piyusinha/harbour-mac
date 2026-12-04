@@ -14,9 +14,7 @@ import HarborSDK
 final class NowPlayingModel: ObservableObject {
     @Published private(set) var info: NowPlayingInfo? {
         didSet {
-            if info?.artworkData != oldValue?.artworkData {
-                artworkImage = info?.artworkData.flatMap(NSImage.init(data:))
-            }
+            if info?.artworkData != oldValue?.artworkData { decodeArtwork(info?.artworkData) }
         }
     }
     @Published private(set) var hasReceivedFirstValue = false
@@ -35,8 +33,28 @@ final class NowPlayingModel: ObservableObject {
         guard subscription == nil, let service else { return }
         subscription = service.subscribe { [weak self] info in
             Task { @MainActor in
-                self?.info = info
-                self?.hasReceivedFirstValue = true
+                guard let self else { return }
+                // @Published fires on every assignment; only assign real changes.
+                if self.info != info { self.info = info }
+                if !self.hasReceivedFirstValue { self.hasReceivedFirstValue = true }
+            }
+        }
+    }
+
+    private var artworkGeneration = 0
+
+    /// Decodes and downsamples artwork (often 1000+ px) off the main thread, once per
+    /// change. `NSImage(data:)` would decode lazily, at full size, on the main thread
+    /// during the first draw.
+    private func decodeArtwork(_ data: Data?) {
+        artworkGeneration += 1
+        let generation = artworkGeneration
+        guard let data else { artworkImage = nil; return }
+        Task.detached(priority: .utility) { [weak self] in
+            let image = ArtworkDecoder.thumbnail(data, maxPixelSize: 256)
+            await MainActor.run {
+                guard let self, self.artworkGeneration == generation else { return }
+                self.artworkImage = image
             }
         }
     }
@@ -110,6 +128,7 @@ final class WeatherModel: ObservableObject {
     private let service: WeatherProviding?
     private var loop: Task<Void, Never>?
     private var lastFetch: Date = .distantPast
+    private var activity: HarborCore.HarborSubscription?
 
     init(service: WeatherProviding?) {
         self.service = service
@@ -118,6 +137,12 @@ final class WeatherModel: ObservableObject {
 
     func start() {
         guard loop == nil, service != nil else { return }
+        // Task.sleep doesn't advance while the Mac sleeps: refresh on return instead of
+        // showing last night's forecast for up to 15 minutes. (The service caches 15 min.)
+        activity = ActivityMonitor.shared.subscribe { [weak self] s in
+            let present = s.isUserPresent
+            Task { @MainActor in self?.userPresenceChanged(present) }
+        }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard self != nil else { return }   // model gone: end the loop
@@ -127,7 +152,15 @@ final class WeatherModel: ObservableObject {
         }
     }
 
-    func stop() { loop?.cancel(); loop = nil }
+    func stop() { loop?.cancel(); loop = nil; activity = nil }
+
+    private var wasPresent = true
+
+    private func userPresenceChanged(_ present: Bool) {
+        defer { wasPresent = present }
+        guard present, !wasPresent, loop != nil, Date().timeIntervalSince(lastFetch) > 15 * 60 else { return }
+        refresh()
+    }
 
     func refresh(force: Bool = false) {
         guard force || Date().timeIntervalSince(lastFetch) > 60 else { return }
@@ -140,8 +173,8 @@ final class WeatherModel: ObservableObject {
         defer { isLoading = false }
         do {
             let r = try await service.currentWeather(unit: unit)
-            report = r
-            errorMessage = nil
+            if report != r { report = r }
+            if errorMessage != nil { errorMessage = nil }
             lastFetch = Date()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -191,12 +224,16 @@ final class CalendarModel: ObservableObject {
 
     private func reload() async {
         guard let service else { return }
-        authorization = service.authorization
-        guard authorization == .granted else { events = []; return }
+        let auth = service.authorization
+        if authorization != auth { authorization = auth }
+        guard auth == .granted else { if !events.isEmpty { events = [] }; return }
         let now = Date()
         let start = Calendar.current.startOfDay(for: now)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? now.addingTimeInterval(86_400)
-        events = (try? await service.events(from: start, to: end)) ?? []
+        let fresh = (try? await service.events(from: start, to: end)) ?? []
+        // EventKit posts bursts of change notifications while syncing; identical
+        // results must not invalidate the widget.
+        if fresh != events { events = fresh }
     }
 }
 
@@ -210,6 +247,9 @@ final class FocusTimerModel: ObservableObject {
     private let storage: KeyValueStoring?
     private let notify: @MainActor (String, String) -> Void
     private var ticker: Timer?
+    private var tickerIsLive = false
+    private var activity: HarborCore.HarborSubscription?
+    private var dockOnScreen = ActivityMonitor.shared.state.isDockOnScreen
     private static let storageKey = "focusTimer.state"
 
     init(configuration: FocusTimerConfiguration, storage: KeyValueStoring?, clock: HarborClock = SystemClock(), notify: @escaping @MainActor (String, String) -> Void) {
@@ -226,6 +266,17 @@ final class FocusTimerModel: ObservableObject {
         }
         now = clock.now
         _ = timer.tick(now: now) // catch up on phases that ended while Harbor was closed
+        updateTicker()
+        activity = ActivityMonitor.shared.subscribe { [weak self] s in
+            let visible = s.isDockOnScreen
+            Task { @MainActor in self?.setDockOnScreen(visible) }
+        }
+    }
+
+    private func setDockOnScreen(_ visible: Bool) {
+        guard visible != dockOnScreen else { return }
+        dockOnScreen = visible
+        if visible { now = clock.now; if !tickAndNotify().isEmpty { persist() } }
         updateTicker()
     }
 
@@ -248,30 +299,47 @@ final class FocusTimerModel: ObservableObject {
         updateTicker()
     }
 
+    /// While running and visible: 1 Hz (tolerance 0.1 s) for the countdown. While
+    /// running but nobody can see the dock: one timer for the end of the phase only,
+    /// so the notification still fires on time with ~0 wake-ups in between.
     private func updateTicker() {
-        if timer.isRunning {
-            guard ticker == nil else { return }
-            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        ticker?.invalidate(); ticker = nil
+        guard case .running(let end) = timer.runState else { return }
+        let live = dockOnScreen
+        tickerIsLive = live
+        let t: Timer
+        if live {
+            t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.tick() }
             }
             t.tolerance = 0.1
-            RunLoop.main.add(t, forMode: .common)
-            ticker = t
         } else {
-            ticker?.invalidate(); ticker = nil
+            t = Timer(fire: end, interval: 0, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.tick() }
+            }
+            t.tolerance = 0.5
         }
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
     }
 
     private func tick() {
-        now = clock.now
-        let transitions = timer.tick(now: now)
+        let transitions = tickAndNotify()
+        if tickerIsLive { now = clock.now }
+        if !transitions.isEmpty { now = clock.now; persist(); updateTicker() }
+        else if !tickerIsLive { updateTicker() }   // woke early (tolerance): re-arm for the end
+    }
+
+    @discardableResult
+    private func tickAndNotify() -> [FocusTimer.Transition] {
+        let transitions = timer.tick(now: clock.now)
         for t in transitions {
             switch t.finished {
             case .focus: notify("Focus session complete", t.next == .longBreak ? "Time for a long break." : "Take a short break.")
             case .shortBreak, .longBreak: notify("Break over", "Ready to focus again?")
             }
         }
-        if !transitions.isEmpty { persist(); updateTicker() }
+        return transitions
     }
 
     private func persist() {
@@ -291,6 +359,8 @@ final class PetModel: ObservableObject {
     private weak var music: NowPlayingModel?
     private var ticker: Timer?
     private var visibleCount = 0
+    private var activity: HarborCore.HarborSubscription?
+    private var dockOnScreen = true
     private var stepsSinceSave = 0
     private static let storageKey = "pet.state"
 
@@ -317,23 +387,45 @@ final class PetModel: ObservableObject {
 
     func appear() {
         visibleCount += 1
-        guard ticker == nil else { return }
-        stats?.addDemand()
-        music?.start()
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.step() }
+        if activity == nil {
+            activity = ActivityMonitor.shared.subscribe { [weak self] s in
+                let visible = s.isDockOnScreen
+                Task { @MainActor in self?.setDockOnScreen(visible) }
+            }
         }
-        t.tolerance = 0.2
-        RunLoop.main.add(t, forMode: .common)
-        ticker = t
+        updateTicker()
     }
 
     func disappear() {
         visibleCount = max(0, visibleCount - 1)
-        guard visibleCount == 0, ticker != nil else { return }
-        ticker?.invalidate(); ticker = nil
-        stats?.removeDemand()   // stop sampling CPU while no pet is visible
-        persist()
+        if visibleCount == 0 { activity = nil }
+        updateTicker()
+    }
+
+    private func setDockOnScreen(_ visible: Bool) {
+        guard visible != dockOnScreen else { return }
+        dockOnScreen = visible
+        updateTicker()
+    }
+
+    /// Steps at 1 Hz (tolerance 0.2 s) only while a pet is in a dock that is on
+    /// screen; also holds the stats/music demand only then (the pet reads CPU load).
+    private func updateTicker() {
+        let wanted = visibleCount > 0 && dockOnScreen
+        if wanted, ticker == nil {
+            stats?.addDemand()
+            music?.start()
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.step() }
+            }
+            t.tolerance = 0.2
+            RunLoop.main.add(t, forMode: .common)
+            ticker = t
+        } else if !wanted, ticker != nil {
+            ticker?.invalidate(); ticker = nil
+            stats?.removeDemand()   // stop sampling CPU while no pet is visible
+            persist()
+        }
     }
 
     func feed() {
@@ -360,6 +452,7 @@ final class PetModel: ObservableObject {
     func stop() {
         if ticker != nil { stats?.removeDemand() }
         ticker?.invalidate(); ticker = nil; visibleCount = 0
+        activity = nil
         persist()
     }
 }

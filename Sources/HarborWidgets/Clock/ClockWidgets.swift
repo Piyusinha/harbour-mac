@@ -58,6 +58,7 @@ struct AnalogClockFace: View {
 struct AnalogClockWidget: View {
     let context: WidgetContext
     @Environment(\.harborWidget) private var info
+    @ObservedObject private var activity = WidgetActivity.shared
 
     private var use24h: Bool { context.bool("use24HourClock") ?? false }
     private var cities: [WorldClockCity] {
@@ -69,7 +70,9 @@ struct AnalogClockWidget: View {
     var body: some View {
         let palette = WidgetPalette(info)
         let d = DesignScale(info)
-        TimelineView(.periodic(from: Date(), by: info.reduceMotion ? 60 : 1)) { timeline in
+        // Seconds hand: 1 Hz on the second, only while a dock is on screen. Otherwise
+        // (Reduce Motion) on the minute. Paused while the dock is hidden or the user is away.
+        TimelineView(AlignedTimelineSchedule(every: info.reduceMotion ? 60 : 1, paused: !activity.isDockOnScreen)) { timeline in
             let now = timeline.date
             let t = DigitalTime(date: now, use24Hour: use24h)
             WidgetCanvas { _ in
@@ -137,13 +140,15 @@ struct AnalogClockWidget: View {
 struct DigitalClockWidget: View {
     let context: WidgetContext
     @Environment(\.harborWidget) private var info
+    @ObservedObject private var activity = WidgetActivity.shared
 
     private var use24h: Bool { context.bool("use24HourClock") ?? false }
 
     var body: some View {
         let palette = WidgetPalette(info)
         let d = DesignScale(info)
-        TimelineView(.periodic(from: Date(), by: 1)) { timeline in
+        // Only Large shows seconds; Small/Medium redraw once a minute, on the minute.
+        TimelineView(AlignedTimelineSchedule(every: info.size == .large ? 1 : 60, paused: !activity.isDockOnScreen)) { timeline in
             let now = timeline.date
             let t = DigitalTime(date: now, use24Hour: use24h)
             WidgetCanvas { _ in

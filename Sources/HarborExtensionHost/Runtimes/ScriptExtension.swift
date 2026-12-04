@@ -80,7 +80,10 @@ final class ScriptExtension: HarborExtension, MonitoredExtension {
     }
 }
 
-/// Runs the script on a timer while at least one view shows it.
+/// Runs the script on a timer while at least one view shows it and a dock is on
+/// screen (`PollPolicy`, `.pause`): every refresh spawns a process, so nothing runs
+/// while the dock is hidden, the screen is locked or the Mac sleeps. On return, a
+/// stale widget refreshes at once and the timer resumes.
 @MainActor
 final class ScriptWidgetModel: ObservableObject {
     typealias Runner = (WidgetSize, WidgetTone, [String: JSONValue]) async throws -> ScriptWidgetOutput
@@ -96,6 +99,9 @@ final class ScriptWidgetModel: ObservableObject {
     private var isRunning = false
     private var size: WidgetSize = .small
     private var tone: WidgetTone = .light
+    private var lastRun: Date = .distantPast
+    private var activity: HarborSubscription?
+    private var dockOnScreen = ActivityMonitor.shared.state.isDockOnScreen
 
     init(runner: @escaping Runner, refreshInterval: TimeInterval) {
         self.runner = runner
@@ -106,13 +112,13 @@ final class ScriptWidgetModel: ObservableObject {
         let changed = size != self.size || tone != self.tone
         self.size = size; self.tone = tone
         visibleViews += 1
-        if timer == nil {
-            let t = Timer(timeInterval: refreshInterval, repeats: true) { [weak self] _ in
-                Task { @MainActor in await self?.refresh() }
+        if activity == nil {
+            activity = ActivityMonitor.shared.subscribe { [weak self] s in
+                let visible = s.isDockOnScreen
+                Task { @MainActor in self?.setDockOnScreen(visible) }
             }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
         }
+        updateTimer()
         if output == nil || changed { Task { await refresh() } }
     }
 
@@ -124,22 +130,47 @@ final class ScriptWidgetModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        activity = nil
+    }
+
+    private func setDockOnScreen(_ visible: Bool) {
+        guard visible != dockOnScreen else { return }
+        dockOnScreen = visible
+        updateTimer()
+        if visible, visibleViews > 0, Date().timeIntervalSince(lastRun) >= refreshInterval { Task { await refresh() } }
+    }
+
+    private func updateTimer() {
+        let interval = PollPolicy.interval(base: refreshInterval, subscribers: visibleViews,
+                                           activity: ActivityMonitor.shared.state, whenHidden: .pause)
+        if interval == nil { timer?.invalidate(); timer = nil; return }
+        guard timer == nil, let interval else { return }
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+        t.tolerance = PollPolicy.tolerance(for: interval)
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func refresh() async {
         guard !isRunning else { return }
         isRunning = true
+        lastRun = Date()
         defer { isRunning = false }
         if output == nil { phase = .loading }
+        let next: WidgetPhase
         do {
             let out = try await runner(size, tone, configuration)
-            output = out
-            if let err = out.error { phase = .error(err) }
-            else if let empty = out.empty { phase = .empty(empty) }
-            else if out.isEmpty { phase = .empty("No output") }
-            else { phase = .ready }
+            // Most refreshes print the same thing: don't invalidate the widget for it.
+            if output != out { output = out }
+            if let err = out.error { next = .error(err) }
+            else if let empty = out.empty { next = .empty(empty) }
+            else if out.isEmpty { next = .empty("No output") }
+            else { next = .ready }
         } catch {
-            phase = .error((error as? LocalizedError)?.errorDescription ?? String(describing: error))
+            next = .error((error as? LocalizedError)?.errorDescription ?? String(describing: error))
         }
+        if phase != next { phase = next }
     }
 }

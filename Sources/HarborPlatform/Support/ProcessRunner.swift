@@ -36,9 +36,9 @@ public enum ProcessRunner {
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         let drained = DispatchGroup()
-        var stdoutData = Data(), stderrData = Data()
-        DispatchQueue.global(qos: .utility).async(group: drained) { stdoutData = out.fileHandleForReading.readDataToEndOfFile() }
-        DispatchQueue.global(qos: .utility).async(group: drained) { stderrData = err.fileHandleForReading.readDataToEndOfFile() }
+        let stdoutData = DataBox(), stderrData = DataBox()   // written on other queues, read after `drained`
+        DispatchQueue.global(qos: .utility).async(group: drained) { stdoutData.data = out.fileHandleForReading.readDataToEndOfFile() }
+        DispatchQueue.global(qos: .utility).async(group: drained) { stderrData.data = err.fileHandleForReading.readDataToEndOfFile() }
         do { try process.run() } catch {
             try? out.fileHandleForWriting.close(); try? err.fileHandleForWriting.close()
             throw RunError.launchFailed(executable)
@@ -49,8 +49,8 @@ public enum ProcessRunner {
             throw RunError.timedOut(([executable] + arguments).joined(separator: " "))
         }
         drained.wait()
-        let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
-        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+        let stdout = String(data: stdoutData.data, encoding: .utf8) ?? ""
+        let stderr = String(data: stderrData.data, encoding: .utf8) ?? ""
         return Result(status: process.terminationStatus, stdout: stdout, stderr: stderr)
     }
 
@@ -59,4 +59,10 @@ public enum ProcessRunner {
     public static func appleScript(_ source: String, timeout: TimeInterval = 15) throws -> Result {
         try run("/usr/bin/osascript", ["-e", source], timeout: timeout)
     }
+}
+
+/// A pipe's output, handed from a reader queue to the waiting caller. The
+/// DispatchGroup wait orders the write before the read.
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
 }

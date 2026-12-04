@@ -76,7 +76,7 @@ struct ClaudeSessionsWidgetView: View {
             header
             ForEach(sessions.prefix(limit)) { session in
                 HStack(alignment: .top, spacing: 6 * s) {
-                    StatusDot(state: session.state, reduceMotion: render.reduceMotion).frame(width: 8 * s, height: 8 * s).padding(.top, 3 * s)
+                    StatusDot(state: session.state, reduceMotion: render.reduceMotion, isVisible: model.isDockOnScreen).frame(width: 8 * s, height: 8 * s).padding(.top, 3 * s)
                     VStack(alignment: .leading, spacing: 1 * s) {
                         HStack(spacing: 4 * s) {
                             Text(session.displayName).font(.widgetText(10.5, weight: .semibold, scale: s)).lineLimit(1).foregroundStyle(render.primary)
@@ -105,20 +105,33 @@ struct ClaudeSessionsWidgetView: View {
 }
 
 /// A coloured dot that gently pulses while Claude is working.
+///
+/// The pulse is drawn by a 20 fps TimelineView that is paused unless the session is
+/// working, motion is allowed and the dock is on screen. (A `repeatForever`
+/// animation re-rendered at display rate, ran on while the dock was hidden, and
+/// never stopped when the session went idle because it was only started in `onAppear`.)
 struct StatusDot: View {
     let state: ClaudeSessionState
     let reduceMotion: Bool
-    @State private var pulse = false
+    var isVisible: Bool = true
+
+    static let pulseDuration: TimeInterval = 1.2
 
     var body: some View {
-        Circle()
-            .fill(state.color)
-            .overlay(Circle().stroke(state.color.opacity(0.5), lineWidth: 2).scaleEffect(pulse ? 2 : 1).opacity(pulse ? 0 : 1))
-            .onAppear {
-                guard state == .working, !reduceMotion else { return }
-                withAnimation(.easeOut(duration: 1.2).repeatForever(autoreverses: false)) { pulse = true }
-            }
-            .accessibilityLabel(Text(state.label))
+        let animating = state == .working && !reduceMotion && isVisible
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !animating)) { tl in
+            let p = animating ? Self.progress(at: tl.date) : 0
+            Circle()
+                .fill(state.color)
+                .overlay(Circle().stroke(state.color.opacity(0.5), lineWidth: 2).scaleEffect(1 + p).opacity(1 - p))
+        }
+        .accessibilityLabel(Text(state.label))
+    }
+
+    /// Ease-out progress 0 → 1 over one pulse.
+    static func progress(at date: Date) -> Double {
+        let t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: pulseDuration) / pulseDuration
+        return 1 - (1 - t) * (1 - t)
     }
 }
 
