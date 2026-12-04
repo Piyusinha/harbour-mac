@@ -18,6 +18,11 @@ public final class DockStore: ObservableObject {
     @Published public private(set) var attention: Set<String> = []
     /// Live progress per app bundle id, set by extensions (e.g. downloads, builds).
     @Published public private(set) var progress: [String: Double] = [:]
+    /// Live status pills per app bundle id, set by extensions.
+    @Published public private(set) var statuses: [String: AppStatus] = [:]
+    /// Minimised windows shown as cards before Trash (only while
+    /// `behaviour.minimizeIntoIcon` is off; otherwise always empty).
+    @Published public private(set) var minimizedWindows: [MinimizedWindowReference] = []
     @Published public private(set) var trashFull = false
     @Published public private(set) var displays: [DisplayInfo] = []
     @Published public private(set) var lastError: String?
@@ -34,10 +39,12 @@ public final class DockStore: ObservableObject {
     /// Badges set by extensions override system badges.
     private var extensionBadges: [String: String] = [:]
     private var systemBadges: [String: String] = [:]
+    private let minimizedMonitor: MinimizedWindowsMonitor
 
     public init(store: SettingsStoring, services: DockServices) {
         self.store = store
         self.services = services
+        minimizedMonitor = MinimizedWindowsMonitor(provider: services.windows)
         do {
             settings = try store.load()
         } catch {
@@ -46,11 +53,24 @@ public final class DockStore: ObservableObject {
             lastError = "Your settings could not be read, so Harbor started with defaults."
         }
         bindServices()
+        syncMinimizedWindowsMonitor()
     }
 
     private func bindServices() {
         services.runningApps.subscribe { [weak self] apps in
-            Task { @MainActor in self?.runningApps = apps }
+            Task { @MainActor in
+                guard let self else { return }
+                self.runningApps = apps
+                self.minimizedMonitor.setApps(apps)
+                if self.minimizedMonitor.isRunning { self.minimizedMonitor.refreshSoon() }
+            }
+        }.store(in: &subscriptions)
+        minimizedMonitor.subscribe { [weak self] windows in
+            Task { @MainActor in
+                guard let self else { return }
+                let shown = MinimizedWindowShelf.isEnabled(self.behaviour) ? windows : []
+                if self.minimizedWindows != shown { self.minimizedWindows = shown }
+            }
         }.store(in: &subscriptions)
         services.badges.subscribe { [weak self] badges, attention in
             Task { @MainActor in
@@ -94,7 +114,7 @@ public final class DockStore: ObservableObject {
     /// Rows to draw on a display.
     public func rows(forDisplay displayID: String? = nil) -> [[DockEntry]] {
         layoutEngine.rows(for: space(forDisplay: displayID).layout, running: runningApps, badges: appearance.showBadges ? badges : [:],
-                          attention: attention, progress: progress)
+                          attention: attention, progress: progress, statuses: statuses, minimizedWindows: minimizedWindows)
     }
 
     // MARK: - Layout editing (active space unless a space id is given)
@@ -176,6 +196,7 @@ public final class DockStore: ObservableObject {
             do { try services.systemDock.setSystemDockHidden(after.hideSystemDock) }
             catch { lastError = "Couldn't change the system Dock: \(error.localizedDescription)" }
         }
+        if before.minimizeIntoIcon != after.minimizeIntoIcon { syncMinimizedWindowsMonitor() }
         if before.launchAtLogin != after.launchAtLogin {
             do { try services.launchAtLogin.setEnabled(after.launchAtLogin) }
             catch { lastError = "Couldn't change Launch at Login: \(error.localizedDescription)" }
@@ -272,6 +293,36 @@ public final class DockStore: ObservableObject {
         progress[bundleID] = value.map { $0.clamped(to: 0...1) }
     }
 
+    public func setStatus(_ status: AppStatus?, forAppBundleID bundleID: String) {
+        let value = status.flatMap { $0.isEmpty ? nil : $0 }
+        if statuses[bundleID] != value { statuses[bundleID] = value }
+    }
+
+    // MARK: - Minimised windows
+
+    /// Polls minimised windows only while they are shown as dock cards.
+    private func syncMinimizedWindowsMonitor() {
+        if MinimizedWindowShelf.isEnabled(behaviour) {
+            minimizedMonitor.setApps(runningApps)
+            minimizedMonitor.start()
+        } else {
+            minimizedMonitor.stop()
+            if !minimizedWindows.isEmpty { minimizedWindows = [] }
+        }
+    }
+
+    /// Restores a minimised window shown as a dock card.
+    public func restoreMinimizedWindow(_ ref: MinimizedWindowReference) {
+        services.windows.focus(ref.window)
+        minimizedWindows.removeAll { $0 == ref }
+        minimizedMonitor.refreshSoon()
+    }
+
+    /// Asks for a fresh scan soon (after Harbor minimised or closed a window).
+    public func refreshMinimizedWindowsSoon() {
+        if minimizedMonitor.isRunning { minimizedMonitor.refreshSoon() }
+    }
+
     public func setExtensionBadge(_ badge: String?, forAppBundleID bundleID: String) {
         extensionBadges[bundleID] = badge
         badges = systemBadges.merging(extensionBadges) { _, ext in ext }
@@ -293,6 +344,7 @@ public final class DockStore: ObservableObject {
     public func replaceSettings(_ new: HarborSettings) {
         editors.removeAll()
         settings = new
+        syncMinimizedWindowsMonitor()
         scheduleSave()
     }
 

@@ -25,6 +25,16 @@ public protocol AppControlling: AnyObject {
     func revealInFinder(_ path: String)
     /// Resolves an app's on-disk path (for icons), or nil when not installed.
     func path(for app: AppReference) -> String?
+    /// Opens a new window of the app (dock menu "New Window"); `processID` is
+    /// the running instance, nil when not running. Has a default (below).
+    func openNewWindow(_ app: AppReference, processID: Int32?) async throws
+}
+
+extension AppControlling {
+    /// Opens a new window of the app (dock menu "New Window"). Default: open
+    /// (launch, or reopen a running app). `WorkspaceAppController` presses the
+    /// app's own "New Window" menu item when Accessibility is granted.
+    public func openNewWindow(_ app: AppReference, processID: Int32?) async throws { try await open(app) }
 }
 
 public protocol BadgeProviding: AnyObject {

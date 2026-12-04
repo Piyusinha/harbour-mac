@@ -40,7 +40,7 @@ final class AppStatusTests: XCTestCase {
 
     func testPillMetricsScaleFromCanvas() {
         let m = DockStatusPillMetrics(iconSize: 56)
-        XCTAssertEqual(m.height, 20); XCTAssertEqual(m.fontSize, 11); XCTAssertEqual(m.horizontalPadding, 8); XCTAssertEqual(m.gap, 6)
+        XCTAssertEqual(m.height, 24); XCTAssertEqual(m.fontSize, 12); XCTAssertEqual(m.horizontalPadding, 10); XCTAssertEqual(m.gap, 6)
         XCTAssertEqual(DockStatusPillMetrics(iconSize: 24).height, 14)
     }
 }

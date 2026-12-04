@@ -73,15 +73,16 @@ public struct AppStatus: Codable, Hashable, Sendable {
     }
 }
 
-/// Geometry of the status pill beyond an icon (scaled from the 56 pt LiveDock
-/// board: 20 pt tall, 11 pt semibold, 8 pt side padding, 6 pt above the icon).
+/// Geometry of the status pill beyond an icon, scaled from the 56 pt LiveDock
+/// board (`DesignTokens` status pill: 12 pt semibold on a dark 70 % capsule):
+/// 24 pt tall, 10 pt side padding, 6 pt beyond the icon.
 public struct DockStatusPillMetrics: Equatable, Sendable {
     public var iconSize: Double
     public init(iconSize: Double) { self.iconSize = iconSize }
 
-    public var height: Double { max(14, (iconSize * 20 / 56).rounded()) }
-    public var fontSize: Double { max(9, (iconSize * 11 / 56).rounded()) }
-    public var horizontalPadding: Double { max(5, (iconSize * 8 / 56).rounded()) }
+    public var height: Double { max(14, (iconSize * 24 / 56).rounded()) }
+    public var fontSize: Double { max(9, (iconSize * 12 / 56).rounded()) }
+    public var horizontalPadding: Double { max(5, (iconSize * 10 / 56).rounded()) }
     public var symbolSpacing: Double { max(2, (iconSize * 4 / 56).rounded()) }
     /// Gap between the icon and the pill.
     public var gap: Double { max(3, (iconSize * 6 / 56).rounded()) }

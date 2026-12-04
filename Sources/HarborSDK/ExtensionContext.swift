@@ -27,6 +27,13 @@ public protocol ExtensionHost: AnyObject {
     func setBadge(_ badge: String?, forAppBundleID: String, extensionID: String)
     func postNotification(title: String, body: String, extensionID: String)
     func openURL(_ url: URL)
+    /// Shows a live status pill above an app's dock icon; nil clears it.
+    func setStatus(_ status: AppStatus?, forAppBundleID: String, extensionID: String)
+}
+
+extension ExtensionHost {
+    /// Default for hosts written before status pills existed: ignore.
+    public func setStatus(_ status: AppStatus?, forAppBundleID: String, extensionID: String) {}
 }
 
 /// Everything an extension receives when activated.
@@ -64,6 +71,9 @@ public final class ExtensionContext {
     public func reloadWidgets() { host?.reloadWidgets(extensionID: id) }
     public func setProgress(_ p: Double?, forAppBundleID b: String) { host?.setProgress(p, forAppBundleID: b, extensionID: id) }
     public func setBadge(_ s: String?, forAppBundleID b: String) { host?.setBadge(s, forAppBundleID: b, extensionID: id) }
+    /// Shows a status pill above the app's icon ("Exporting · 42 %", a call
+    /// timer, a build result); nil clears it. See `AppStatus`.
+    public func setStatus(_ status: AppStatus?, forAppBundleID b: String) { host?.setStatus(status, forAppBundleID: b, extensionID: id) }
     public func notify(title: String, body: String) { host?.postNotification(title: title, body: body, extensionID: id) }
     public func open(_ url: URL) { host?.openURL(url) }
 

@@ -345,6 +345,10 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         hostDelegate?.extensionSetBadge(badge, bundleID: bundleID)
     }
 
+    public func setStatus(_ status: AppStatus?, forAppBundleID bundleID: String, extensionID: String) {
+        hostDelegate?.extensionSetStatus(status, bundleID: bundleID)
+    }
+
     public func postNotification(title: String, body: String, extensionID: String) {
         guard entries[extensionID].map({ $0.source.isBuiltin || effectiveState(extensionID).grantedPermissions.contains(ExtensionPermission.notifications.key) }) == true else {
             logger.warning("\(extensionID) tried to post a notification without the notifications permission", category: "extensions")

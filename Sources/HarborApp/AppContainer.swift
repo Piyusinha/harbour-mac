@@ -74,7 +74,7 @@ final class AppContainer {
     }
 }
 
-/// Forwards badges and progress published by extensions into the dock store.
+/// Forwards badges, progress and status pills published by extensions into the dock store.
 @MainActor
 final class StoreExtensionHostAdapter: ExtensionHostDelegate {
     private weak var store: DockStore?
@@ -82,4 +82,5 @@ final class StoreExtensionHostAdapter: ExtensionHostDelegate {
 
     func extensionSetBadge(_ badge: String?, bundleID: String) { store?.setExtensionBadge(badge, forAppBundleID: bundleID) }
     func extensionSetProgress(_ progress: Double?, bundleID: String) { store?.setProgress(progress, forAppBundleID: bundleID) }
+    func extensionSetStatus(_ status: AppStatus?, bundleID: String) { store?.setStatus(status, forAppBundleID: bundleID) }
 }

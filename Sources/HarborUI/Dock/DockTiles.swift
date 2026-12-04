@@ -36,9 +36,12 @@ struct DockAppTile: View {
     let style: DockTileStyle
     let launchStart: Date?
     let attentionStart: Date?
+    /// False while the tooltip shows for this icon (they would overlap).
+    let showsStatusPill: Bool
 
     var body: some View {
         let icon = IconProvider.shared.icon(for: app, size: style.iconRenderSize)
+        let status = style.isEditing ? nil : entry.decoration.status
         let deco = DockIconDecorationMetrics(iconSize: Double(size))
         let badge = style.appearance.showBadges && !style.isEditing ? DockBadgeText.display(entry.decoration.badge) : nil
         BouncingContainer(launchStart: launchStart, attentionStart: attentionStart, iconSize: style.metrics.iconSize,
@@ -51,6 +54,13 @@ struct DockAppTile: View {
                             .offset(x: CGFloat(deco.badgeOutset), y: -CGFloat(deco.badgeOutset))
                     }
                 }
+                .overlay(alignment: badge == nil ? .topTrailing : .topLeading) {
+                    if let status, status.isChip {
+                        let outset = CGFloat(DockIconDecorationMetrics.statusChipOutset)
+                        DockStatusChip(status: status)
+                            .offset(x: badge == nil ? outset : -outset, y: -outset)
+                    }
+                }
                 .overlay {
                     if let p = entry.decoration.progress { ProgressRing(progress: p, iconSize: size) }
                 }
@@ -59,6 +69,8 @@ struct DockAppTile: View {
                 }
         }
         .frame(width: size, height: size)
+        .modifier(StatusPillPlacement(status: showsStatusPill ? status.flatMap { $0.isChip ? nil : $0 } : nil,
+                                      iconSize: style.metrics.iconSize, position: style.position))
         .overlay(alignment: style.edgeAlignment) {
             if entry.decoration.isRunning && !style.isEditing {
                 RunningIndicator(style: style.appearance.runningIndicator, color: style.palette.indicator,
@@ -135,6 +147,142 @@ struct RunningIndicator: View {
 
 /// Red count pill at the icon's top-trailing corner (canvas: 32 % tall,
 /// 19 % type, 7 % side padding, `0 1px 3px` shadow).
+// MARK: - Status pills (LiveDock)
+
+extension AppStatus.Tone {
+    var fill: Color {
+        switch self {
+        case .neutral: return DesignTokens.Colors.statusPill
+        case .accent: return DesignTokens.Colors.accent
+        case .success: return DesignTokens.Colors.success
+        case .warning: return DesignTokens.Colors.attention
+        case .critical: return Color(rgba: .systemRed)
+        }
+    }
+}
+
+/// Puts the status pill just beyond the icon on the side away from the screen
+/// edge (above on a bottom dock), centred on the icon.
+private struct StatusPillPlacement: ViewModifier {
+    let status: AppStatus?
+    let iconSize: Double
+    let position: DockPosition
+
+    func body(content: Content) -> some View {
+        let gap = CGFloat(DockStatusPillMetrics(iconSize: iconSize).gap)
+        switch position {
+        case .bottom:
+            content.overlay(alignment: .top) {
+                pill.alignmentGuide(.top) { $0[.bottom] + gap }
+            }
+        case .left:
+            content.overlay(alignment: .trailing) {
+                pill.alignmentGuide(.trailing) { $0[.leading] - gap }
+            }
+        case .right:
+            content.overlay(alignment: .leading) {
+                pill.alignmentGuide(.leading) { $0[.trailing] + gap }
+            }
+        }
+    }
+
+    @ViewBuilder private var pill: some View {
+        if let status { DockStatusPill(status: status, iconSize: iconSize) }
+    }
+}
+
+/// "Exporting · 42 %", "12:04" with a phone glyph, "Build failed".
+struct DockStatusPill: View {
+    let status: AppStatus
+    let iconSize: Double
+
+    var body: some View {
+        let m = DockStatusPillMetrics(iconSize: iconSize)
+        HStack(spacing: CGFloat(m.symbolSpacing)) {
+            if let symbol = status.symbolName {
+                Image(systemName: symbol).font(.system(size: CGFloat(m.fontSize) - 1, weight: .bold))
+            }
+            Text(status.text)
+                .font(.system(size: CGFloat(m.fontSize), weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, CGFloat(m.horizontalPadding))
+        .frame(height: CGFloat(m.height))
+        .frame(maxWidth: CGFloat(m.maxWidth))
+        .background(Capsule().fill(status.tone.fill))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+        .fixedSize()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+}
+
+/// Symbol-only status (build tick or cross): the canvas's 22 pt round chip at
+/// the icon's corner.
+struct DockStatusChip: View {
+    let status: AppStatus
+    var body: some View {
+        let d = CGFloat(DockIconDecorationMetrics.statusChipDiameter)
+        Circle()
+            .fill(status.tone.fill)
+            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+            .overlay(Image(systemName: status.symbolName ?? "circle.fill").font(.system(size: d * 0.5, weight: .bold)).foregroundStyle(.white))
+            .frame(width: d, height: d)
+            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Minimised window card
+
+/// A minimised window in the dock's trailing section: a small window card
+/// (thumbnail when one can be captured, otherwise a window glyph) with the
+/// owning app's icon in the corner, as the system Dock draws them.
+struct DockMinimizedWindowTile: View {
+    let window: MinimizedWindowReference
+    let size: CGFloat
+    let style: DockTileStyle
+    let provider: WindowProviding
+
+    @State private var thumbnail: NSImage?
+
+    var body: some View {
+        let cardHeight = size * 0.74
+        let radius = max(3, size * 0.08)
+        ZStack(alignment: .bottomTrailing) {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(style.palette.isDark ? Color.white.opacity(0.14) : Color.white)
+                .overlay {
+                    if let thumbnail {
+                        Image(nsImage: thumbnail).resizable().interpolation(.medium).aspectRatio(contentMode: .fill)
+                    } else {
+                        Image(systemName: "macwindow").font(.system(size: size * 0.32)).foregroundStyle(Color.secondary)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5))
+                .frame(width: size, height: cardHeight)
+                .shadow(color: .black.opacity(0.22), radius: size * 0.05, y: size * 0.03)
+                .frame(width: size, height: size)
+            AppIconView(image: IconProvider.shared.icon(for: window.app, size: size * 0.42), size: size * 0.42)
+                .offset(x: size * 0.06, y: size * 0.02)
+        }
+        .frame(width: size, height: size)
+        .task(id: window.windowID) {
+            // ScreenCaptureKit can't capture most minimised windows; the card
+            // falls back to a glyph (DockDoor caches pre-minimise frames instead).
+            let data = await provider.thumbnail(for: window.window, maxSize: CGSize(width: 160, height: 120))
+            if let data, let image = NSImage(data: data) { thumbnail = image }
+        }
+    }
+}
+
 struct DockBadge: View {
     let text: String
     let iconSize: CGFloat

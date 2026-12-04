@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import HarborCore
 
 public enum AppControlError: Error, LocalizedError {
@@ -51,6 +52,51 @@ public final class WorkspaceAppController: AppControlling {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         _ = try await workspace.open(files.map { URL(fileURLWithPath: $0) }, withApplicationAt: try url(for: app), configuration: config)
+    }
+
+    /// "New Window": presses the app's own New Window (or File ⌘N) menu item
+    /// through Accessibility (`NewWindowMenu` picks it). Without Accessibility,
+    /// or when the app has no such item, falls back to reopening the app with
+    /// `createsNewApplicationInstance = false`, which makes an app with no open
+    /// windows create one (the same "reopen" the system Dock sends).
+    /// Not via AppleScript/System Events ⌘N: that needs Automation and races focus.
+    public func openNewWindow(_ app: AppReference, processID: Int32?) async throws {
+        if let pid = processID {
+            activate(processID: pid)
+            let pressed = await Task.detached(priority: .userInitiated) { Self.pressNewWindowMenuItem(pid: pid) }.value
+            if pressed { return }
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        config.createsNewApplicationInstance = false
+        _ = try await workspace.openApplication(at: try url(for: app), configuration: config)
+    }
+
+    /// Walks the app's menu bar one level deep (menu → items) and presses the
+    /// best "new window" item. Returns false without Accessibility or a match.
+    static func pressNewWindowMenuItem(pid: pid_t) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let app = AXElement.application(pid: pid)
+        app.setMessagingTimeout(0.5)
+        guard let bar: AXUIElement = app.attribute(kAXMenuBarAttribute) else { return false }
+        var candidates: [(facts: MenuItemFacts, element: AXElement)] = []
+        // Skip the Apple menu (first menu bar item).
+        for top in AXElement(bar).children.dropFirst() {
+            let menuTitle = top.title ?? ""
+            for menu in top.children {
+                for item in menu.children {
+                    guard let title = item.title, !title.isEmpty else { continue }
+                    let char: String? = item.attribute(kAXMenuItemCmdCharAttribute)
+                    let modifiers = item.attribute(kAXMenuItemCmdModifiersAttribute, as: NSNumber.self)?.intValue ?? 0
+                    let enabled = item.attribute(kAXEnabledAttribute, as: Bool.self) ?? true
+                    candidates.append((MenuItemFacts(title: title, commandCharacter: char, commandModifiers: modifiers,
+                                                     isEnabled: enabled, menuTitle: menuTitle), item))
+                }
+            }
+        }
+        guard let best = NewWindowMenu.bestItem(candidates.map(\.facts)),
+              let element = candidates.first(where: { $0.facts == best })?.element else { return false }
+        return element.perform(kAXPressAction)
     }
 
     public func openFile(_ path: String) { workspace.open(URL(fileURLWithPath: path)) }

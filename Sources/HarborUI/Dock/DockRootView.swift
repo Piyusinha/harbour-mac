@@ -96,7 +96,7 @@ public struct DockRootView: View {
     }
 
     static func isMagnifiable(_ content: DockItemContent) -> Bool {
-        switch content { case .app, .folder, .stack, .trash, .extensionItem: return true; default: return false }
+        switch content { case .app, .folder, .stack, .trash, .extensionItem, .minimizedWindow: return true; default: return false }
     }
 
     // MARK: Body
@@ -265,7 +265,10 @@ public struct DockRootView: View {
                           layout: DockSceneLayout, rows: [[DockEntry]]) -> some View {
         let isDragged = model.dragging == entry.id
         let dragOffset = dragTranslation(for: entry, rect: rect)
-        let tile = tileContent(entry: entry, rect: rect, scale: scale, style: style)
+        let hovered = layout.hoveredItem.map { $0.row == row && $0.index == index } ?? false
+        // The tooltip and pop-ups sit where the status pill would.
+        let showsStatusPill = !(hovered && appearance.showLabelsOnHover) && model.popup?.itemID != entry.id
+        let tile = tileContent(entry: entry, rect: rect, scale: scale, style: style, showsStatusPill: showsStatusPill)
             .frame(width: CGFloat(rect.width), height: CGFloat(rect.height))
             .modifier(Wiggle(isOn: store.isEditing && !isDragged, phase: index, reduceMotion: reduceMotion))
             .overlay(alignment: .topLeading) {
@@ -302,13 +305,14 @@ public struct DockRootView: View {
     }
 
     @ViewBuilder
-    private func tileContent(entry: DockEntry, rect: HarborRect, scale: Double, style: DockTileStyle) -> some View {
+    private func tileContent(entry: DockEntry, rect: HarborRect, scale: Double, style: DockTileStyle, showsStatusPill: Bool) -> some View {
         let size = CGFloat(style.metrics.iconSize * scale)
         switch entry.item.content {
         case .app(let ref):
             DockAppTile(entry: entry, app: ref, size: size, style: style,
                         launchStart: model.launchStarts[entry.id],
-                        attentionStart: ref.bundleIdentifier.flatMap { model.attentionStarts[$0] })
+                        attentionStart: ref.bundleIdentifier.flatMap { model.attentionStarts[$0] },
+                        showsStatusPill: showsStatusPill)
         case .folder(let folder):
             DockFolderTile(folder: folder, size: size, style: style)
                 .overlay(alignment: style.edgeAlignment) {
@@ -330,6 +334,8 @@ public struct DockRootView: View {
             widgetTile(entry: entry, instance: instance, style: style)
         case .extensionItem(let ref):
             extensionItemTile(entry: entry, ref: ref, size: size)
+        case .minimizedWindow(let window):
+            DockMinimizedWindowTile(window: window, size: size, style: style, provider: store.services.windows)
         }
     }
 
@@ -546,6 +552,9 @@ public struct DockRootView: View {
         case .extensionItem(let ref):
             model.close()
             registry.performDockItemAction(for: entry.item, extensionID: ref.extensionID, kind: ref.kind)
+        case .minimizedWindow(let window):
+            model.close()
+            store.restoreMinimizedWindow(window)
         case .widget, .divider, .spacer:
             break
         }
@@ -580,6 +589,7 @@ public struct DockRootView: View {
         Task.detached(priority: .userInitiated) {
             for w in provider.windows(forProcessID: pid) where !w.isMinimized { provider.minimize(w) }
         }
+        store.refreshMinimizedWindowsSoon()
     }
 
     private func showWindows(_ entry: DockEntry) {
@@ -702,6 +712,13 @@ public struct DockRootView: View {
             Text(ref.name)
             Divider()
             Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
+        case .minimizedWindow(let window):
+            Text(window.title)
+            Button("Restore") { store.restoreMinimizedWindow(window) }
+            Button("Close Window") {
+                store.services.windows.close(window.window)
+                store.refreshMinimizedWindowsSoon()
+            }
         }
     }
 
@@ -713,6 +730,9 @@ public struct DockRootView: View {
         } else {
             Button("Open") { open(ref, itemID: entry.id) }
         }
+        // Shortcut hints follow the system Dock (⌘N, ⌘H, ⌘Q, ⌥⌘⎋); they only act while the menu is open.
+        Button("New Window") { openNewWindow(ref, running: running) }
+            .keyboardShortcut("n", modifiers: .command)
         Divider()
         // Canvas: "Options" is a section header, not a submenu.
         Section("Options") {
@@ -731,9 +751,21 @@ public struct DockRootView: View {
                 Button("Show") { store.services.appControl.unhide(processID: running.processID) }
             } else {
                 Button("Hide") { store.services.appControl.hide(processID: running.processID) }
+                    .keyboardShortcut("h", modifiers: .command)
             }
             Button("Quit") { store.services.appControl.quit(processID: running.processID, force: false) }
+                .keyboardShortcut("q", modifiers: .command)
             Button("Force Quit", role: .destructive) { store.services.appControl.quit(processID: running.processID, force: true) }
+                .keyboardShortcut(.escape, modifiers: [.command, .option])
+        }
+    }
+
+    /// "New Window": the app's own New Window menu item, or a launch/reopen.
+    private func openNewWindow(_ app: AppReference, running: RunningAppInfo?) {
+        let control = store.services.appControl
+        Task { @MainActor in
+            do { try await control.openNewWindow(app, processID: running?.processID) }
+            catch { store.reportError("Couldn't open a new \(app.displayName) window: \(error.localizedDescription)") }
         }
     }
 
@@ -757,6 +789,15 @@ public struct DockRootView: View {
 
     // MARK: Accessibility
 
+    /// A few common status symbols read aloud; others are left to the text.
+    private static func spokenSymbol(_ name: String) -> String? {
+        if name.hasPrefix("checkmark") { return "done" }
+        if name.hasPrefix("xmark") { return "failed" }
+        if name.hasPrefix("phone") { return "call" }
+        if name.hasPrefix("record") { return "recording" }
+        return nil
+    }
+
     private func accessibilityLabel(for entry: DockEntry) -> String {
         var parts = [entry.item.displayName]
         if case .widget(let w) = entry.item.content {
@@ -766,6 +807,10 @@ public struct DockRootView: View {
         if entry.decoration.isRunning { parts.append("running") }
         if let badge = entry.decoration.badge, !badge.isEmpty { parts.append("\(badge) notifications") }
         if let p = entry.decoration.progress { parts.append("\(Int(p * 100)) percent") }
+        if let status = entry.decoration.status {
+            parts.append([status.symbolName.flatMap(Self.spokenSymbol), status.text.isEmpty ? nil : status.text].compactMap { $0 }.joined(separator: " "))
+        }
+        if case .minimizedWindow(let w) = entry.item.content { parts = ["\(w.title), minimized \(w.app.displayName) window"] }
         return parts.joined(separator: ", ")
     }
 }

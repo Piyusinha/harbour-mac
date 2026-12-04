@@ -66,6 +66,12 @@ public struct WidgetCatalogEntry: Identifiable, Hashable {
 public protocol ExtensionHostDelegate: AnyObject {
     func extensionSetBadge(_ badge: String?, bundleID: String)
     func extensionSetProgress(_ progress: Double?, bundleID: String)
+    func extensionSetStatus(_ status: AppStatus?, bundleID: String)
+}
+
+extension ExtensionHostDelegate {
+    /// Default for delegates written before status pills existed: ignore.
+    public func extensionSetStatus(_ status: AppStatus?, bundleID: String) {}
 }
 
 public enum ExtensionRegistryError: LocalizedError, Equatable {

@@ -71,6 +71,9 @@ public var kAXPositionAttribute: String { "AXPosition" }
 public var kAXSizeAttribute: String { "AXSize" }
 public var kAXURLAttribute: String { "AXURL" }
 public var kAXEnabledAttribute: String { "AXEnabled" }
+public var kAXMenuBarAttribute: String { "AXMenuBar" }
+public var kAXMenuItemCmdCharAttribute: String { "AXMenuItemCmdChar" }
+public var kAXMenuItemCmdModifiersAttribute: String { "AXMenuItemCmdModifiers" }
 public var kAXIdentifierAttribute: String { "AXIdentifier" }
 public var kAXCloseButtonAttribute: String { "AXCloseButton" }
 public var kAXMinimizeButtonAttribute: String { "AXMinimizeButton" }
