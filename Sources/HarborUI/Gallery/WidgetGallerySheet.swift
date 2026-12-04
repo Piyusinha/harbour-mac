@@ -43,7 +43,7 @@ public struct WidgetGallerySheet: View {
         }
         .frame(width: 800, height: 540)
         .onAppear { syncSize() }
-        .onChange(of: selectedKey) { _ in syncSize() }
+        .onChange(of: selectedKey) { _, _ in syncSize() }
         .onExitCommand { isPresented = false }
     }
 

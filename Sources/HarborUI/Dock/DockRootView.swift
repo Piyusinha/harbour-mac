@@ -112,7 +112,7 @@ public struct DockRootView: View {
         let style = DockTileStyle(appearance: appearance, palette: palette, metrics: metrics, position: position,
                                   isEditing: store.isEditing, reduceMotion: reduceMotion)
 
-        ZStack(alignment: .topLeading) {
+        let stack = ZStack(alignment: .topLeading) {
             dockBody(layout: layout, metrics: metrics)
 
             ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
@@ -139,7 +139,17 @@ public struct DockRootView: View {
         }
         .animation(reduceMotion ? nil : DesignTokens.Motion.magnify, value: layout)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : DesignTokens.Motion.reveal, value: bridge.isRevealed)
-        .onPreferenceChange(InteractiveRegionsKey.self) { floatingRegions = $0 }
+
+        // Observers live in a separate expression to keep type-checking fast.
+        observingChanges(stack, layout: layout, rows: rows, size: size)
+    }
+
+    private func observingChanges<V: View>(_ content: V, layout: DockSceneLayout, rows: [[DockEntry]], size: CGSize) -> some View {
+        content
+        // The action is `@Sendable` in the macOS 15+ SDK; it runs on the main thread.
+        .onPreferenceChange(InteractiveRegionsKey.self) { regions in
+            MainActor.assumeIsolated { floatingRegions = regions }
+        }
         .onChange(of: regions(layout: layout), initial: true) { _, new in bridge.report(regions: new) }
         .onChange(of: pinnedOpen, initial: true) { _, new in bridge.report(pinnedOpen: new) }
         .onChange(of: hoveredEntryID(layout: layout, rows: rows)) { _, newID in
@@ -185,11 +195,8 @@ public struct DockRootView: View {
             .frame(width: CGFloat(body.width), height: CGFloat(body.height))
             .position(x: CGFloat(body.midX), y: CGFloat(body.midY))
             .contextMenu { dockMenu }
-            .onDrop(of: DockDropSupport.acceptedTypes, isTargeted: $model.isDropTargetingDock) { providers in
-                DockDropSupport.loadURLs(from: providers) { urls in
-                    for url in urls { if let ref = DockDropSupport.appReference(for: url) { store.pin(ref) } }
-                }
-                return true
+            .onDrop(of: DockDropSupport.dockAcceptedTypes, isTargeted: $model.isDropTargetingDock) { providers in
+                handleDockDrop(providers)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Dock")
@@ -225,6 +232,19 @@ public struct DockRootView: View {
         }
         Divider()
         Button("Settings…") { bridge.openSettings?() }
+    }
+
+    /// Drops on empty dock space: `.app` bundles are pinned and widget previews
+    /// dragged from the gallery (`harbor-widget:` payloads) are added.
+    private func handleDockDrop(_ providers: [NSItemProvider]) -> Bool {
+        let store = self.store
+        DockDropSupport.loadURLs(from: providers) { urls in
+            for url in urls { if let ref = DockDropSupport.appReference(for: url) { store.pin(ref) } }
+        }
+        DockDropSupport.loadWidgetPayloads(from: providers) { payloads in
+            for payload in payloads { store.add(payload.makeItem()) }
+        }
+        return true
     }
 
     private func presentGallery() {
