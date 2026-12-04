@@ -125,3 +125,28 @@ SDK board (manifest, protocol, sizes, lifecycle, developer mode):
 
 Also noticed: on Linux Foundation `JSONSerialization` turns JSON booleans into numbers, so a script printing
 `"title": true` shows "1" there and "true" on macOS (`JSONValue(any:)`); harmless, not covered by tests.
+
+## Review M (pre-build compile review after the design-fidelity pass: ExtensionHost, SDK, ClaudeStatusPlugin, Examples)
+Read every file again, focusing on the new/rewritten views (`WidgetHostView` lifecycle tiles, `ExtensionsSettingsView`
+tabs/banner/cards/rows, `PermissionSheet`, `ExtensionVisuals`), `WidgetLoader`, the `TileSize`/`TileState` aliases and
+the manifest short form, and checked each cross-module symbol (`ExtensionPresentation` pills/row actions/notes/tints,
+`galleryKind`, `nearestSupportedSize`, `DiscoveredExtension.isLoadable`, `WidgetMetrics.padding/innerCornerRadius`,
+`WidgetToneBackground`, `ExtensionRecord.isTrustedBuiltin`).
+Fixed:
+- `WidgetLoader` doc example passed a plain value to `load:` (which wants a `WidgetLoadResult`); it now uses `loadValue:`.
+Checked and left as is (stand-ins type-checked with the Linux toolchain where useful):
+- `WidgetLoader` inits: `id: AnyHashable = 0`, `loadValue` → `load` delegation, and the EXTENSIONS.md multi-statement
+  `load:` closure returning `.empty(…)`/`.value(items)` all infer `Value`; `.task(id:)` with `AnyHashable` is fine.
+- `TileSize`/`TileState` don't collide with anything in any module.
+- `canRetry ? { Task { … } } : nil` for an `(() -> Void)?` parameter type-checks.
+- Views with `@State private var x: T?` / `@Environment private var` built from another file (e.g. `ClaudeSetupView`,
+  `ScriptWidgetView`) keep an internal memberwise init.
+- `ExtensionRuntime.displayName`, `ExtensionPermission.explanation`, `Risk.color/label`, `ExtensionPillTone.colors` are
+  host-internal extensions with no public twin in HarborCore/HarborDesign (no ambiguity); HarborUI's own `StatusPill`
+  is internal to HarborUI.
+- `onPreferenceChange` mutating `@State` from a `@Sendable` closure is a warning in Swift 5 mode (verified with a
+  `@preconcurrency @MainActor` stand-in).
+- hello-native still matches the SDK (`HarborExtensionPrincipal`, `WidgetContext.configuration`, `widgetText/widgetRounded`,
+  `intValue`); all example manifests (incl. hello-native's new `"kind": "widget"`) pass `ExtensionExamplesTests`.
+Behaviour note (not a compile issue): `WidgetLoader` sets `.loading` on every re-run, so a widget whose `id` changes
+hides its last value behind the spinner until the new load finishes.
