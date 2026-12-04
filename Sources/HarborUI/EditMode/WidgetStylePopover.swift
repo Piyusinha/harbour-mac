@@ -17,6 +17,8 @@ public struct WidgetStylePopover: View {
         self.itemID = itemID
     }
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var item: DockItem? { store.activeSpace.layout.widgets.first { $0.id == itemID } }
 
     public var body: some View {
@@ -101,12 +103,13 @@ public struct WidgetStylePopover: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
+            let remove = StatusPillStyle.negative.colors(dark: colorScheme == .dark)
             Button(role: .destructive) { store.remove(itemID) } label: {
                 Text("Remove from Dock")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(Color(rgba: remove.text))
                     .frame(maxWidth: .infinity, minHeight: 30)
-                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Color(rgba: remove.fill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)

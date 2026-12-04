@@ -1,5 +1,6 @@
 import SwiftUI
 import HarborCore
+import HarborDesign
 
 /// Behaviour: system Dock replacement, auto-hide, clicks, previews, login, displays.
 struct BehaviourSettingsPane: View {
@@ -84,7 +85,7 @@ struct BehaviourSettingsPane: View {
                                 .font(.body.monospaced())
                                 .foregroundStyle(store.behaviour.globalHotKeys ? .primary : .secondary)
                             if let problem = store.hotKeyProblems[action] {
-                                Text(problem).font(.caption).foregroundStyle(.orange)
+                                HarborStatusLabel(problem)
                             }
                         }
                     }

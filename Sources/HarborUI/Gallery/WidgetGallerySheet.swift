@@ -16,6 +16,7 @@ public struct WidgetGallerySheet: View {
     @State private var query = ""
     @State private var selectedKey: String?
     @State private var size: WidgetSize = .small
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     private let previewUnit: Double = 96
     private let previewGap: Double = 10
@@ -112,6 +113,7 @@ public struct WidgetGallerySheet: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(entry.contribution.name).font(.system(size: 22, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
                         if let summary = entry.contribution.summary ?? BuiltinWidget(rawValue: entry.contribution.kind)?.summary {
                             Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
@@ -120,7 +122,7 @@ public struct WidgetGallerySheet: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Picker("Size", selection: $size) {
+                    Picker("Widget size", selection: $size) {
                         ForEach(supported, id: \.self) { s in
                             Text(s.rawValue).accessibilityLabel(s.displayName).tag(s)
                         }
@@ -151,8 +153,8 @@ public struct WidgetGallerySheet: View {
             .padding(22)
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "square.grid.2x2").font(.largeTitle).foregroundStyle(.secondary)
-                Text("No widgets available").font(.headline)
+                Image(systemName: "square.grid.2x2").font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text("No widgets available").font(.headline).accessibilityAddTraits(.isHeader)
                 Text("Enable extensions in Settings to add more widgets.").foregroundStyle(.secondary)
                 Button("Close") { isPresented = false }.keyboardShortcut(.cancelAction)
             }
@@ -163,7 +165,8 @@ public struct WidgetGallerySheet: View {
     private func preview(_ entry: WidgetCatalogEntry, tone: WidgetTone) -> some View {
         let metrics = WidgetMetrics(unit: previewUnit, size: size, gap: previewGap)
         let render = WidgetRenderInfo(size: size, metrics: metrics, tone: tone, accent: store.appearance.tint,
-                                      isEditing: false, isPlaceholder: false, reduceMotion: store.behaviour.reduceMotion)
+                                      isEditing: false, isPlaceholder: false,
+                                      reduceMotion: store.behaviour.reduceMotion || systemReduceMotion)
         let item = WidgetGalleryModel.sampleItem(for: entry, size: size, tone: tone)
         let payload = WidgetDragPayload(extensionID: entry.extensionID, kind: entry.contribution.kind, size: size)
         return registry.widgetView(for: item, render: render)

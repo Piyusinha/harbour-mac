@@ -1,6 +1,7 @@
 import SwiftUI
 import HarborCore
 import HarborSDK
+import HarborDesign
 
 /// Rounded-square icon for an extension, coloured from its id so each one is
 /// recognisable even without custom artwork.
@@ -45,31 +46,13 @@ private extension RGBAColor {
 
 /// The small status pill shown next to an extension's name
 /// ("Installed", "Update", "Error", "Disabled", as on the design canvas).
+/// The pill has a symbol per state and text made legible in light and dark
+/// (`StatusPillStyle`), so "Error" and "Installed" differ in shape as well as hue.
 struct StatusPill: View {
     let status: ExtensionStatus
 
     var body: some View {
-        Text(status.pillTitle)
-            .font(.system(size: 10.5, weight: .bold))
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(colors.bg))
-            .foregroundStyle(colors.fg)
-            .accessibilityLabel(Text("Status: \(status.pillTitle)"))
-    }
-
-    private var colors: (bg: Color, fg: Color) { status.pillTone.colors }
-}
-
-extension ExtensionPillTone {
-    /// Background and text colours of the pill (and of the matching row button).
-    var colors: (bg: Color, fg: Color) {
-        switch self {
-        case .installed: return (Color(red: 0.2, green: 0.78, blue: 0.35).opacity(0.14), Color(red: 0.12, green: 0.48, blue: 0.21))
-        case .update: return (Color(red: 0.04, green: 0.52, blue: 1).opacity(0.12), Color(red: 0.04, green: 0.36, blue: 0.77))
-        case .attention: return (Color.orange.opacity(0.18), Color(red: 0.7, green: 0.4, blue: 0))
-        case .error: return (Color(red: 1, green: 0.23, blue: 0.19).opacity(0.12), Color(red: 0.77, green: 0.15, blue: 0.11))
-        case .disabled: return (Color.primary.opacity(0.06), Color.secondary)
-        }
+        HarborStatusPill(status.pillTitle, style: status.pillTone.pillStyle, font: .system(size: 10.5, weight: .bold))
     }
 }
 
@@ -84,6 +67,11 @@ extension ExtensionPermission.Risk {
 
     var label: String {
         switch self { case .low: return "Low risk"; case .medium: return "Personal data"; case .high: return "Powerful" }
+    }
+
+    /// Pill for the risk, so it reads by word and symbol as well as colour.
+    var pillStyle: StatusPillStyle {
+        switch self { case .low: return .positive; case .medium: return .informational; case .high: return .warning }
     }
 }
 

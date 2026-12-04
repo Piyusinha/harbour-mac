@@ -65,6 +65,7 @@ struct SettingsPaneHeader: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -152,16 +153,11 @@ struct MiniDockPreview: View {
     }
 }
 
-/// A small "status pill" (Allowed / Not allowed …).
+/// A small "status pill" (Allowed / Not allowed …): symbol + text, legible
+/// in light, dark and Increase Contrast (`HarborStatusPill`).
 struct StatusPill: View {
     var text: String
-    var color: Color
+    var style: StatusPillStyle
 
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .foregroundStyle(color)
-    }
+    var body: some View { HarborStatusPill(text, style: style) }
 }

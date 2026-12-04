@@ -69,14 +69,16 @@ struct PermissionRow: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {
-                StatusPill(text: PermissionExplainer.statusLabel(state), color: color)
+                StatusPill(text: PermissionExplainer.statusLabel(state), style: pillStyle)
                 switch state {
                 case .granted:
                     EmptyView()
                 case .notDetermined:
                     Button("Allow…", action: onRequest).controlSize(.small)
+                        .accessibilityLabel("Allow \(info.title)")
                 case .denied, .unknown:
                     Button("Open System Settings", action: onOpenSettings).controlSize(.small)
+                        .accessibilityLabel("Open System Settings for \(info.title)")
                 }
             }
         }
@@ -85,12 +87,12 @@ struct PermissionRow: View {
         .accessibilityLabel("\(info.title), \(PermissionExplainer.statusLabel(state))")
     }
 
-    private var color: Color {
+    private var pillStyle: StatusPillStyle {
         switch state {
-        case .granted: return .green
-        case .denied: return .red
-        case .notDetermined: return .orange
-        case .unknown: return .secondary
+        case .granted: return .positive
+        case .denied: return .negative
+        case .notDetermined: return .warning
+        case .unknown: return .neutral
         }
     }
 }

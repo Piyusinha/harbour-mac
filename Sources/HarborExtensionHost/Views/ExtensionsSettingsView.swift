@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import HarborCore
 import HarborSDK
+import HarborDesign
 
 /// Settings › Extensions, in the style of macOS System Settings:
 /// Installed / Discover / Updates, a detail page per extension, permission
@@ -61,6 +62,7 @@ public struct ExtensionsSettingsView: View {
                     TextField("Search extensions", text: $search)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 220)
+                        .accessibilityLabel("Search extensions")
                 }
             }
             switch tab {
@@ -97,13 +99,16 @@ public struct ExtensionsSettingsView: View {
             ForEach(registry.brokenExtensions, id: \.folder) { broken in
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).frame(width: 36)
+                        .accessibilityLabel("Error")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(broken.folder.lastPathComponent).font(.system(size: 13, weight: .semibold))
                         Text(broken.loadError ?? "Invalid extension").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([broken.folder]) }
+                        .accessibilityLabel("Show \(broken.folder.lastPathComponent) in Finder")
                 }
+                .accessibilityElement(children: .contain)
             }
         } header: {
             Text("Installed")
@@ -131,7 +136,10 @@ public struct ExtensionsSettingsView: View {
         let action = r.status.rowAction(isBuiltin: r.source.isBuiltin, isEnabled: r.isEnabled,
                                         stoppedResponding: r.stoppedResponding, pausedBySafeMode: r.isPausedBySafeMode)
         return HStack(spacing: 12) {
+            // Only the icon dims for a disabled extension: dimming the row
+            // pulled its secondary text under 4.5:1 (the pill says Disabled).
             ExtensionIcon(manifest: r.manifest)
+                .opacity(r.status.pillTone == .disabled ? 0.55 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(r.manifest.name).font(.system(size: 14, weight: .semibold))
@@ -145,13 +153,22 @@ public struct ExtensionsSettingsView: View {
             if let action {
                 Button(action.title) { perform(action, on: r) }
                     .buttonStyle(CapsuleActionButtonStyle(tone: buttonTone(for: action)))
+                    .accessibilityLabel(Text("\(action.title) \(r.manifest.name)"))
             }
+            // Keyboard (Tab) and VoiceOver reach the detail page through a real
+            // button; clicking anywhere on the row still opens it too.
+            Button { selectedID = r.id } label: {
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Show details for \(r.manifest.name)"))
+            .help("Details")
         }
         .padding(.vertical, 2)
-        .opacity(r.status.pillTone == .disabled ? 0.7 : 1)
         .contentShape(Rectangle())
         .onTapGesture { selectedID = r.id }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(r.manifest.name))
         .accessibilityAction(named: Text("Show Details")) { selectedID = r.id }
     }
 
@@ -307,13 +324,14 @@ struct ExtensionDetailView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
                             Text(record.manifest.name).font(.title3.weight(.semibold))
+                                .accessibilityAddTraits(.isHeader)
                             StatusPill(status: record.status)
                         }
                         Text([record.manifest.author, "v\(record.manifest.version)", record.manifest.runtime.displayName].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("Enabled", isOn: Binding(get: { record.isEnabled }, set: { on in
+                    Toggle("Enable \(record.manifest.name)", isOn: Binding(get: { record.isEnabled }, set: { on in
                         if on && !record.missingPermissions.isEmpty { onRequestPermissions(record) }
                         else { Task { await registry.setEnabled(record.id, on) } }
                     }))
@@ -322,18 +340,18 @@ struct ExtensionDetailView: View {
                 if let summary = record.manifest.summary { Text(summary).foregroundStyle(.secondary) }
                 if record.stoppedResponding {
                     HStack {
-                        Label(ExtensionFailurePolicy.standard.stoppedNote, systemImage: "exclamationmark.octagon.fill").foregroundStyle(.red)
+                        HarborStatusLabel(ExtensionFailurePolicy.standard.stoppedNote, style: .negative, font: .body)
                         Spacer()
                         Button(ExtensionRowAction.reenable.title) { Task { await registry.reenable(record.id) } }
                     }
                 } else if record.isPausedBySafeMode {
-                    Label(ExtensionRowNote.pausedBySafeMode, systemImage: "pause.circle.fill").foregroundStyle(.orange)
+                    HarborStatusLabel(ExtensionRowNote.pausedBySafeMode, style: .warning, symbolName: "pause.circle.fill", font: .body)
                 }
                 if let err = record.lastError, !record.stoppedResponding {
-                    Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    HarborStatusLabel(err, style: .negative, symbolName: "exclamationmark.triangle.fill", font: .body)
                 }
                 ForEach(record.issues, id: \.self) { issue in
-                    Label(issue.description, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
+                    HarborStatusLabel(issue.description)
                 }
             }
 
@@ -345,6 +363,7 @@ struct ExtensionDetailView: View {
                     let granted = record.userState.grantedPermissions.contains(p.key)
                     HStack(spacing: 10) {
                         Image(systemName: p.symbolName).foregroundStyle(p.risk.color).frame(width: 20)
+                            .accessibilityLabel(p.risk.label)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(p.title)
                             Text(p.explanation).font(.caption).foregroundStyle(.secondary)
@@ -355,11 +374,15 @@ struct ExtensionDetailView: View {
                                 Text("Allowed").foregroundStyle(.secondary)
                             } else {
                                 Button("Revoke") { Task { await registry.revoke(record.id, permissions: [p]) } }
+                                    .accessibilityLabel("Revoke \(p.title)")
                             }
                         } else {
                             Button("Allow…") { onRequestPermissions(record) }
+                                .accessibilityLabel("Allow \(p.title)")
                         }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Text("\(p.title), \(granted ? "allowed" : "not allowed")"))
                 }
             }
 
@@ -437,6 +460,8 @@ struct ExtensionsTabBar: View {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Extension lists")
     }
 
     private func segment(_ t: ExtensionsSettingsView.Tab) -> some View {
@@ -449,7 +474,7 @@ struct ExtensionsTabBar: View {
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(minWidth: 16, minHeight: 16)
-                        .background(Capsule().fill(Color(red: 1, green: 0.23, blue: 0.19)))
+                        .background(Capsule().fill(Color(rgba: ContrastMath.legibleFill(RGBAColor(red: 1, green: 0.23, blue: 0.19)))))
                 }
             }
             .padding(.horizontal, 14)
@@ -488,6 +513,7 @@ struct MakeYourOwnBanner: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("MAKE YOUR OWN").font(.system(size: 12, weight: .bold)).tracking(0.7).opacity(0.85)
                 Text("A folder, a manifest and one SwiftUI view").font(.system(size: 24, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
                 Text("Drop it in the Extensions folder and Harbor reloads it live.").font(.system(size: 14)).opacity(0.9)
                 Spacer(minLength: 0)
             }
@@ -497,7 +523,10 @@ struct MakeYourOwnBanner: View {
                 .font(.system(size: 13, weight: .semibold))
                 .padding(.horizontal, 16)
                 .frame(height: 32)
-                .background(Capsule().fill(.white.opacity(0.25)))
+                // Dark glass, not white: the button sits on the warm highlight,
+                // where white text on a white tint was about 1.5:1 (now >= 4.5:1).
+                .background(Capsule().fill(Color.black.opacity(0.4)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 28).padding(.vertical, 22)
@@ -547,6 +576,10 @@ struct CapsuleActionButtonStyle: ButtonStyle {
     enum Tone { case prominent, plain, link, destructive }
     let tone: Tone
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// #0A84FF darkened for white 12 pt text (3.6:1 → 4.5:1).
+    private static let prominentBlue = Color(rgba: ContrastMath.legibleFill(.systemBlue))
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -559,22 +592,23 @@ struct CapsuleActionButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.7 : (isEnabled ? 1 : 0.45))
     }
 
-    private var blue: Color { Color(red: 0.04, green: 0.52, blue: 1) }
+    private var dark: Bool { colorScheme == .dark }
 
     private var background: Color {
         switch tone {
-        case .prominent: return blue
+        case .prominent: return Self.prominentBlue
         case .plain, .link: return Color.primary.opacity(0.07)
-        case .destructive: return Color(red: 1, green: 0.23, blue: 0.19).opacity(0.12)
+        case .destructive: return Color(rgba: StatusPillStyle.negative.colors(dark: dark).fill)
         }
     }
 
+    /// Link and destructive text in their hue, legible in light and dark.
     private var foreground: Color {
         switch tone {
         case .prominent: return .white
         case .plain: return .primary
-        case .link: return Color(red: 0.04, green: 0.42, blue: 1)
-        case .destructive: return Color(red: 0.77, green: 0.15, blue: 0.11)
+        case .link: return Color(rgba: StatusPillStyle.informational.colors(dark: dark).text)
+        case .destructive: return Color(rgba: StatusPillStyle.negative.colors(dark: dark).text)
         }
     }
 }

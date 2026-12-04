@@ -14,8 +14,10 @@ struct SafeModeBanner: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.orange)
                 .frame(width: 32)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(SafeModePolicy.bannerTitle).font(.system(size: 14, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text(SafeModePolicy.message(for: reason)).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -24,7 +26,8 @@ struct SafeModeBanner: View {
                 .buttonStyle(CapsuleActionButtonStyle(tone: .prominent))
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
+        // Contain, not combine: the Restart button must stay its own control.
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -111,6 +114,7 @@ public struct ExtensionToastView: View {
             Image(systemName: toast.symbolName)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(toast.isError ? Color.red : Color.green)
+                .accessibilityLabel(toast.isError ? "Error" : "Done")
             VStack(alignment: .leading, spacing: 1) {
                 Text(toast.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 if let detail = toast.detail {

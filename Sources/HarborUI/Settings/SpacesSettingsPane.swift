@@ -141,10 +141,12 @@ struct SpaceRow: View {
             Spacer(minLength: 0)
             if isActive {
                 Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(isActive ? "Active" : "")
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 }
@@ -166,7 +168,7 @@ struct SpaceRenameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Rename Space").font(.headline)
+            Text("Rename Space").font(.headline).accessibilityAddTraits(.isHeader)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(save)

@@ -16,6 +16,7 @@ public struct OnboardingView: View {
     @State private var useCurrentDockApps = true
     @State private var hideSystemDock = true
     @StateObject private var permissions = PermissionsModel()
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let importedApps: [AppReference]
 
     enum Step: Int, CaseIterable {
@@ -177,7 +178,7 @@ public struct OnboardingView: View {
                 Text("Restore it any time from the menu bar or in Settings › Behaviour. If Harbor ever quits unexpectedly, the system Dock comes back within seconds.")
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "lifepreserver").foregroundStyle(Color.accentColor)
+                Image(systemName: "lifepreserver").foregroundStyle(Color.accentColor).accessibilityHidden(true)
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -198,7 +199,7 @@ public struct OnboardingView: View {
     private func go(_ delta: Int) {
         if step == .welcome && delta > 0 { applyWelcomeChoices() }
         guard let next = Step(rawValue: step.rawValue + delta) else { return }
-        withAnimation(store.behaviour.reduceMotion ? nil : .easeInOut(duration: 0.2)) { step = next }
+        withAnimation(store.behaviour.reduceMotion || systemReduceMotion ? nil : .easeInOut(duration: 0.2)) { step = next }
     }
 
     private func applyWelcomeChoices() {
@@ -248,14 +249,14 @@ private struct OnboardingPermissionRow: View {
             action
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(OnboardingPermissions.title(for: permission))
     }
 
     @ViewBuilder
     private var action: some View {
         if state == .granted {
-            Label("Allowed", systemImage: "checkmark.circle.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.green)
+            // Symbol + word, legible in light and dark (the bright green text wasn't).
+            HarborStatusPill("Allowed", style: .positive)
         } else if !askedNow {
             Text("Later")
                 .font(.caption.weight(.semibold))
@@ -265,10 +266,12 @@ private struct OnboardingPermissionRow: View {
                 .accessibilityLabel("Asked later")
         } else if state == .denied {
             Button("Open System Settings", action: onOpenSettings).controlSize(.small)
+                .accessibilityLabel("Open System Settings for \(OnboardingPermissions.title(for: permission))")
         } else {
             Button("Allow", action: onRequest)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .accessibilityLabel("Allow \(OnboardingPermissions.title(for: permission))")
         }
     }
 }

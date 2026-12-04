@@ -1,6 +1,7 @@
 import SwiftUI
 import HarborCore
 import HarborSDK
+import HarborDesign
 
 /// "Install “Name”?" / "Allow “Name”?" sheet listing the permissions an
 /// extension declares, most powerful first. Nothing undeclared is ever granted.
@@ -35,6 +36,7 @@ public struct PermissionSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(isInstall ? "Install “\(manifest.name)”?" : "Allow “\(manifest.name)”?")
                         .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -47,7 +49,7 @@ public struct PermissionSheet: View {
                 }
                 ForEach(Array(sorted.enumerated()), id: \.element) { index, p in
                     PermissionRow(title: p.title, detail: p.explanation, symbol: p.symbolName,
-                                  tint: Color(rgba: p.tint), riskLabel: p.risk.label)
+                                  tint: Color(rgba: p.tint), riskLabel: p.risk.label, riskStyle: p.risk.pillStyle)
                     if index < sorted.count - 1 { Divider() }
                 }
             }
@@ -89,6 +91,8 @@ struct PermissionRow: View {
     let symbol: String
     let tint: Color
     let riskLabel: String?
+    /// The risk is also written out (a pill), not only told by the chip's colour.
+    var riskStyle: StatusPillStyle = .neutral
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -98,7 +102,10 @@ struct PermissionRow: View {
                 .overlay(Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13.5, weight: .medium))
+                HStack(spacing: 6) {
+                    Text(title).font(.system(size: 13.5, weight: .medium))
+                    if let riskLabel { HarborStatusPill(riskLabel, style: riskStyle, font: .system(size: 10.5, weight: .semibold)) }
+                }
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -108,7 +115,6 @@ struct PermissionRow: View {
         }
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text(riskLabel ?? ""))
     }
 }
 

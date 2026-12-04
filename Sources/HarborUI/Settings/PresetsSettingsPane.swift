@@ -80,13 +80,14 @@ struct PresetCard: View {
                 .strokeBorder(isCurrent ? Color.accentColor : .clear, lineWidth: 2))
 
             HStack(spacing: 6) {
-                Image(systemName: preset.symbolName).foregroundStyle(.secondary)
-                Text(preset.name).font(.headline)
+                Image(systemName: preset.symbolName).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(preset.name).font(.headline).accessibilityAddTraits(.isHeader)
                 if isCurrent { Text("Current").font(.caption).foregroundStyle(.secondary) }
             }
             Text(preset.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
             HStack {
                 Button("Apply", action: onApply)
+                    .accessibilityLabel("Apply \(preset.name)")
                 Menu {
                     Button("Apply as New Space", action: onApplyAsNew)
                     Button("Export as File…", action: onExport)
