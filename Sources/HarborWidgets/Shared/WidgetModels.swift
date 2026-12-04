@@ -24,7 +24,7 @@ final class NowPlayingModel: ObservableObject {
     @Published private(set) var artworkImage: NSImage?
     let isAvailable: Bool
     private let service: NowPlayingProviding?
-    private var subscription: Subscription?
+    private var subscription: HarborCore.Subscription?
 
     init(service: NowPlayingProviding?) {
         self.service = service
@@ -59,7 +59,7 @@ final class SystemStatsModel: ObservableObject {
     @Published private(set) var temperatureHistory = SampleHistory(capacity: 40)
     let isAvailable: Bool
     private let service: SystemStatsProviding?
-    private var subscription: Subscription?
+    private var subscription: HarborCore.Subscription?
     /// Visible consumers (stats widgets, the pet). Sampling runs only while > 0.
     private var demand = 0
 
@@ -156,7 +156,7 @@ final class CalendarModel: ObservableObject {
     @Published private(set) var authorization: PermissionState = .unknown
     let isAvailable: Bool
     private let service: CalendarProviding?
-    private var changeSubscription: Subscription?
+    private var changeSubscription: HarborCore.Subscription?
     private var loop: Task<Void, Never>?
 
     init(service: CalendarProviding?) {

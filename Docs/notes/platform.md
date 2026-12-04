@@ -67,3 +67,13 @@ Remaining risks:
 - `TrashService` falls back to polling Finder every 30 s when `~/.Trash` isn't readable (needs Full Disk Access); that
   triggers an Automation prompt at first launch.
 - `ProcessRunner` reads pipes after exit: fine for `defaults`/`osascript`, would stall on >64 KB output.
+
+## Review L (compile pass)
+No changes needed. Re-read every file against HarborCore contracts (protocol signatures incl. async/throws,
+`RawWindow`, `WindowFiltering`, `ExpiringLRUCache`, `DockTileParsing`, `SystemDockDefaults`, `MediaControl*`,
+`OpenMeteo`), Darwin/IOKit pointer use (`host_processor_info`/`vm_deallocate`, `host_statistics64` rebound,
+`getifaddrs`/`if_data`, `IOConnectCallStructMethod`, IOPS Unmanaged), ScreenCaptureKit (macOS 14 APIs) and
+escaping-closure `self.` use. HarborPlatform imports AppKit/Foundation only (no Combine), so its
+`-> Subscription` return types are not ambiguous; HarborUI/SDK files that also import SwiftUI are (see widgets.md, Review L).
+Remaining risks: warnings only (deprecated auth-status cases, `noasync` NSLock use in `WeatherService`'s async methods,
+AppKit main-actor APIs such as `NSScreen` used from nonisolated code: imported as @preconcurrency).

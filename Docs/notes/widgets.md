@@ -168,3 +168,19 @@ Pixel pet / GIF
 - L walk range ended 12 pt from the right; the canvas stops at x 205 (20 pt). Fixed.
 - Sprite, sand, text and Feed geometry now scale with the unit (pixel = 3 canvas pt).
 - GIF: same full-bleed frame; the chooser prompt now scales.
+
+## Review L (compile pass, after the design-fidelity UI changes)
+Fixed:
+- `Subscription` was ambiguous for type lookup in `WidgetModels.swift` (imports Combine) and
+  `BuiltinWidgetsExtension.swift` (SwiftUI re-exports Combine): Combine declares `protocol Subscription`.
+  Type annotations now say `HarborCore.Subscription` (reproduced on Linux with stand-in modules; expression
+  uses like `Subscription { … }` resolve fine, only type references are ambiguous).
+Checked and left: every SDK/Core symbol used by the widgets (WidgetContext/ExtensionContext main-actor use,
+`WidgetRenderInfo`, `WidgetMetrics`, `WidgetDesign`, `WidgetFormat`, `CalendarTileModel`, `DigitalTime`,
+`ClockHands`, `PetSprites`, `FocusTimer`, manifest/ConfigField initialisers), CGFloat/Double conversions in
+`DesignScale`/`WidgetCanvas`/gauges, ViewBuilder bodies, ternaries, optional chains, `[weak ctx]` on an optional.
+Remaining risks (warnings only in Swift 5 mode): `GIFModel.load` captures `weak self` in a detached task;
+`NSApp.activate(ignoringOtherApps:)` is deprecated on macOS 14.
+Outside this scope, same ambiguity: `HarborSDK/ExtensionContext.swift` (`-> Subscription`),
+`ClaudeStatusPlugin/ClaudeStatusExtension.swift`, `HarborUI/State/DockStore.swift` (`Set<Subscription>`),
+`HarborUI/Dock/DockPopups.swift`.
