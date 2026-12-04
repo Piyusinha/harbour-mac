@@ -6,8 +6,10 @@ import HarborCore
 /// Two layers:
 /// 1. A tiny detached shell process waits for Harbor's PID to exit. If the
 ///    "running" marker still exists (no clean shutdown), it removes the 1000 s
-///    `autohide-delay` and restarts the Dock, so the user is never left without
-///    a Dock after a crash or force-quit.
+///    `autohide-delay` and the 0 s `autohide-time-modifier` and restarts the
+///    Dock, so the user is never left without a Dock after a crash or
+///    force-quit (it stays auto-hiding until Harbor's next launch restores the
+///    exact original values).
 /// 2. On the next launch, `SystemDockController.restoreIfNeededAfterCrash()`
 ///    restores the user's exact original settings from the saved snapshot.
 @MainActor
@@ -74,9 +76,15 @@ final class CrashWatchdog {
         // Arguments are passed positionally ($1, $2), never interpolated into the script.
         let script = """
         while kill -0 "$1" 2>/dev/null; do sleep 2; done
+        # Only undo Harbor's own hiding (1000 s delay); a user's own Dock tweaks
+        # are left alone when Harbor wasn't hiding the Dock.
         if [ -f "$2" ]; then
-          /usr/bin/defaults delete com.apple.dock autohide-delay 2>/dev/null
-          /usr/bin/killall Dock 2>/dev/null
+          case "$(/usr/bin/defaults read com.apple.dock autohide-delay 2>/dev/null)" in
+            1000*)
+              /usr/bin/defaults delete com.apple.dock autohide-delay 2>/dev/null
+              /usr/bin/defaults delete com.apple.dock autohide-time-modifier 2>/dev/null
+              /usr/bin/killall Dock 2>/dev/null ;;
+          esac
         fi
         """
         let p = Process()
