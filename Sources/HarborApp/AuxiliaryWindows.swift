@@ -82,6 +82,14 @@ final class AuxiliaryWindows: NSObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        // An agent (LSUIElement) app that has just switched to `.regular`, notably
+        // at launch for onboarding, can lose this first activation and leave the
+        // window behind the frontmost app. Repeat once the policy change has applied.
+        DispatchQueue.main.async {
+            guard window.isVisible, !window.isKeyWindow else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
