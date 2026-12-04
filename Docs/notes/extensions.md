@@ -225,3 +225,18 @@ Decisions:
 - Parsing is pure HarborCore (`ScriptStatusUpdate.parseList`, `WebBridgeMessage.setStatus`), tested in
   `ExtensionStatusBridgeTests`. Examples: `uptime` (warning pill on Activity Monitor while busy), `world-clock`
   (optional "first city's time" pill on the Clock app, `clockPill` setting).
+
+## Performance review (2026-12-04)
+
+See [platform.md → Performance review](platform.md#performance-review-2026-12-04) for the shared policy.
+
+| Where | Before | After |
+|---|---|---|
+| `ScriptWidgetModel` | spawned the script every `refreshInterval` (≥ 1 s) while any view existed, also with the dock hidden or the screen locked; every run reassigned `output`/`phase` (widget invalidated even for identical output) | timer only while a dock is on screen (`PollPolicy`, `.pause`) with 10 % tolerance; stale widgets refresh at once on return; `output`/`phase` assigned only on change |
+| Claude `StatusDot` | `repeatForever` pulse started in `onAppear`: re-rendered at display rate, kept running when the session went idle (only `onAppear` started it) and while the dock was hidden | `TimelineView(.animation(minimumInterval: 1/20, paused:))`: pulses only while working, motion allowed and the dock on screen |
+| `ClaudeSessionsModel` | 30 s prune timer forever; `state.prune` reassigned `@Published state` every time (whole widget + dock tile invalidated every 30 s) | prune timer (tolerance 5 s) only while sessions exist; assigns only when pruning changed something |
+
+Not changed (noted): the placeholder `Shimmer` (WidgetHostView) still uses `repeatForever` (short-lived,
+placeholder only); web widgets' JS timers keep running while the dock is hidden (WebKit throttles occluded
+windows, but a `visibilitychange` bridge would be better); `ScriptExtension.models` keeps a model per
+widget instance ever shown until the extension deactivates.

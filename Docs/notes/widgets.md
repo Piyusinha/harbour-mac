@@ -184,3 +184,23 @@ Remaining risks (warnings only in Swift 5 mode): `GIFModel.load` captures `weak 
 Outside this scope, same ambiguity: `HarborSDK/ExtensionContext.swift` (`-> Subscription`),
 `ClaudeStatusPlugin/ClaudeStatusExtension.swift`, `HarborUI/State/DockStore.swift` (`Set<Subscription>`),
 `HarborUI/Dock/DockPopups.swift`.
+
+## Performance review (2026-12-04)
+
+See [platform.md → Performance review](platform.md#performance-review-2026-12-04) for the shared
+`ActivityMonitor` / `PollPolicy` and the wake-up table. Widget-side changes (before → after):
+
+| Widget / model | Before | After |
+|---|---|---|
+| All TimelineViews | `.periodic(from: Date(), by: n)` ran while the dock was hidden or the screen locked; ticks at an arbitrary sub-second offset (a minute display could lag 59 s) | `AlignedTimelineSchedule(every:paused:)` (Shared/WidgetActivity.swift): ticks on whole seconds/minutes, yields only the start date while paused (no timer), ≥ 60 s in `.lowFrequency` mode. Paused unless `WidgetActivity.shared.isDockOnScreen` |
+| Analog clock | 1 Hz always | 1 Hz only while visible (seconds hand); 60 s with Reduce Motion |
+| Digital clock | 1 Hz in every size | 1 Hz only in Large (shows `:ss`); S/M once a minute, on the minute |
+| Now Playing | 1 Hz playing / 60 s paused, also hidden | 1 Hz only while playing and visible; static otherwise. `info`/`hasReceivedFirstValue` assigned only on change (each `@Published` assignment invalidated the widget). Artwork decoded off-main at ≤ 256 px (`ArtworkDecoder`, ImageIO `ShouldCacheImmediately`) instead of `NSImage(data:)` decoding full size on the main thread at first draw |
+| Calendar | `.everyMinute`, also hidden; 5-min reload and every EventKit change burst reassigned `events`/`authorization` | aligned 60 s, paused when hidden; assigns only changes |
+| GIF | up to 300 frames × 512 px decoded (≈ 300 MB worst case); redraw at a fixed 30 fps even for 10 fps GIFs, also when hidden | `AnimationFramePlan`: ≤ 40 MB and ≤ 150 frames (frames dropped evenly, delays merged so the loop keeps its length), decoded eagerly off-main; redraw at the GIF's shortest frame delay (≥ 1/30 s); paused when hidden or away |
+| Focus timer | 1 Hz `Timer` while running, visible or not | 1 Hz (aligned, tolerance 0.1 s) only while visible; otherwise one timer at the phase end so the notification is still on time |
+| Pixel pet | 1 Hz while its view existed (also when hidden), holding stats demand | 1 Hz aligned to whole seconds only while visible; releases stats/music demand while hidden |
+| Weather | `Task.sleep(15 min)` doesn't advance during system sleep: up to 15 min of stale forecast after wake | refreshes on return from away when older than 15 min (service cache prevents double fetches); `report` assigned only on change |
+
+`WidgetActivity` is a main-actor mirror of `ActivityMonitor.shared` that publishes only on change, so
+observing it costs nothing in steady state.

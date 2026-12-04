@@ -313,7 +313,9 @@ final class FocusTimerModel: ObservableObject {
         tickerIsLive = live
         let t: Timer
         if live {
-            t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            // On whole seconds, like the clocks' AlignedTimelineSchedule, so macOS
+            // can serve the clock, the pet and the timer with one wake-up.
+            t = Timer(fire: Self.nextWholeSecond(), interval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.tick() }
             }
             t.tolerance = 0.1
@@ -332,6 +334,11 @@ final class FocusTimerModel: ObservableObject {
         if tickerIsLive { now = clock.now }
         if !transitions.isEmpty { now = clock.now; persist(); updateTicker() }
         else if !tickerIsLive { updateTicker() }   // woke early (tolerance): re-arm for the end
+    }
+
+    /// The next wall-clock whole second (timers aligned to it coalesce with the clocks).
+    nonisolated static func nextWholeSecond(after now: Date = Date()) -> Date {
+        Date(timeIntervalSinceReferenceDate: now.timeIntervalSinceReferenceDate.rounded(.down) + 1)
     }
 
     @discardableResult
@@ -421,7 +428,7 @@ final class PetModel: ObservableObject {
         if wanted, ticker == nil {
             stats?.addDemand()
             music?.start()
-            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            let t = Timer(fire: FocusTimerModel.nextWholeSecond(), interval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.step() }
             }
             t.tolerance = 0.2
