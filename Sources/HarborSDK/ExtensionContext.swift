@@ -82,7 +82,9 @@ public final class ExtensionContext {
     }
 }
 
-/// Per-instance information handed to `makeWidgetView`.
+/// Per-instance information handed to `makeWidgetView`. Main-actor isolated
+/// because `configuration(_:)` reads the (main-actor) extension settings.
+@MainActor
 public struct WidgetContext {
     public var instanceID: UUID
     public var instance: WidgetInstance
