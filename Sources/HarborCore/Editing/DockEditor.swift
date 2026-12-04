@@ -131,7 +131,8 @@ public struct DockEditor: Sendable {
 
     /// Groups apps into a new folder at the position of the first one.
     public mutating func makeFolder(named name: String, from ids: [UUID]) throws {
-        let apps = ids.compactMap { id in layout.apps.first { $0.id == id }?.appReference }
+        // Keep the dock's left-to-right order, not the selection order.
+        let apps = layout.apps.filter { ids.contains($0.id) }.compactMap { $0.appReference }
         guard !apps.isEmpty else { throw DockEditError.itemNotFound }
         commit { l in
             let firstIndex = l.apps.firstIndex { ids.contains($0.id) } ?? l.apps.count
