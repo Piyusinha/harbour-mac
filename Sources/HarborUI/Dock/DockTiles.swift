@@ -276,7 +276,7 @@ struct Wiggle: ViewModifier {
     let phase: Int
     let reduceMotion: Bool
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
         if isOn && !reduceMotion {
             TimelineView(.animation) { t in
                 let s = sin(t.date.timeIntervalSinceReferenceDate * 2 * .pi * 3.2 + Double(phase) * 1.7)

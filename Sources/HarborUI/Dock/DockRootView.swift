@@ -489,15 +489,17 @@ public struct DockRootView: View {
             if let running = store.runningApps.first(where: { $0.matches(ref) }) {
                 switch behaviour.clickAction {
                 case .activate:
+                    model.close()
                     open(ref, itemID: nil)
                 case .activateOrHide:
+                    model.close()
                     if running.isActive { store.services.appControl.hide(processID: running.processID) } else { open(ref, itemID: nil) }
                 case .activateOrMinimize:
+                    model.close()
                     if running.isActive { minimizeAll(pid: running.processID) } else { open(ref, itemID: nil) }
                 case .showPreviews:
                     model.toggle(.windows(entry.id, pid: running.processID))
                 }
-                model.close()
             } else {
                 model.close()
                 open(ref, itemID: entry.id)
@@ -549,7 +551,11 @@ public struct DockRootView: View {
             if entry.decoration.isRunning && !entry.decoration.isLaunching {
                 let elapsed = Date().timeIntervalSince(start)
                 let land = BounceAnimation.landingTime(stopRequestedAt: elapsed) - elapsed
-                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, land)) { model.stopLaunchBounce(id) }
+                let model = self.model
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(max(0, land) * 1_000_000_000))
+                    model.stopLaunchBounce(id)
+                }
             }
         }
     }
@@ -725,7 +731,7 @@ private struct FileDropModifier: ViewModifier {
     @ObservedObject var store: DockStore
     @ObservedObject var model: DockInteractionModel
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
         switch entry.item.content {
         case .app, .trash, .folder:
             content.onDrop(of: DockDropSupport.acceptedTypes, isTargeted: targeted) { providers in

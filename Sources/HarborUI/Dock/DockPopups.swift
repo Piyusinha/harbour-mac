@@ -221,11 +221,20 @@ struct StackPopup: View {
 
 /// Subtle highlight on hover/press for pop-up rows and cells.
 struct PopupItemButtonStyle: ButtonStyle {
-    @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        PopupItemButtonBody(label: configuration.label, isPressed: configuration.isPressed)
+    }
+}
+
+private struct PopupItemButtonBody: View {
+    let label: ButtonStyleConfiguration.Label
+    let isPressed: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        label
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(configuration.isPressed ? 0.14 : (hovering ? 0.07 : 0))))
+                .fill(Color.primary.opacity(isPressed ? 0.14 : (hovering ? 0.07 : 0))))
             .onHover { hovering = $0 }
     }
 }

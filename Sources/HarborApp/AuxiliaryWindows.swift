@@ -35,8 +35,15 @@ final class AuxiliaryWindows: NSObject, NSWindowDelegate {
     func showOnboarding() {
         if onboardingWindow == nil {
             let view = OnboardingView(store: store) { [weak self] in
-                self?.store.completeOnboarding()
-                self?.onboardingWindow?.close()
+                guard let self else { return }
+                self.store.completeOnboarding()
+                // At launch the system Dock is only hidden after onboarding, and
+                // `updateBehaviour` only acts on changes, so apply the choice now.
+                if self.store.behaviour.hideSystemDock, !self.store.services.systemDock.isSystemDockHidden {
+                    do { try self.store.services.systemDock.setSystemDockHidden(true) }
+                    catch { self.store.reportError("Couldn't hide the system Dock: \(error.localizedDescription)") }
+                }
+                self.onboardingWindow?.close()
             }
             let w = makeWindow(title: "Welcome to Harbor", size: NSSize(width: 720, height: 560), content: view)
             w.titlebarAppearsTransparent = true
@@ -82,7 +89,7 @@ final class AuxiliaryWindows: NSObject, NSWindowDelegate {
         if closing === galleryWindow { galleryWindow = nil }
         if closing === onboardingWindow { onboardingWindow = nil }
         // Return to an agent app (no Dock icon / menu bar) once nothing is open.
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             let anyVisible = [self.settingsWindow, self.onboardingWindow, self.galleryWindow].contains { $0?.isVisible == true }
             if !anyVisible { NSApp.setActivationPolicy(.accessory) }

@@ -48,7 +48,7 @@ public final class DockHostBridge: ObservableObject {
 /// Collects the frames of floating parts of the dock (pop-ups, toolbar) in the
 /// panel coordinate space so they can be made clickable.
 struct InteractiveRegionsKey: PreferenceKey {
-    static var defaultValue: [CGRect] = []
+    static let defaultValue: [CGRect] = []
     static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value.append(contentsOf: nextValue()) }
 }
 

@@ -23,8 +23,8 @@ ARCH_FLAGS=()
 if [ "${UNIVERSAL:-0}" = "1" ]; then ARCH_FLAGS=(--arch arm64 --arch x86_64); fi
 
 echo "▸ Building ($CONFIG)…"
-swift build -c "$CONFIG" --product Harbor "${ARCH_FLAGS[@]}"
-BIN_DIR="$(swift build -c "$CONFIG" --product Harbor "${ARCH_FLAGS[@]}" --show-bin-path)"
+swift build -c "$CONFIG" --product Harbor ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+BIN_DIR="$(swift build -c "$CONFIG" --product Harbor ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 
 echo "▸ Assembling $APP"
 rm -rf "$APP"

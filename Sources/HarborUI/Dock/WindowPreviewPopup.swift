@@ -144,7 +144,7 @@ struct WindowThumbnailCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.title.isEmpty ? "Untitled window" : window.title)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(perform: onFocus)
+        .accessibilityAction(.default, onFocus)
         .accessibilityAction(named: "Close", onClose)
         .accessibilityAction(named: "Minimize", onMinimize)
     }

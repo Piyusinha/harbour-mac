@@ -115,10 +115,15 @@ final class DockWindowController: NSObject {
             self?.updatePointer()
             return event
         }) { monitors.append(local) }
-        // Timed transitions (hide/reveal delays) and the periodic window checks.
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.evaluateAutoHide() }
+        // Timed transitions (hide/reveal delays), periodic window checks, and a
+        // pointer re-check: once the panel accepts events, an inactive app gets
+        // neither global nor local mouse-moved events, so without polling the
+        // panel could stay opaque to clicks after the pointer leaves the dock.
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePointer() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     /// Screen rect of a panel-space region.
