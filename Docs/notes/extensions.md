@@ -60,3 +60,25 @@ Remaining risks:
 - FSEvents callback bit-casts `eventPaths` to `NSArray` (standard with `kFSEventStreamCreateFlagUseCFTypes`).
 - Native bundles: unloadable only by restart; must be built with the same compiler as Harbor.
 - Hook script uses `nc -U -w 1`, so each hook call can take up to ~1 s.
+
+## Review F (pre-build compile review: ExtensionHost, ClaudeStatusPlugin, SDK, Platform minus Media/Stats/Weather/Calendar, Examples)
+Read every file against the cross-module symbols it uses (names, labels, optionality, async/throws, access, isolation).
+Fixed:
+- `WidgetContext` is now `@MainActor`: `configuration(_:)` called the main-actor `ExtensionContext.setting(_:)` from a
+  nonisolated struct method (an error even in Swift 5 mode; verified with the Linux toolchain). Extensions of
+  `WidgetContext` (HarborWidgets' `string`/`bool`/`double`) inherit the isolation; all callers are views or extensions.
+- `ExtensionIcon`: the gradient's colour array mixed `Color` and `RGBAColor` (type error); second stop is now `Color(rgba:)`.
+- `WidgetContainer`: the phase overlay property was named `overlay`, same base name as `View.overlay(...)`; renamed
+  `phaseOverlay` to avoid an ambiguous-member lookup.
+- `ScreenDisplayService`: explicit `import ApplicationServices` for `CGDisplayCreateUUIDFromDisplayID` (ColorSync).
+- `Examples/hello-native/Package.swift`: path dependency is now `.package(name: "Harbor", path: "../..")`, otherwise
+  `.product(package: "Harbor")` doesn't match the path identity (the clone folder name).
+Checked and left as is: FSEvents callback/flags, `sockaddr_un` + `bind`/`accept`/`read`, `@_silgen_name`
+`_AXUIElementGetWindow`, AX C calls, ScreenCaptureKit (macOS 14 APIs), WebKit async `decidePolicyFor`, content rule
+store, `HarborExtensionPrincipal` ObjC interop, SMAppService, os.Logger, UserNotifications, settings/permission views.
+Remaining risks (warnings expected, not errors, in Swift 5 mode):
+- `onPreferenceChange` closures (`@Sendable` in newer SDKs) mutate `@State` in `WidgetContainer`.
+- Sendable-capture warnings in Dispatch/Task closures (ScriptRunner, WindowService, UnixSocketServer, Notification
+  observers); `Task.detached` capturing `ExtensionScanner`.
+- `UnixSocketServer.onLine` / `ScriptWidgetModel` runner closures are formed on the main actor and inferred main-actor
+  isolated but are only used to hop (`Task { @MainActor … }`) or awaited from the main actor.
