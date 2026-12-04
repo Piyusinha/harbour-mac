@@ -94,3 +94,4 @@ public struct host_cpu_load_info { public var cpu_ticks: (natural_t, natural_t, 
 
 public func proc_pidpath(_ pid: Int32, _ buffer: UnsafeMutableRawPointer!, _ buffersize: UInt32) -> Int32 { 0 }
 public var PROC_PIDPATHINFO_MAXSIZE: Int32 { 4096 }
+public var SO_NOSIGPIPE: Int32 { 0x1022 }

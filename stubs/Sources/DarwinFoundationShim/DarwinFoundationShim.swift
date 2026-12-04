@@ -284,3 +284,35 @@ extension URLResourceValues {
     public var volumeAvailableCapacityForImportantUsage: Int64? { nil }
     public var volumeAvailableCapacityForOpportunisticUsage: Int64? { nil }
 }
+
+open class UndoManager: NSObject, @unchecked Sendable {
+    public override init() {}
+    open var canUndo: Bool { false }
+    open var canRedo: Bool { false }
+    open func undo() {}
+    open func redo() {}
+    open func registerUndo<TargetType: AnyObject>(withTarget target: TargetType, handler: @escaping (TargetType) -> Void) {}
+    open func setActionName(_ actionName: String) {}
+    open func removeAllActions() {}
+}
+
+/// Missing from swift-corelibs-foundation.
+open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
+    public enum DateTimeStyle: Int, Sendable { case numeric = 0, named = 1 }
+    public enum UnitsStyle: Int, Sendable { case full = 0, spellOut, short, abbreviated }
+    public override init() { super.init() }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open var dateTimeStyle: DateTimeStyle = .numeric
+    open var unitsStyle: UnitsStyle = .full
+    open var formattingContext: Formatter.Context = .unknown
+    open var calendar: Calendar! = .current
+    open var locale: Locale! = .current
+    open func localizedString(from dateComponents: DateComponents) -> String { "" }
+    open func localizedString(fromTimeInterval timeInterval: TimeInterval) -> String { "" }
+    open func localizedString(for date: Date, relativeTo referenceDate: Date) -> String { "" }
+}
+extension NSObject {
+    /// Key-value coding (ObjC runtime) -- absent on Linux.
+    public func setValue(_ value: Any?, forKey key: String) {}
+    public func value(forKey key: String) -> Any? { nil }
+}

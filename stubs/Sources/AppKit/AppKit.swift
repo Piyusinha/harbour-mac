@@ -334,6 +334,7 @@ public struct NSUserInterfaceItemIdentifier: RawRepresentable, Hashable, Sendabl
 @MainActor @preconcurrency
 open class NSView: NSResponder, NSAppearanceCustomization {
     public init(frame frameRect: NSRect) { super.init() }
+    public override convenience init() { self.init(frame: .zero) }
     public required init?(coder: NSCoder) { super.init() }
     public struct AutoresizingMask: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let width = AutoresizingMask(rawValue: 2), height = AutoresizingMask(rawValue: 16), minXMargin = AutoresizingMask(rawValue: 1), maxXMargin = AutoresizingMask(rawValue: 4), minYMargin = AutoresizingMask(rawValue: 8), maxYMargin = AutoresizingMask(rawValue: 32) }
