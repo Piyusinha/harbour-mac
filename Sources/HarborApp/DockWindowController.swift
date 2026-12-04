@@ -112,7 +112,8 @@ final class DockWindowController: NSObject {
             MainActor.assumeIsolated { self?.updatePointer() }
         }) { monitors.append(global) }
         if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            self?.updatePointer()
+            // Local monitors run on the main thread; the handler type isn't main-actor isolated.
+            MainActor.assumeIsolated { self?.updatePointer() }
             return event
         }) { monitors.append(local) }
         // Timed transitions (hide/reveal delays), periodic window checks, and a
@@ -167,7 +168,8 @@ final class DockWindowController: NSObject {
     }
 }
 
-/// Window-server queries used by auto-hide.
+/// Window-server queries used by auto-hide (main actor: uses `NSScreen`).
+@MainActor
 enum WindowOcclusion {
     /// On-screen, normal-layer windows (CGWindowList, no permissions needed for bounds).
     private static func windowList() -> [[String: Any]] {
