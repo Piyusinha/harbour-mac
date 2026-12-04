@@ -13,8 +13,12 @@ struct FolderPopup: View {
     let runningApps: [RunningAppInfo]
     let onOpen: (AppReference) -> Void
     let onRemoveApp: ((AppReference) -> Void)?
+    /// The dock panel is key: arrows move between apps, Return opens, Escape closes.
+    var keyboardFocus = false
+    var onClose: () -> Void = {}
 
     private let iconSize: CGFloat = 52
+    @FocusState private var focusedIndex: Int?
 
     var body: some View {
         let palette = MaterialPalette.forMaterial(material)
@@ -22,6 +26,7 @@ struct FolderPopup: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(folder.name).font(DesignTokens.Typography.popoverTitle)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text("\(folder.apps.count) \(folder.apps.count == 1 ? "item" : "items")")
                         .font(DesignTokens.Typography.popoverMeta).foregroundStyle(palette.popoverSecondary)
@@ -44,6 +49,10 @@ struct FolderPopup: View {
             // Canvas padding is 16 16 14.
             .padding(.bottom, -2)
         }
+        .modifier(PopupKeyboard(count: folder.apps.count, columns: 4, focus: $focusedIndex, takesFocus: keyboardFocus,
+                                onActivate: { i in onOpen(folder.apps[i]) }, onClose: onClose))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(folder.name) folder")
     }
 
     /// Four rows of four (about 344 pt) fit without scrolling.
@@ -51,12 +60,13 @@ struct FolderPopup: View {
 
     private func grid(palette: MaterialPalette) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
-            ForEach(folder.apps, id: \.key) { app in
+            ForEach(Array(folder.apps.enumerated()), id: \.element.key) { index, app in
+                let running = runningApps.contains(where: { $0.matches(app) })
                 Button { onOpen(app) } label: {
                     VStack(spacing: 6) {
                         AppIconView(image: IconProvider.shared.icon(for: app, size: iconSize * 2), size: iconSize)
                             .overlay(alignment: .bottom) {
-                                if runningApps.contains(where: { $0.matches(app) }) {
+                                if running {
                                     Circle().fill(palette.popoverForeground.opacity(0.6)).frame(width: 4, height: 4).offset(y: 6)
                                 }
                             }
@@ -66,11 +76,16 @@ struct FolderPopup: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PopupItemButtonStyle())
+                .popupFocusItem(index, focus: $focusedIndex, enabled: keyboardFocus, cornerRadius: DesignTokens.Radius.popupRow)
                 .contextMenu {
                     Button("Open") { onOpen(app) }
                     if let onRemoveApp { Button("Remove from Folder", role: .destructive) { onRemoveApp(app) } }
                 }
                 .accessibilityLabel(app.displayName)
+                .accessibilityValue(running ? "running" : "")
+                .accessibilityActions {
+                    if let onRemoveApp { Button("Remove from Folder") { onRemoveApp(app) } }
+                }
             }
         }
     }
@@ -102,8 +117,21 @@ struct StackPopup: View {
     let onOpenFile: (FileEntry) -> Void
     let onOpenFolder: () -> Void
     let onReveal: (FileEntry) -> Void
+    /// The dock panel is key: arrows move between files, Return opens, Escape closes.
+    var keyboardFocus = false
+    var onClose: () -> Void = {}
 
     @StateObject private var model = StackContentsModel()
+    @FocusState private var focusedIndex: Int?
+
+    /// Files the current layout shows, in reading order (keyboard indices).
+    private var shownEntries: [FileEntry] {
+        switch display {
+        case .fan: return Array(model.entries.prefix(10))
+        case .grid: return model.entries
+        default: return Array(model.entries.prefix(12))
+        }
+    }
 
     private var display: StackDisplay {
         if stack.display != .automatic { return stack.display }
@@ -119,6 +147,7 @@ struct StackPopup: View {
                 HarborPopover(material: material, cornerRadius: DesignTokens.Radius.stackPopover, padding: 12) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(stack.name).font(DesignTokens.Typography.popoverTitle).padding(.horizontal, 6).padding(.top, 2)
+                            .accessibilityAddTraits(.isHeader)
                         content(palette: palette)
                         // Canvas footer: 1 pt hairline, 10 pt above the link, 6/2 pt margins.
                         Rectangle().fill(palette.popoverSeparator).frame(height: 1)
@@ -133,6 +162,11 @@ struct StackPopup: View {
             }
         }
         .onAppear { model.load(stack, provider: provider) }
+        .modifier(PopupKeyboard(count: shownEntries.count, columns: display == .grid ? 4 : 1, focus: $focusedIndex,
+                                takesFocus: keyboardFocus, upMovesForward: display == .fan,
+                                onActivate: { i in onOpenFile(shownEntries[i]) }, onClose: onClose))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(stack.name) stack")
     }
 
     @ViewBuilder private func content(palette: MaterialPalette) -> some View {
@@ -144,7 +178,7 @@ struct StackPopup: View {
         } else if display == .grid {
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 10) {
-                    ForEach(model.entries) { file in
+                    ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, file in
                         Button { onOpenFile(file) } label: {
                             VStack(spacing: 4) {
                                 AppIconView(image: IconProvider.shared.icon(forFile: file.path, size: 96), size: 48)
@@ -153,8 +187,10 @@ struct StackPopup: View {
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(PopupItemButtonStyle())
+                        .popupFocusItem(index, focus: $focusedIndex, enabled: keyboardFocus, cornerRadius: DesignTokens.Radius.popupRow)
                         .contextMenu { fileMenu(file) }
                         .onDrag { NSItemProvider(object: URL(fileURLWithPath: file.path) as NSURL) }
+                        .modifier(FileAccessibility(file: file, onReveal: onReveal))
                     }
                 }
                 .padding(4)
@@ -165,7 +201,7 @@ struct StackPopup: View {
             // be taller than the room the dock panel leaves above the icons.
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(model.entries.prefix(12)) { file in
+                    ForEach(Array(model.entries.prefix(12).enumerated()), id: \.element.id) { index, file in
                         Button { onOpenFile(file) } label: {
                             HStack(spacing: 10) {
                                 AppIconView(image: IconProvider.shared.icon(forFile: file.path, size: 68), size: 34)
@@ -179,9 +215,10 @@ struct StackPopup: View {
                             .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.popupRow, style: .continuous))
                         }
                         .buttonStyle(PopupItemButtonStyle())
+                        .popupFocusItem(index, focus: $focusedIndex, enabled: keyboardFocus, cornerRadius: DesignTokens.Radius.popupRow)
                         .contextMenu { fileMenu(file) }
                         .onDrag { NSItemProvider(object: URL(fileURLWithPath: file.path) as NSURL) }
-                        .accessibilityLabel(file.name)
+                        .modifier(FileAccessibility(file: file, onReveal: onReveal))
                     }
                 }
             }
@@ -204,6 +241,7 @@ struct StackPopup: View {
             .buttonStyle(.plain)
             ForEach(Array(files.enumerated().reversed()), id: \.element.id) { index, file in
                 fanRow(file, geometry: StackFanGeometry.item(index))
+                    .popupFocusItem(index, focus: $focusedIndex, enabled: keyboardFocus, cornerRadius: DesignTokens.Radius.fanLabel)
             }
         }
         .padding(8)
@@ -226,7 +264,7 @@ struct StackPopup: View {
         .rotationEffect(.degrees(g.rotationDegrees), anchor: .trailing)
         .offset(x: -CGFloat(g.shift))
         .contextMenu { fileMenu(file) }
-        .accessibilityLabel(file.name)
+        .modifier(FileAccessibility(file: file, onReveal: onReveal))
     }
 
     @ViewBuilder private func fileMenu(_ file: FileEntry) -> some View {
@@ -246,6 +284,20 @@ struct StackPopup: View {
             parts.append(f.localizedString(for: d, relativeTo: Date()))
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// A stack file for VoiceOver: its name, size and age as the value, and
+/// Show in Finder as an action (the context menu isn't reachable otherwise).
+private struct FileAccessibility: ViewModifier {
+    let file: FileEntry
+    let onReveal: (FileEntry) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel(file.name)
+            .accessibilityValue(StackPopup.meta(for: file))
+            .accessibilityAction(named: "Show in Finder") { onReveal(file) }
     }
 }
 

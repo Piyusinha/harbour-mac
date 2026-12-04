@@ -292,6 +292,8 @@ open class NSResponder: NSObject, NSCoding {
     @discardableResult open func becomeFirstResponder() -> Bool { true }
     @discardableResult open func resignFirstResponder() -> Bool { true }
     open func mouseDown(with event: NSEvent) {}
+    /// NSStandardKeyBindingResponding: Escape (and ⌘.) when nothing below handled it.
+    open func cancelOperation(_ sender: Any?) {}
     open func mouseUp(with event: NSEvent) {}
     open func mouseDragged(with event: NSEvent) {}
     open func mouseMoved(with event: NSEvent) {}

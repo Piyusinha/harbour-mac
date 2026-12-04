@@ -47,9 +47,13 @@ struct WindowPreviewPopup: View {
     let material: DockMaterial
     let provider: WindowProviding
     let onDismiss: () -> Void
+    /// The dock panel is key (⌃F3): ← → move between cards, Return brings a
+    /// window forward, ⌘W/⌘M close/minimise it, Escape closes the pop-up.
+    var keyboardFocus = false
 
     @StateObject private var model = WindowPreviewModel()
     @State private var hoveredWindow: UInt32?
+    @FocusState private var focusedIndex: Int?
 
     /// Canvas: one card carries the blue ring: the hovered one, else the frontmost.
     private func isSelected(_ window: WindowInfo, index: Int) -> Bool {
@@ -64,6 +68,7 @@ struct WindowPreviewPopup: View {
                 // Canvas: the cards stand alone; the app name only labels the empty/loading states.
                 if model.isLoading || model.windows.isEmpty {
                     Text(appName).font(DesignTokens.Typography.popoverTitle).padding(.horizontal, 2)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 if model.isLoading {
                     HStack { ProgressView().controlSize(.small); Text("Loading windows…").font(DesignTokens.Typography.popoverMeta) }
@@ -81,6 +86,7 @@ struct WindowPreviewPopup: View {
                                 }
                                 WindowThumbnailCard(window: window, image: model.thumbnails[window.windowID], palette: palette,
                                                     isSelected: isSelected(window, index: index),
+                                                    index: index, focus: $focusedIndex, keyboardFocus: keyboardFocus,
                                                     onHoverChange: { inside in
                                                         if inside { hoveredWindow = window.windowID }
                                                         else if hoveredWindow == window.windowID { hoveredWindow = nil }
@@ -97,6 +103,13 @@ struct WindowPreviewPopup: View {
             }
         }
         .onAppear { model.load(pid: pid, provider: provider) }
+        // Cards arrive after loading: focus the first one once they're there.
+        .onChange(of: model.windows.count) { old, new in
+            if keyboardFocus, old == 0, new > 0, focusedIndex == nil { Task { @MainActor in focusedIndex = 0 } }
+        }
+        .modifier(PopupKeyboard(count: model.windows.count, columns: max(1, model.windows.count), focus: $focusedIndex,
+                                takesFocus: keyboardFocus && !model.windows.isEmpty,
+                                onActivate: { i in provider.focus(model.windows[i]); onDismiss() }, onClose: onDismiss))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(appName) windows")
     }
@@ -108,13 +121,18 @@ struct WindowThumbnailCard: View {
     let palette: MaterialPalette
     /// Draws the 3 pt blue selection ring.
     var isSelected: Bool = false
+    /// Position in the pop-up, for its shared keyboard focus.
+    let index: Int
+    var focus: FocusState<Int?>.Binding
+    /// Focusable without Full Keyboard Access while the dock has the keyboard (⌃F3).
+    var keyboardFocus = false
     var onHoverChange: (Bool) -> Void = { _ in }
     let onFocus: () -> Void
     let onMinimize: () -> Void
     let onClose: () -> Void
 
     @State private var hovering = false
-    @FocusState private var keyboardFocused: Bool
+    private var keyboardFocused: Bool { focus.wrappedValue == index }
     private var selected: Bool { isSelected || hovering || keyboardFocused }
 
     var body: some View {
@@ -136,7 +154,7 @@ struct WindowThumbnailCard: View {
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
                         .strokeBorder(selected ? DesignTokens.Colors.previewSelection : Color.black.opacity(0.12), lineWidth: selected ? 3 : 0.5)
                 )
-                if hovering {
+                if hovering || keyboardFocused {
                     HStack(spacing: 6) {
                         TrafficLight(color: Color(red: 1, green: 0.37, blue: 0.34), symbol: "xmark", label: "Close window", action: onClose)
                         if !window.isMinimized {
@@ -163,7 +181,7 @@ struct WindowThumbnailCard: View {
         // Keyboard (Tab with Keyboard navigation on): Return/Space brings the
         // window forward, ⌘W closes it, ⌘M minimises it.
         .focusable()
-        .focused($keyboardFocused)
+        .focused(focus, equals: index)
         .focusEffectDisabled()
         .onKeyPress(keys: [.return, .space]) { _ in onFocus(); return .handled }
         .onKeyPress(phases: .down) { press in

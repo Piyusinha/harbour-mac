@@ -218,3 +218,30 @@ final class DockKeyboardNavigationTests: XCTestCase {
     }
 }
 
+
+final class PopupKeyboardNavigationTests: XCTestCase {
+    func testGrid() {
+        // 10 items, 4 columns: rows 0-3, 4-7, 8-9.
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: nil, arrow: .down, count: 10, columns: 4), 0)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 3, arrow: .right, count: 10, columns: 4), 4)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 4, arrow: .left, count: 10, columns: 4), 3)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 0, arrow: .left, count: 10, columns: 4), 0)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 9, arrow: .right, count: 10, columns: 4), 9)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 1, arrow: .down, count: 10, columns: 4), 5)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 5, arrow: .up, count: 10, columns: 4), 1)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 1, arrow: .up, count: 10, columns: 4), 1)
+        // Below 7 there's no item 11: go to the last one; from the last row stay.
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 7, arrow: .down, count: 10, columns: 4), 9)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 9, arrow: .down, count: 10, columns: 4), 9)
+    }
+
+    func testListAndStrip() {
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 2, arrow: .down, count: 5, columns: 1), 3)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 4, arrow: .down, count: 5, columns: 1), 4)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 2, arrow: .up, count: 5, columns: 1), 1)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 2, arrow: .down, count: 3, columns: 3), 2)
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 2, arrow: .left, count: 3, columns: 3), 1)
+        XCTAssertNil(PopupKeyboardNavigation.target(from: nil, arrow: .left, count: 0, columns: 4))
+        XCTAssertEqual(PopupKeyboardNavigation.target(from: 12, arrow: .left, count: 3, columns: 3), 0)
+    }
+}

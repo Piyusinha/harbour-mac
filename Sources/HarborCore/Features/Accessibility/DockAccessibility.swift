@@ -132,3 +132,28 @@ public enum DockTextScale {
         return min(scaled, max(base, iconSize * 0.6))
     }
 }
+
+/// Arrow keys inside a pop-up (folder grid, stack grid or list, window
+/// previews), as pure logic over item indices laid out in rows of `columns`.
+public enum PopupKeyboardNavigation {
+    /// The index to focus after `arrow` from `current`. No current item focuses
+    /// the first. Left/right move along the reading order (and wrap to the
+    /// previous/next row, like Finder's icon view); up/down move a whole row and
+    /// stop at the edges. A list is one column; a strip of cards is one row
+    /// (`columns >= count`).
+    public static func target(from current: Int?, arrow: DockKeyboardNavigation.Arrow, count: Int, columns: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current, (0..<count).contains(current) else { return 0 }
+        let columns = max(1, columns)
+        switch arrow {
+        case .left: return max(0, current - 1)
+        case .right: return min(count - 1, current + 1)
+        case .up: return current - columns >= 0 ? current - columns : current
+        case .down:
+            if current + columns < count { return current + columns }
+            // A shorter last row: go to its last item when there is one below.
+            let lastRowStart = ((count - 1) / columns) * columns
+            return current < lastRowStart ? count - 1 : current
+        }
+    }
+}

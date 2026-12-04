@@ -34,6 +34,10 @@ public final class DockHostBridge: ObservableObject {
     /// Gives the keyboard back to the app that had it (Escape with nothing open).
     public var endKeyboardFocus: (() -> Void)?
 
+    /// Bumped by the host for an Escape no view handled (`DockPanel.cancelOperation`).
+    @Published public private(set) var cancelRequests = 0
+    public func requestCancel() { cancelRequests &+= 1 }
+
     public func focusFromKeyboard() { keyboardFocusRequests &+= 1 }
     public func keyboardFocusEnded() { keyboardFocusEnds &+= 1 }
 

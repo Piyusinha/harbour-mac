@@ -40,9 +40,11 @@ public struct WidgetStylePopover: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(contribution?.name ?? BuiltinWidget(rawValue: widget.kind)?.displayName ?? widget.kind)
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("Widget style").font(.caption).foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .combine)
 
             row("Size") {
                 Picker("Size", selection: sizeBinding(widget)) {
@@ -71,6 +73,8 @@ public struct WidgetStylePopover: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Default accent")
+                    .accessibilityAddTraits(widget.style.accent == nil ? .isSelected : [])
+                    .help("Default accent")
                     ColorSwatchRow(colors: SettingsSwatches.widgetAccents, selection: styleBinding(widget, \.accent), diameter: 18)
                 }
             }
@@ -111,12 +115,16 @@ public struct WidgetStylePopover: View {
         .padding(16)
     }
 
+    /// A labelled row; VoiceOver reads the control with the row's title
+    /// (the visible text is hidden so it isn't read twice).
     private func row<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         HStack {
-            Text(title).font(.system(size: 13))
+            Text(title).font(.system(size: 13)).accessibilityHidden(true)
             Spacer(minLength: 12)
             content()
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 
     // MARK: Bindings through DockStore/DockEditor

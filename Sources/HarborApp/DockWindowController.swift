@@ -72,6 +72,7 @@ final class DockWindowController: NSObject {
         bridge.presentGallery = { [weak self] in self?.onPresentGallery?() }
         bridge.requestKeyFocus = { [weak self] in self?.panel.makeKey() }
         bridge.endKeyboardFocus = { [weak self] in self?.endKeyboardFocus() }
+        panel.onCancel = { [weak self] in self?.bridge.requestCancel() }
 
         layoutPanel()
         observeStore()

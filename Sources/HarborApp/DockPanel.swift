@@ -40,4 +40,11 @@ final class DockPanel: NSPanel {
     // without activating the app (non-activating panel).
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Escape that no SwiftUI view handled (nothing focused yet, e.g. a pop-up
+    /// or edit mode opened with the mouse): the dock closes what's open.
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) {
+        if let onCancel { onCancel() } else { super.cancelOperation(sender) }
+    }
 }

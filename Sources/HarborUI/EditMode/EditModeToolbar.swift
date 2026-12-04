@@ -60,7 +60,7 @@ public struct EditModeToolbar: View {
             .fixedSize()
             .accessibilityLabel("Add an app, folder, stack or divider")
 
-            Picker("Rows", selection: store.bindRowMode) {
+            Picker("Dock rows", selection: store.bindRowMode) {
                 Image(systemName: "rectangle").accessibilityLabel("One row").tag(RowMode.one)
                 Image(systemName: "rectangle.split.1x2").accessibilityLabel("Two rows").tag(RowMode.two)
             }
@@ -74,10 +74,12 @@ public struct EditModeToolbar: View {
                     .disabled(!store.canUndo)
                     .keyboardShortcut("z", modifiers: [.command])
                     .accessibilityLabel("Undo")
+                    .help("Undo (⌘Z)")
                 Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .disabled(!store.canRedo)
                     .keyboardShortcut("z", modifiers: [.command, .shift])
                     .accessibilityLabel("Redo")
+                    .help("Redo (⇧⌘Z)")
             }
             .fixedSize()
 
@@ -123,6 +125,7 @@ public struct EditModeToolbar: View {
             Button("Done") { store.isEditing = false }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
+                .help("Finish editing (Return or Escape)")
         }
         .labelStyle(.titleAndIcon)
         .controlSize(.regular)

@@ -24,6 +24,15 @@ public struct DockRootView: View {
     @State private var measuredSize: CGSize = .zero
     @State private var floatingRegions: [CGRect] = []
     @FocusState private var focusedItem: UUID?
+    /// A folder/stack pop-up opened with the mouse made the panel key so its
+    /// arrow keys and Escape work; the keyboard goes back when it closes
+    /// (`returnKeyOnPopupClose`), unless it closed by opening something or by
+    /// a click elsewhere (those already move the keyboard).
+    @State private var popupHoldsKey = false
+    @State private var returnKeyOnPopupClose = false
+    /// Edit mode made the panel key, so ⌘Z/⇧⌘Z, Return (Done) and Escape work
+    /// without ⌃F3; leaving edit mode gives the keyboard back.
+    @State private var editingHoldsKey = false
     @ObservedObject private var systemAccessibility = SystemAccessibilitySettings.shared
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
@@ -191,9 +200,11 @@ public struct DockRootView: View {
         }
         .onChange(of: store.runningApps) { _, _ in settleLaunchBounces(rows: rows) }
         .onChange(of: size, initial: true) { _, s in measuredSize = s }
-        .onChange(of: store.isEditing) { _, editing in if !editing { model.close() } }
+        .onChange(of: store.isEditing) { _, editing in editingChanged(editing) }
+        .onChange(of: bridge.cancelRequests) { _, _ in handleEscape() }
         .onChange(of: model.popup != nil, initial: true) { _, open in bridge.hasOpenPopup = open }
-        .onChange(of: bridge.outsideClicks) { _, _ in model.close() }
+        .onChange(of: model.popup) { old, new in popupChanged(from: old, to: new) }
+        .onChange(of: bridge.outsideClicks) { _, _ in returnKeyOnPopupClose = false; model.close() }
         .onChange(of: bridge.keyboardFocusRequests) { _, _ in beginKeyboardFocus(rows: rows) }
         .onChange(of: bridge.keyboardFocusEnds) { _, _ in model.keyboardActive = false; focusedItem = nil }
         .onChange(of: bridge.pointerInside) { _, inside in
@@ -434,23 +445,28 @@ public struct DockRootView: View {
     }
 
     @ViewBuilder private func popupContent(_ popup: DockInteractionModel.Popup, entry: DockEntry) -> some View {
+        let keyboard = model.keyboardActive || popupHoldsKey
         switch popup {
         case .folder:
             if case .folder(let folder) = entry.item.content {
                 FolderPopup(folder: folder, material: appearance.material, runningApps: store.runningApps,
-                            onOpen: { app in model.close(); open(app, itemID: nil) },
-                            onRemoveApp: { app in removeFromFolder(app, folderID: entry.id) })
+                            onOpen: { app in closePopupOpeningSomething(); open(app, itemID: nil) },
+                            onRemoveApp: { app in removeFromFolder(app, folderID: entry.id) },
+                            keyboardFocus: keyboard, onClose: { model.close() })
             }
         case .stack:
             if case .stack(let stack) = entry.item.content {
                 StackPopup(stack: stack, material: appearance.material, provider: store.services.fileStacks,
-                           onOpenFile: { file in model.close(); store.services.appControl.openFile(file.path) },
-                           onOpenFolder: { model.close(); store.services.appControl.openFile((stack.path as NSString).expandingTildeInPath) },
-                           onReveal: { file in store.services.appControl.revealInFinder(file.path) })
+                           onOpenFile: { file in closePopupOpeningSomething(); store.services.appControl.openFile(file.path) },
+                           onOpenFolder: { closePopupOpeningSomething(); store.services.appControl.openFile((stack.path as NSString).expandingTildeInPath) },
+                           onReveal: { file in store.services.appControl.revealInFinder(file.path) },
+                           keyboardFocus: keyboard, onClose: { model.close() })
             }
         case .windows(_, let pid):
+            // Hover opens previews: they only take the keyboard when the dock already has it.
             WindowPreviewPopup(appName: entry.item.displayName, pid: pid, material: appearance.material,
-                               provider: store.services.windows, onDismiss: { model.close() })
+                               provider: store.services.windows, onDismiss: { model.close() },
+                               keyboardFocus: model.keyboardActive)
         case .widgetStyle:
             EmptyView() // shown with a native popover attached to the widget
         }
@@ -552,6 +568,53 @@ public struct DockRootView: View {
             return
         }
         model.schedulePreview(itemID: id, pid: running.processID, delay: behaviour.previewHoverDelay)
+    }
+
+    // MARK: Pop-up keyboard
+
+    /// Folder and stack pop-ups take the keyboard (the panel becomes key, the
+    /// frontmost app stays active) so arrows, Return and Escape work after a
+    /// click; closing gives it back. With ⌃F3 focus, closing returns focus to
+    /// the item that opened the pop-up.
+    private func popupChanged(from old: DockInteractionModel.Popup?, to new: DockInteractionModel.Popup?) {
+        switch new {
+        case .folder?, .stack?:
+            if !model.keyboardActive && !popupHoldsKey && !editingHoldsKey {
+                popupHoldsKey = true
+                returnKeyOnPopupClose = true
+                bridge.requestKeyFocus?()
+            }
+        case nil:
+            if model.keyboardActive, let old {
+                Task { @MainActor in focusedItem = old.itemID }
+            } else if popupHoldsKey && returnKeyOnPopupClose {
+                bridge.endKeyboardFocus?()
+            }
+            popupHoldsKey = false
+            returnKeyOnPopupClose = false
+        default:
+            break
+        }
+    }
+
+    private func editingChanged(_ editing: Bool) {
+        if editing {
+            if !model.keyboardActive && !editingHoldsKey {
+                editingHoldsKey = true
+                bridge.requestKeyFocus?()
+            }
+        } else {
+            model.close()
+            if editingHoldsKey && !model.keyboardActive { bridge.endKeyboardFocus?() }
+            editingHoldsKey = false
+        }
+    }
+
+    /// Closes the pop-up because one of its items is being opened: that app or
+    /// file takes the keyboard, so it isn't handed back to the previous app.
+    private func closePopupOpeningSomething() {
+        returnKeyOnPopupClose = false
+        model.close()
     }
 
     // MARK: Actions
@@ -950,13 +1013,18 @@ public struct DockRootView: View {
             focusedItem = next == focused.id ? DockKeyboardNavigation.target(from: focused.id, step: .previous, rows: ids) : next
             return .handled
         case .escape:
-            if model.popup != nil { model.close() }
-            else if store.isEditing { store.isEditing = false }
-            else { model.keyboardActive = false; focusedItem = nil; bridge.endKeyboardFocus?() }
+            handleEscape()
             return .handled
         default:
             return .ignored
         }
+    }
+
+    /// Escape closes a pop-up, then edit mode, then gives the keyboard back.
+    private func handleEscape() {
+        if model.popup != nil { model.close() }
+        else if store.isEditing { store.isEditing = false }
+        else if model.keyboardActive { model.keyboardActive = false; focusedItem = nil; bridge.endKeyboardFocus?() }
     }
 
     /// The item's index and its shelf's size, for keyboard/VoiceOver reordering.
