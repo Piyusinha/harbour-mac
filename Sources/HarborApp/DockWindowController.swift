@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Combine
 import HarborCore
+import HarborPlatform
 import HarborUI
 import HarborExtensionHost
 
@@ -25,6 +26,11 @@ final class DockWindowController: NSObject {
     private var autoHide: AutoHideController
     private var monitors: [Any] = []
     private var timer: Timer?
+    /// Interval of `timer` (nil = no timer). See `DockPointerPolling`.
+    private var timerInterval: TimeInterval?
+    private var userPresent = ActivityMonitor.shared.state.isUserPresent
+    private var activity: HarborSubscription?
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
     private var lastWindowCheck = Date.distantPast
     private var cachedFullScreen = false
@@ -65,6 +71,33 @@ final class DockWindowController: NSObject {
         observeStore()
         installMonitors()
         observeMenus()
+        observeActivity()
+        updatePointer()   // arms the timer / auto-hide state without waiting for a mouse event
+    }
+
+    /// Pauses the pointer timer while the user is away, and re-checks full screen
+    /// when it can change (Space switch, app activation) instead of polling for it.
+    private func observeActivity() {
+        SystemActivityObserver.shared.startIfNeeded()
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in
+            Task { @MainActor in
+                let present = ActivityMonitor.shared.state.isUserPresent   // latest, not captured
+                guard let self, self.userPresent != present else { return }
+                self.userPresent = present
+                self.lastWindowCheck = .distantPast
+                self.updatePointer()
+            }
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, DockPointerPolling.needsWindowChecks(self.store.behaviour.autoHide) else { return }
+                    self.lastWindowCheck = .distantPast
+                    self.evaluateAutoHide()
+                }
+            })
+        }
     }
 
     private func observeMenus() {
@@ -89,7 +122,11 @@ final class DockWindowController: NSObject {
     }
 
     func close() {
-        timer?.invalidate(); timer = nil
+        timer?.invalidate(); timer = nil; timerInterval = nil
+        activity = nil
+        workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        workspaceObservers.removeAll()
+        ActivityMonitor.shared.setDock(display.id, revealed: nil)
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors.removeAll()
         cancellables.removeAll()
@@ -161,13 +198,27 @@ final class DockWindowController: NSObject {
         if let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.bridge.reportOutsideClick() }
         }) { monitors.append(clicks) }
-        // Timed transitions (hide/reveal delays), periodic window checks, and a
-        // pointer re-check: once the panel accepts events, an inactive app gets
-        // neither global nor local mouse-moved events, so without polling the
-        // panel could stay opaque to clicks after the pointer leaves the dock.
-        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+        // The pointer timer is armed on demand by `rescheduleTimer()`.
+    }
+
+    /// Timed transitions (hide/reveal delays), overlap checks, and a pointer re-check
+    /// while the panel accepts events (an inactive app then gets neither global nor
+    /// local mouse-moved events, so without polling the panel could stay opaque to
+    /// clicks after the pointer leaves the dock). Everything else is event-driven:
+    /// an idle dock with nothing pending has no timer. It used to tick at 10 Hz per
+    /// display forever (600 wake-ups a minute each).
+    private func rescheduleTimer() {
+        let wanted = DockPointerPolling.interval(pointerInside: !panel.ignoresMouseEvents,
+                                                 transitionPending: autoHide.nextDeadline != nil,
+                                                 mode: store.behaviour.autoHide, userPresent: userPresent)
+        guard wanted != timerInterval else { return }
+        timer?.invalidate(); timer = nil
+        timerInterval = wanted
+        guard let wanted else { return }
+        let t = Timer(timeInterval: wanted, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePointer() }
         }
+        t.tolerance = PollPolicy.tolerance(for: wanted)
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -195,17 +246,26 @@ final class DockWindowController: NSObject {
         let p = NSEvent.mouseLocation
         let zone = DockGeometry.revealZone(screen: display.frame, position: store.behaviour.position, depth: 2).cgRect
         let now = Date()
-        if now.timeIntervalSince(lastWindowCheck) > 1 {
+        let mode = store.behaviour.autoHide
+        // Only the modes that care pay for window-server round trips (at most 1/s).
+        if !DockPointerPolling.needsWindowChecks(mode) {
+            cachedFullScreen = false; cachedOverlap = false
+        } else if now.timeIntervalSince(lastWindowCheck) > 1 {
             lastWindowCheck = now
             cachedFullScreen = WindowOcclusion.frontmostIsFullScreen(on: display.frame.cgRect)
-            cachedOverlap = store.behaviour.autoHide == .whenOverlapped
+            cachedOverlap = mode == .whenOverlapped
                 && WindowOcclusion.windowsOverlap(dockRect: dockScreenRect(), excludingPID: ProcessInfo.processInfo.processIdentifier)
         }
         let input = AutoHideInput(pointerOverDock: pointerInRegions(p), pointerAtEdge: zone.insetBy(dx: -1, dy: -1).contains(p),
                                   isFullScreen: cachedFullScreen, isOverlapped: cachedOverlap,
                                   isPinnedOpen: pinnedOpen || store.isEditing || menuTracking)
         let visible = autoHide.update(input, now: now)
-        if bridge.isRevealed != visible { bridge.isRevealed = visible }
+        if bridge.isRevealed != visible {
+            bridge.isRevealed = visible
+            // Widgets and pollers pause while every dock is hidden (change-only, cheap).
+            ActivityMonitor.shared.setDock(display.id, revealed: visible)
+        }
+        rescheduleTimer()
     }
 
     private func dockScreenRect() -> CGRect {

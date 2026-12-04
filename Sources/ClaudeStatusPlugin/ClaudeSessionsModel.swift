@@ -23,9 +23,9 @@ public final class ClaudeSessionsModel: ObservableObject {
 
     public init(clock: HarborClock = SystemClock()) {
         self.clock = clock
-        activity = ActivityMonitor.shared.subscribe { [weak self] s in
-            let visible = s.isDockOnScreen
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in
             Task { @MainActor in
+                let visible = ActivityMonitor.shared.state.isDockOnScreen   // latest, not captured
                 guard let self, self.isDockOnScreen != visible else { return }
                 self.isDockOnScreen = visible
             }

@@ -113,9 +113,11 @@ final class ScriptWidgetModel: ObservableObject {
         self.size = size; self.tone = tone
         visibleViews += 1
         if activity == nil {
-            activity = ActivityMonitor.shared.subscribe { [weak self] s in
-                let visible = s.isDockOnScreen
-                Task { @MainActor in self?.setDockOnScreen(visible) }
+            activity = ActivityMonitor.shared.subscribe { [weak self] _ in
+                Task { @MainActor in
+                    let visible = ActivityMonitor.shared.state.isDockOnScreen   // latest, not captured
+                    self?.setDockOnScreen(visible)
+                }
             }
         }
         updateTimer()

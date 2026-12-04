@@ -18,8 +18,13 @@ final class WidgetActivity: ObservableObject {
         let s = monitor.state
         isDockOnScreen = s.isDockOnScreen
         isUserPresent = s.isUserPresent
-        subscription = monitor.subscribe { [weak self] state in
-            DispatchQueue.main.async { self?.apply(state) }
+        // Hops to the main actor and applies the monitor's latest state (not the
+        // captured one), so out-of-order hops can't leave a stale value behind.
+        subscription = monitor.subscribe { [weak self, weak monitor] _ in
+            Task { @MainActor in
+                guard let monitor else { return }
+                self?.apply(monitor.state)
+            }
         }
     }
 

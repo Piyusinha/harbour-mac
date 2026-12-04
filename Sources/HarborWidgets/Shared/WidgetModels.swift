@@ -139,9 +139,11 @@ final class WeatherModel: ObservableObject {
         guard loop == nil, service != nil else { return }
         // Task.sleep doesn't advance while the Mac sleeps: refresh on return instead of
         // showing last night's forecast for up to 15 minutes. (The service caches 15 min.)
-        activity = ActivityMonitor.shared.subscribe { [weak self] s in
-            let present = s.isUserPresent
-            Task { @MainActor in self?.userPresenceChanged(present) }
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in
+            Task { @MainActor in
+                let present = ActivityMonitor.shared.state.isUserPresent   // latest, not captured
+                self?.userPresenceChanged(present)
+            }
         }
         loop = Task { [weak self] in
             while !Task.isCancelled {
@@ -267,9 +269,11 @@ final class FocusTimerModel: ObservableObject {
         now = clock.now
         _ = timer.tick(now: now) // catch up on phases that ended while Harbor was closed
         updateTicker()
-        activity = ActivityMonitor.shared.subscribe { [weak self] s in
-            let visible = s.isDockOnScreen
-            Task { @MainActor in self?.setDockOnScreen(visible) }
+        activity = ActivityMonitor.shared.subscribe { [weak self] _ in
+            Task { @MainActor in
+                let visible = ActivityMonitor.shared.state.isDockOnScreen   // latest, not captured
+                self?.setDockOnScreen(visible)
+            }
         }
     }
 
@@ -388,9 +392,11 @@ final class PetModel: ObservableObject {
     func appear() {
         visibleCount += 1
         if activity == nil {
-            activity = ActivityMonitor.shared.subscribe { [weak self] s in
-                let visible = s.isDockOnScreen
-                Task { @MainActor in self?.setDockOnScreen(visible) }
+            activity = ActivityMonitor.shared.subscribe { [weak self] _ in
+                Task { @MainActor in
+                    let visible = ActivityMonitor.shared.state.isDockOnScreen   // latest, not captured
+                    self?.setDockOnScreen(visible)
+                }
             }
         }
         updateTicker()
