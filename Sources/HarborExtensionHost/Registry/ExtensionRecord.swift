@@ -53,9 +53,11 @@ public struct WidgetCatalogEntry: Identifiable, Hashable {
 
     public var id: String { extensionID + "/" + contribution.kind }
 
-    /// A ready-to-insert dock item for this widget.
+    /// A ready-to-insert dock item for this widget. A size the widget doesn't
+    /// list falls back to the nearest one it does.
     public func makeItem(size: WidgetSize? = nil) -> DockItem {
-        DockItem(content: .widget(WidgetInstance(extensionID: extensionID, kind: contribution.kind, size: size ?? contribution.defaultSize)))
+        let resolved = size.map { contribution.nearestSupportedSize(to: $0) } ?? contribution.defaultSize
+        return DockItem(content: .widget(WidgetInstance(extensionID: extensionID, kind: contribution.kind, size: resolved)))
     }
 }
 

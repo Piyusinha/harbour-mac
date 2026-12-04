@@ -45,7 +45,30 @@ public struct DockItemContribution: Codable, Hashable, Sendable {
 
 /// A user-configurable setting declared by an extension; Harbor renders a form.
 public struct ConfigField: Codable, Hashable, Sendable {
-    public enum FieldType: String, Codable, Sendable { case text, number, toggle, choice, color, path, secret }
+    public enum FieldType: String, Codable, Sendable {
+        case text, number, toggle, choice, color, path, secret
+
+        /// Accepts the canonical names plus common aliases (`int`, `bool`, `string`, …).
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            let raw = try c.decode(String.self)
+            guard let t = FieldType(manifestName: raw) else {
+                throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unknown setting type '\(raw)'")
+            }
+            self = t
+        }
+
+        public init?(manifestName: String) {
+            switch manifestName.lowercased() {
+            case "int", "integer", "double", "float", "number": self = .number
+            case "bool", "boolean", "toggle": self = .toggle
+            case "string", "text": self = .text
+            default:
+                guard let t = FieldType(rawValue: manifestName) else { return nil }
+                self = t
+            }
+        }
+    }
     public var key: String
     public var label: String
     public var type: FieldType
@@ -89,20 +112,26 @@ public struct ExtensionManifest: Codable, Hashable, Identifiable, Sendable {
     public var widgets: [WidgetContribution]
     public var dockItems: [DockItemContribution]
     public var settings: [ConfigField]
+    /// What the extension adds to the dock (gallery label). Optional; see `galleryKind`.
+    public var kind: ExtensionKind?
 
     public init(id: String, name: String, version: SemanticVersion, author: String? = nil, summary: String? = nil, homepage: String? = nil,
                 symbolName: String? = nil, runtime: ExtensionRuntime, entry: String? = nil, minimumHarborVersion: SemanticVersion? = nil,
-                permissions: [ExtensionPermission] = [], widgets: [WidgetContribution] = [], dockItems: [DockItemContribution] = [], settings: [ConfigField] = []) {
+                permissions: [ExtensionPermission] = [], widgets: [WidgetContribution] = [], dockItems: [DockItemContribution] = [], settings: [ConfigField] = [], kind: ExtensionKind? = nil) {
         self.id = id; self.name = name; self.version = version; self.author = author; self.summary = summary
         self.homepage = homepage; self.symbolName = symbolName; self.runtime = runtime; self.entry = entry
         self.minimumHarborVersion = minimumHarborVersion; self.permissions = permissions
-        self.widgets = widgets; self.dockItems = dockItems; self.settings = settings
+        self.widgets = widgets; self.dockItems = dockItems; self.settings = settings; self.kind = kind
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, version, author, summary = "description", homepage, symbolName = "icon", runtime, entry
-        case minimumHarborVersion = "minHarborVersion", permissions, widgets, dockItems, settings
+        case minimumHarborVersion = "minHarborVersion", permissions, widgets, dockItems, settings, kind
     }
+
+    /// Short forms accepted when decoding (see Docs/EXTENSIONS.md, "Short form").
+    private enum ShorthandKeys: String, CodingKey { case minHarbor, sizes, refresh, defaultSize }
+    private struct RefreshSpec: Decodable { var every: Double? }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -113,13 +142,27 @@ public struct ExtensionManifest: Codable, Hashable, Identifiable, Sendable {
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
         homepage = try c.decodeIfPresent(String.self, forKey: .homepage)
         symbolName = try c.decodeIfPresent(String.self, forKey: .symbolName)
-        runtime = try c.decode(ExtensionRuntime.self, forKey: .runtime)
         entry = try c.decodeIfPresent(String.self, forKey: .entry)
+        runtime = try c.decodeIfPresent(ExtensionRuntime.self, forKey: .runtime) ?? .inferred(fromEntry: entry)
+        let short = try decoder.container(keyedBy: ShorthandKeys.self)
         minimumHarborVersion = try c.decodeIfPresent(SemanticVersion.self, forKey: .minimumHarborVersion)
+            ?? short.decodeIfPresent(SemanticVersion.self, forKey: .minHarbor)
         permissions = try c.decodeIfPresent([ExtensionPermission].self, forKey: .permissions) ?? []
-        widgets = try c.decodeIfPresent([WidgetContribution].self, forKey: .widgets) ?? []
         dockItems = try c.decodeIfPresent([DockItemContribution].self, forKey: .dockItems) ?? []
         settings = try c.decodeIfPresent([ConfigField].self, forKey: .settings) ?? []
+        kind = try c.decodeIfPresent(ExtensionKind.self, forKey: .kind)
+        if let list = try c.decodeIfPresent([WidgetContribution].self, forKey: .widgets) {
+            widgets = list
+        } else if let sizes = try short.decodeIfPresent([WidgetSize].self, forKey: .sizes) {
+            // Short form: top-level "sizes" (+ "refresh": {"every": s}) describes one widget, kind "main".
+            let refresh = try short.decodeIfPresent(RefreshSpec.self, forKey: .refresh)?.every
+            let preferred = try short.decodeIfPresent(WidgetSize.self, forKey: .defaultSize)
+            let fallback = sizes.first ?? .small
+            widgets = [WidgetContribution(kind: "main", name: name, sizes: sizes,
+                                          defaultSize: preferred ?? fallback, refreshInterval: refresh)]
+        } else {
+            widgets = []
+        }
     }
 
     public static func decode(from data: Data) throws -> ExtensionManifest {

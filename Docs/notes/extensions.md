@@ -112,7 +112,7 @@ SDK board (manifest, protocol, sizes, lifecycle, developer mode):
 | S5 | setting `"type": "int"` | only `number` | fixed: aliases `int`, `integer`, `double` → number, `bool`/`boolean` → toggle, `string` → text |
 | S6 | protocol `init(context:)`, `load() async throws -> TileState`, `tile(size:state:)` | `activate` + `makeWidgetView` + `.widgetPhase` | partly: kept the existing API (used by built-ins), added `TileSize`/`TileState` aliases and `WidgetLoader`, a view that runs an async load and reports placeholder → loading → ready/empty/error itself |
 | S7 | `onTap`, `onDrop(urls)` | dock items have `performDockItemAction`; no drop hook | left: drops are routed by the dock (outside this module) |
-| S8 | Sizes S/M/L = 1/2/3 cells, radius 25 % of height; "unsupported sizes fall back to the nearest one the manifest lists" | metrics match; no fallback helper | fixed: `WidgetContribution.nearestSupportedSize(to:)`, used when the registry builds a `WidgetContext` |
+| S8 | Sizes S/M/L = 1/2/3 cells, radius 25 % of height; "unsupported sizes fall back to the nearest one the manifest lists" | metrics match; no fallback helper | fixed: `WidgetContribution.nearestSupportedSize(to:)`, applied by `WidgetCatalogEntry.makeItem(size:)`; resizing in edit mode (dock UI, outside this module) should use it too |
 | S9 | Placeholder = host-drawn skeleton (square + three bars) | redacted content + shimmer | fixed: skeleton for the `.placeholder` phase (gallery previews still use redaction) |
 | S10 | Loading = spinner + "Loading …" text, content hidden | content dimmed to 55 % + spinner | fixed |
 | S11 | Empty = grey icon left of the message | icon above message | fixed for M/L (S stays stacked: no room) |
@@ -120,3 +120,8 @@ SDK board (manifest, protocol, sizes, lifecycle, developer mode):
 | S13 | Developer mode label "Reload extensions when files change"; dev tiles carry a blue DEV tag | longer label, no tag | fixed (tag on folder extensions while developer mode is on) |
 | S14 | Reload toast "Reloaded X in 0.9 s", DEV tag opens a log panel, `harbor dev` CLI, keep last good build | none | left: needs dock overlay/CLI work outside this module; native bundles can't be swapped without restart |
 | S15 | Folder `~/Library/Harbor/Extensions/*.harborext` built with `swift build` | `~/Library/Application Support/Harbor/Extensions/<folder>`; native = prebuilt `.bundle` | left: documented the difference in EXTENSIONS.md |
+| S16 | (found while testing) SwiftBar `----` (second-level submenu) lines were not flattened | — | fixed in `ScriptOutputParser` |
+| S17 | (found while testing) script output cut at 64 KB mid-character fell back to Latin-1 for the whole text | — | fixed: `ScriptOutputParser.decodeText` trims a split UTF-8 tail first |
+
+Also noticed: on Linux Foundation `JSONSerialization` turns JSON booleans into numbers, so a script printing
+`"title": true` shows "1" there and "true" on macOS (`JSONValue(any:)`); harmless, not covered by tests.

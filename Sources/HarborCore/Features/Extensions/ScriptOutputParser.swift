@@ -61,11 +61,18 @@ public enum ScriptOutputParser {
     public static let maxBytes = 64 * 1024
 
     public static func parse(_ data: Data) throws -> ScriptWidgetOutput {
-        let slice = data.prefix(maxBytes)
-        guard let text = String(data: slice, encoding: .utf8) ?? String(data: slice, encoding: .isoLatin1) else {
-            throw ScriptOutputError.emptyOutput
+        return try parse(decodeText(data.prefix(maxBytes)))
+    }
+
+    /// UTF-8 first. Truncating at `maxBytes` can split a multi-byte character, so
+    /// up to three trailing bytes are dropped before giving up on UTF-8; then
+    /// Latin-1, then a lossy UTF-8 decode (never fails).
+    static func decodeText(_ slice: Data) -> String {
+        for drop in 0...min(3, slice.count) {
+            if let s = String(data: slice.dropLast(drop), encoding: .utf8) { return s }
         }
-        return try parse(text)
+        if let s = String(data: slice, encoding: .isoLatin1) { return s }
+        return String(decoding: slice, as: UTF8.self)
     }
 
     public static func parse(_ text: String) throws -> ScriptWidgetOutput {
@@ -136,8 +143,9 @@ public enum ScriptOutputParser {
             if line.isEmpty { continue }
             if line == "---" { inBody = true; continue }
             var content = line
-            // Flatten submenu markers ("--", "----") used by SwiftBar.
-            while content.hasPrefix("--") && !content.hasPrefix("---") { content = String(content.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
+            // Flatten submenu markers ("--", "----", …) used by SwiftBar. The bare
+            // "---" separator was handled above, so every leading "--" pair is a level.
+            while content.hasPrefix("--") { content = String(content.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
             let parsed = splitParams(content)
             if inBody { body.append(parsed) } else { header.append(parsed) }
         }
