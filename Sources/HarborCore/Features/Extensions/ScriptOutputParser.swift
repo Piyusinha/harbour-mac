@@ -1,0 +1,208 @@
+import Foundation
+
+/// What a script extension printed, normalised into a single model that the
+/// host renders with declarative templates.
+///
+/// Scripts may print either
+/// - **JSON** (an object):
+///   `{"title": "42", "subtitle": "stars", "value": "1.2k", "progress": 0.4,
+///     "symbol": "star.fill", "color": "#FFD60A", "badge": "3", "href": "https://…",
+///     "items": [{"title": "repo", "value": "12", "symbol": "book", "progress": 0.2}]}`
+/// - **SwiftBar-style text**: header lines, then `---`, then body lines. Each line
+///   may carry `| key=value` parameters (`sfimage`, `color`, `href`, `progress`,
+///   `value`, `badge`). The first header line is the title, the second the subtitle.
+///   Body lines become `items`; nested `--` lines are flattened. (Format popularised by
+///   BitBar/SwiftBar, MIT — this is an independent implementation.)
+public struct ScriptWidgetOutput: Hashable, Codable, Sendable {
+    public struct Item: Hashable, Codable, Sendable {
+        public var title: String
+        public var value: String?
+        public var symbol: String?
+        public var color: RGBAColor?
+        public var progress: Double?
+        public var href: String?
+        public init(title: String, value: String? = nil, symbol: String? = nil, color: RGBAColor? = nil, progress: Double? = nil, href: String? = nil) {
+            self.title = title; self.value = value; self.symbol = symbol; self.color = color; self.progress = progress; self.href = href
+        }
+    }
+
+    public var title: String
+    public var subtitle: String?
+    public var value: String?
+    /// 0...1
+    public var progress: Double?
+    public var symbol: String?
+    public var color: RGBAColor?
+    public var badge: String?
+    public var href: String?
+    public var items: [Item]
+    /// Optional message when there is nothing to show (renders the empty phase).
+    public var empty: String?
+    /// Optional error message to show (renders the error phase).
+    public var error: String?
+
+    public init(title: String = "", subtitle: String? = nil, value: String? = nil, progress: Double? = nil, symbol: String? = nil,
+                color: RGBAColor? = nil, badge: String? = nil, href: String? = nil, items: [Item] = [], empty: String? = nil, error: String? = nil) {
+        self.title = title; self.subtitle = subtitle; self.value = value; self.progress = progress; self.symbol = symbol
+        self.color = color; self.badge = badge; self.href = href; self.items = items; self.empty = empty; self.error = error
+    }
+
+    /// True when there is nothing meaningful to draw.
+    public var isEmpty: Bool { title.isEmpty && value == nil && progress == nil && items.isEmpty && symbol == nil }
+}
+
+public enum ScriptOutputError: Error, Equatable, Sendable {
+    case emptyOutput
+    case invalidJSON(String)
+}
+
+public enum ScriptOutputParser {
+    /// Maximum output we look at; anything longer is truncated (protects the UI).
+    public static let maxBytes = 64 * 1024
+
+    public static func parse(_ data: Data) throws -> ScriptWidgetOutput {
+        let slice = data.prefix(maxBytes)
+        guard let text = String(data: slice, encoding: .utf8) ?? String(data: slice, encoding: .isoLatin1) else {
+            throw ScriptOutputError.emptyOutput
+        }
+        return try parse(text)
+    }
+
+    public static func parse(_ text: String) throws -> ScriptWidgetOutput {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ScriptOutputError.emptyOutput }
+        if trimmed.hasPrefix("{") { return try parseJSON(trimmed) }
+        return parseText(trimmed)
+    }
+
+    // MARK: JSON
+
+    static func parseJSON(_ text: String) throws -> ScriptWidgetOutput {
+        let obj: Any
+        do { obj = try JSONSerialization.jsonObject(with: Data(text.utf8)) }
+        catch { throw ScriptOutputError.invalidJSON(String(describing: error)) }
+        guard let dict = obj as? [String: Any] else { throw ScriptOutputError.invalidJSON("top level must be an object") }
+        let v = JSONValue(any: dict)
+        var out = ScriptWidgetOutput()
+        out.title = string(v["title"]) ?? ""
+        out.subtitle = string(v["subtitle"])
+        out.value = string(v["value"])
+        out.progress = number(v["progress"]).map { $0.clamped(to: 0...1) }
+        out.symbol = string(v["symbol"]) ?? string(v["sfimage"])
+        out.color = string(v["color"]).flatMap { RGBAColor(hex: $0) }
+        out.badge = string(v["badge"])
+        out.href = string(v["href"])
+        out.empty = string(v["empty"])
+        out.error = string(v["error"])
+        out.items = (v["items"]?.arrayValue ?? []).prefix(50).compactMap { item -> ScriptWidgetOutput.Item? in
+            if let s = item.stringValue { return .init(title: s) }
+            guard item.objectValue != nil else { return nil }
+            return .init(title: string(item["title"]) ?? "",
+                         value: string(item["value"]),
+                         symbol: string(item["symbol"]) ?? string(item["sfimage"]),
+                         color: string(item["color"]).flatMap { RGBAColor(hex: $0) },
+                         progress: number(item["progress"]).map { $0.clamped(to: 0...1) },
+                         href: string(item["href"]))
+        }
+        return out
+    }
+
+    /// Accepts strings and numbers (numbers are formatted without a trailing ".0").
+    private static func string(_ v: JSONValue?) -> String? {
+        switch v {
+        case .string(let s)?: return s
+        case .number(let n)?: return n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+        case .bool(let b)?: return b ? "true" : "false"
+        default: return nil
+        }
+    }
+
+    private static func number(_ v: JSONValue?) -> Double? {
+        switch v {
+        case .number(let n)?: return n
+        case .string(let s)?: return parseNumber(s)
+        default: return nil
+        }
+    }
+
+    // MARK: SwiftBar-style text
+
+    static func parseText(_ text: String) -> ScriptWidgetOutput {
+        var header: [(String, [String: String])] = []
+        var body: [(String, [String: String])] = []
+        var inBody = false
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            if line == "---" { inBody = true; continue }
+            var content = line
+            // Flatten submenu markers ("--", "----") used by SwiftBar.
+            while content.hasPrefix("--") && !content.hasPrefix("---") { content = String(content.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
+            let parsed = splitParams(content)
+            if inBody { body.append(parsed) } else { header.append(parsed) }
+        }
+        var out = ScriptWidgetOutput()
+        if let first = header.first {
+            out.title = first.0
+            out.symbol = first.1["sfimage"] ?? first.1["symbol"]
+            out.color = first.1["color"].flatMap { RGBAColor(hex: $0) }
+            out.href = first.1["href"]
+            out.value = first.1["value"]
+            out.badge = first.1["badge"]
+            out.progress = first.1["progress"].flatMap(parseNumber).map { $0.clamped(to: 0...1) }
+        }
+        if header.count > 1 { out.subtitle = header[1].0 }
+        out.items = body.prefix(50).map { title, p in
+            .init(title: title, value: p["value"], symbol: p["sfimage"] ?? p["symbol"], color: p["color"].flatMap { RGBAColor(hex: $0) },
+                  progress: p["progress"].flatMap(parseNumber).map { $0.clamped(to: 0...1) }, href: p["href"])
+        }
+        return out
+    }
+
+    /// Splits `Title | key=value key2="quoted value"` into title and lower-cased params.
+    public static func splitParams(_ line: String) -> (String, [String: String]) {
+        guard let bar = line.range(of: "|") else { return (line, [:]) }
+        let title = line[..<bar.lowerBound].trimmingCharacters(in: .whitespaces)
+        return (title, parseParams(String(line[bar.upperBound...])))
+    }
+
+    public static func parseParams(_ s: String) -> [String: String] {
+        var params: [String: String] = [:]
+        let chars = Array(s)
+        var i = 0
+        func skipSpace() { while i < chars.count, chars[i] == " " || chars[i] == "\t" { i += 1 } }
+        while i < chars.count {
+            skipSpace()
+            guard i < chars.count else { break }
+            let keyStart = i
+            while i < chars.count, chars[i] != "=", chars[i] != " " { i += 1 }
+            guard i < chars.count, chars[i] == "=" else {
+                // A bare word without "=": skip it.
+                while i < chars.count, chars[i] != " " { i += 1 }
+                continue
+            }
+            let key = String(chars[keyStart..<i]).lowercased()
+            i += 1
+            var value = ""
+            if i < chars.count, chars[i] == "\"" || chars[i] == "'" {
+                let q = chars[i]; i += 1
+                while i < chars.count {
+                    if chars[i] == "\\", i + 1 < chars.count { value.append(chars[i + 1]); i += 2; continue }
+                    if chars[i] == q { i += 1; break }
+                    value.append(chars[i]); i += 1
+                }
+            } else {
+                while i < chars.count, chars[i] != " ", chars[i] != "\t" { value.append(chars[i]); i += 1 }
+            }
+            if !key.isEmpty { params[key] = value }
+        }
+        return params
+    }
+
+    /// Parses "0.4", "40%", " 1 ".
+    static func parseNumber(_ s: String) -> Double? {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasSuffix("%"), let n = Double(t.dropLast()) { return n / 100 }
+        return Double(t)
+    }
+}
