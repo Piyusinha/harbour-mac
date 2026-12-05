@@ -42,7 +42,15 @@ private struct WidgetRenderInfoKey: EnvironmentKey {
     static let defaultValue = WidgetRenderInfo.preview
 }
 
+private struct TopperScaleKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
+
 public extension EnvironmentValues {
+    /// For `makeTileTopper` views: dock icon size ÷ 46 pt (the size toppers are designed at).
+    var harborTopperScale: CGFloat {
+        get { self[TopperScaleKey.self] }
+        set { self[TopperScaleKey.self] = newValue }
+    }
+
     var harborWidget: WidgetRenderInfo {
         get { self[WidgetRenderInfoKey.self] }
         set { self[WidgetRenderInfoKey.self] = newValue }

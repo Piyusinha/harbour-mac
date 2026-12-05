@@ -36,6 +36,13 @@ public protocol HarborExtension: AnyObject {
     /// Optional settings UI. If nil, Harbor renders a form from `manifest.settings`.
     func makeSettingsView(context: ExtensionContext) -> AnyView?
 
+    /// Optional small view (a mascot, a flag) the dock draws sitting on its top
+    /// edge, centred over your widget's tile, outside the tile so it isn't clipped.
+    /// Your view's bottom edge rests on the dock's edge; offset it down to let parts
+    /// hang over the glass. Read `\.harborTopperScale` to size it with the icons.
+    /// It never takes clicks. Return an empty view when there's nothing to show.
+    func makeTileTopper(kind: String, context: DockItemContext) -> AnyView?
+
     /// A widget or dock item of yours was activated: clicked (where your view doesn't
     /// handle the click itself), or Return / VoiceOver on the focused tile.
     /// `context.widget` is nil for dock items. Default: dock items call
@@ -58,6 +65,7 @@ public extension HarborExtension {
     func makeDockItemPanel(kind: String, context: DockItemContext) -> AnyView? { nil }
     func makeHoverCard(kind: String, context: DockItemContext) -> AnyView? { nil }
     func makeSettingsView(context: ExtensionContext) -> AnyView? { nil }
+    func makeTileTopper(kind: String, context: DockItemContext) -> AnyView? { nil }
     func handleTap(kind: String, context: InteractionContext) {
         guard context.widget == nil else { return }
         performDockItemAction(kind: kind, context: DockItemContext(itemID: context.itemID, extensionContext: context.extensionContext))

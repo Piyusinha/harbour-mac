@@ -11,11 +11,11 @@ import HarborSDK
 /// Claude Code hooks pipe their JSON input to `harbor-hook.sh`, which writes it
 /// to a Unix socket Harbor listens on. Events are folded into per-session state
 /// (working / needs you / done) and shown in a widget (S/M/L) and an icon-sized
-/// dock item with a badge. Off by default; enabling it asks for permission.
+/// dock item with a badge. Off by default: add it from Discover, which asks for permission.
 @MainActor
 public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaults {
-    /// On by default: nothing happens until an agent is connected (its hooks installed).
-    public var isEnabledByDefault: Bool { true }
+    /// Opt-in: offered in Settings › Extensions › Discover until you add it.
+    public var isEnabledByDefault: Bool { false }
 
     public static let extensionID = "harbor.claude-status"
     public static let widgetKind = "sessions"

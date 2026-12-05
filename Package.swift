@@ -9,6 +9,7 @@
 //                  ├─ ClaudeStatusPlugin ──┘
 //                  └─ HarborPlatform ── HarborCore
 //   ClaudeStatusPlugin ── HarborSDK
+//   HarborDictationPlugin ── HarborSDK (registered by HarborApp only)
 //   HarborCLI (executable `harbor-cli`, the extension developer tool) ── HarborCore
 //
 // HarborCore is Foundation-only and is built and unit-tested on Linux in CI-less
@@ -31,7 +32,7 @@ let package = Package(
         .library(name: "HarborSDK", targets: ["HarborSDK"]),
         // Every module, for the XcodeGen app target (project.yml) that compiles HarborApp itself.
         .library(name: "HarborKit", targets: ["HarborCore", "HarborSDK", "HarborPlatform", "HarborDesign", "HarborWidgets",
-                                              "HarborExtensionHost", "ClaudeStatusPlugin", "HarborUI"]),
+                                              "HarborExtensionHost", "ClaudeStatusPlugin", "HarborDictationPlugin", "HarborUI"]),
     ],
     targets: [
         .target(name: "HarborCore"),
@@ -58,13 +59,26 @@ let package = Package(
             linkerSettings: [.linkedFramework("WebKit")]
         ),
         .target(name: "ClaudeStatusPlugin", dependencies: ["HarborCore", "HarborSDK", "HarborDesign"]),
+        // Opt-in Dictation extension. Its recorder, shortcut and paste code is adapted
+        // from Speak (AGPL-3.0); see THIRD_PARTY_NOTICES.md.
+        .target(
+            name: "HarborDictationPlugin",
+            dependencies: ["HarborCore", "HarborSDK"],
+            linkerSettings: [
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("Speech"),
+                .linkedFramework("ApplicationServices"),
+            ]
+        ),
         .target(
             name: "HarborUI",
             dependencies: ["HarborCore", "HarborSDK", "HarborPlatform", "HarborDesign", "HarborWidgets", "HarborExtensionHost", "ClaudeStatusPlugin"]
         ),
         .executableTarget(
             name: "HarborApp",
-            dependencies: ["HarborCore", "HarborSDK", "HarborPlatform", "HarborDesign", "HarborWidgets", "HarborExtensionHost", "HarborUI", "ClaudeStatusPlugin"],
+            dependencies: ["HarborCore", "HarborSDK", "HarborPlatform", "HarborDesign", "HarborWidgets", "HarborExtensionHost", "HarborUI", "ClaudeStatusPlugin", "HarborDictationPlugin"],
             exclude: ["Info.plist", "Harbor.entitlements"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-export_dynamic"])]
         ),

@@ -51,6 +51,7 @@ public struct WidgetContainer<Content: View>: View {
 
     @State private var phase: WidgetPhase = .ready
     @State private var marginsDisabled = false
+    @State private var backgroundHidden = false
     @State private var badge: String?
 
     /// - Parameter isDevelopment: draws the blue DEV tag used for folder extensions in developer mode.
@@ -68,7 +69,9 @@ public struct WidgetContainer<Content: View>: View {
 
     public var body: some View {
         ZStack {
-            WidgetToneBackground(tone: render.tone, accent: render.accent, cornerRadius: radius)
+            if !backgroundHidden || !showsContent {
+                WidgetToneBackground(tone: render.tone, accent: render.accent, cornerRadius: radius)
+            }
             styledContent
             phaseOverlay
         }
@@ -90,6 +93,7 @@ public struct WidgetContainer<Content: View>: View {
             .accessibilityHidden(!showsContent)
             .onPreferenceChange(WidgetPhasePreferenceKey.self) { phase = $0 }
             .onPreferenceChange(WidgetContentMarginsDisabledKey.self) { marginsDisabled = $0 }
+            .onPreferenceChange(WidgetBackgroundHiddenKey.self) { backgroundHidden = $0 }
             .onPreferenceChange(WidgetBadgePreferenceKey.self) { badge = $0 }
     }
 

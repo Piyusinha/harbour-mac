@@ -217,6 +217,7 @@ public struct DockRootView: View {
                 }
             }
 
+            topperLayer(layout: layout, rows: rows, metrics: metrics)
             tooltip(layout: layout, rows: rows)
             popupLayer(layout: layout, rows: rows)
             editToolbar(layout: layout)
@@ -280,7 +281,9 @@ public struct DockRootView: View {
         }
     }
 
-    private var pinnedOpen: Bool { store.isEditing || model.isPinnedOpen }
+    /// A transient widget (Dictation listening) keeps an auto-hiding dock shown,
+    /// so the microphone is never live without the dock saying so.
+    private var pinnedOpen: Bool { store.isEditing || model.isPinnedOpen || !store.transientWidgets.isEmpty }
 
     private func regions(layout: DockSceneLayout) -> [CGRect] {
         let hovering = model.pointer != nil
@@ -526,6 +529,27 @@ public struct DockRootView: View {
                 .accessibilityHidden(true)
                 // Canvas: the label fades in 80 ms after the pointer settles.
                 .transition(.opacity.animation(reduceMotion ? nil : DesignTokens.Motion.label))
+            }
+        }
+    }
+
+    // MARK: Tile toppers
+
+    /// Extension views sitting on the dock's top edge over their widget (Dictation's
+    /// buddy). Bottom dock only, never while editing, and they take no clicks.
+    @ViewBuilder private func topperLayer(layout: DockSceneLayout, rows: [[DockEntry]], metrics: DockGeometry.Metrics) -> some View {
+        if position == .bottom, !store.isEditing {
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                ForEach(Array(row.enumerated()), id: \.element.id) { i, entry in
+                    if case .widget = entry.item.content, layout.items.indices.contains(r), layout.items[r].indices.contains(i),
+                       let topper = registry.tileTopper(for: entry.item) {
+                        anchored(at: CGPoint(x: CGFloat(layout.items[r][i].midX), y: CGFloat(layout.body.minY)), alignment: .bottom) {
+                            topper.environment(\.harborTopperScale, CGFloat(metrics.iconSize / 46))
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
             }
         }
     }
@@ -967,6 +991,9 @@ public struct DockRootView: View {
                 }
             }
             .disabled(!store.trashFull)
+        case .widget where entry.isTransient:
+            // Shown for a while by its extension: nothing to resize, edit or remove.
+            Text(registry.displayName(for: entry.item))
         case .widget(let w):
             Text(registry.displayName(for: entry.item))
             Menu("Size") {

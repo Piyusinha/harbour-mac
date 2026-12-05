@@ -114,6 +114,7 @@ extension ExtensionPermission {
         case .localSocket: return "Receives events from tools on this Mac through a private socket."
         case .accessibility: return "Can see, activate, hide and quit apps and windows."
         case .screenRecording: return "Can capture images of windows."
+        case .microphone: return "Hears you only while the shortcut is on, and turns speech into text on this Mac."
         }
     }
 }

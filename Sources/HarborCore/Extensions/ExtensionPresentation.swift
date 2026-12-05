@@ -161,7 +161,7 @@ public extension ExtensionPermission {
         case .accessibility, .automation: return RGBAColor(hex: "#5E5CE6") ?? .systemBlue
         case .network, .localSocket, .systemStats: return RGBAColor(hex: "#30D158") ?? .systemBlue
         case .fileRead, .runScript: return RGBAColor(hex: "#FF9F0A") ?? .systemBlue
-        case .screenRecording, .mediaControl: return RGBAColor(hex: "#FF375F") ?? .systemBlue
+        case .screenRecording, .mediaControl, .microphone: return RGBAColor(hex: "#FF375F") ?? .systemBlue
         case .notifications: return RGBAColor(hex: "#FF3B30") ?? .systemBlue
         }
     }

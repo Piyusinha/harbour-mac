@@ -17,7 +17,7 @@ a dock that shows the apps you actually use, and a home for your AI coding agent
 ![Notarized](https://img.shields.io/badge/notarized-Apple-34C759?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/SwiftUI-AppKit-0A84FF)
-![Tests](https://img.shields.io/badge/tests-493%20passing-34C759)
+![Tests](https://img.shields.io/badge/tests-502%20passing-34C759)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 </div>
@@ -35,6 +35,7 @@ Mac, keeps it tidy, and adds widgets and your coding agents to the same glass sl
 | 🗂 **Live overflow stack** | A few extra open apps get icons; the rest go into one stack whose icon is a live pile of the apps inside. Click for an Apple-style fan. |
 | 🪄 **Widgets that open on hover** | Time & weather, music, system stats, focus timer and more rest at icon size and spring open when you hover them. |
 | 🤖 **AI coding agents** | Claude Code and Codex sessions as animated pixel characters. Approve commands, answer Claude's questions and see token usage and limits, right from the dock. |
+| 🎙 **Dictation** | Press fn ⇧, talk, press it again: your words are typed into the app you're in. A widget appears in the dock while it listens. Speech is recognised on your Mac. |
 | 🎵 **Music from anywhere** | Spotify, Apple Music, YouTube Music, or music in Chrome and Safari: artwork, scrolling title, shuffle, seek. Click to jump to the playing tab. |
 | 🪟 **Window previews** | Hover an app for live window thumbnails, Stage Manager included. |
 
@@ -42,7 +43,7 @@ Mac, keeps it tidy, and adds widgets and your coding agents to the same glass sl
 
 ## Download and install
 
-1. Download **Harbor-1.0.0.dmg** from the [latest release](https://github.com/Piyusinha/harbour-mac/releases/latest).
+1. Download **Harbor-1.1.0.dmg** from the [latest release](https://github.com/Piyusinha/harbour-mac/releases/latest).
 2. Open it and drag **Harbor** to **Applications**.
 3. Open Harbor. A short setup lets you pick a look, grant permissions and hide the macOS Dock.
 
@@ -58,8 +59,8 @@ watchdog restores it if Harbor ever crashes. Harbor can open at login (Settings 
 
 ## AI coding agents in your dock
 
-Harbor watches your **Claude Code** and **Codex** sessions through their official hooks. Click
-**Connect** once (Harbor adds its hooks next to yours and keeps a backup), then:
+Agents is an optional extension: add it from **Settings › Extensions › Discover**. Harbor watches
+your **Claude Code** and **Codex** sessions through their official hooks. Click **Connect** once (Harbor adds its hooks next to yours and keeps a backup), then:
 
 - **See every session at a glance.** Pixel characters hop while working, jump with a **!** when an
   agent needs you, and doze when nothing runs. Hover the tile for tokens and limits.
@@ -77,6 +78,19 @@ Harbor watches your **Claude Code** and **Codex** sessions through their officia
 If you don't answer within about 4 minutes, or Harbor isn't running, the agent simply asks in the
 terminal as usual: Harbor never blocks your work. Usage comes from local files only (Claude Code
 transcripts, Codex session logs): no account tokens, no network.
+
+## Dictation
+
+Also optional, from **Settings › Extensions › Discover**. Press **fn ⇧** (or another shortcut in its
+settings), talk, and press it again: the text is pasted into the app you're in and stays on the
+clipboard. **Esc** cancels. While the microphone is live a red widget leads the dock's widget group
+with the mic level and a timer; hover it to stop or cancel. It turns blue while writing, shows a
+check once pasted, then leaves. An auto-hiding dock stays shown while you dictate.
+
+Speech is recognised on your Mac: Apple's `SpeechTranscriber` on macOS 26 and later, on-device
+`SFSpeechRecognizer` on macOS 14 and 15. Nothing is uploaded. Harbor asks for the microphone (and
+on macOS 14/15 speech recognition) the first time; the shortcut uses the Accessibility access
+Harbor already has.
 
 ---
 
@@ -120,7 +134,7 @@ right-click the dock to change counts, rows, position, widgets on hover, or the 
 **Widgets** (rest at icon size, open on hover)
 - **Time & Weather** in one icon · **Now Playing** music controller · analog, digital and world
   clocks · calendar · weather (Open-Meteo, no API key) · system stats · focus timer · Pinch the
-  pixel crab · GIF tile · **Agents**.
+  pixel crab · GIF tile · **Agents** and **Dictation** (optional, from Discover).
 
 **Customisation**
 - Dock Spaces, six presets, `.harborpreset` files, settings import/export, edit mode with a widget
@@ -170,7 +184,7 @@ Examples are in [Examples/](Examples).
 A Swift package with layered modules ([Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md)):
 `HarborCore` (pure, tested domain: layout engine, smart apps, usage ranking, editor, presets),
 `HarborPlatform` (macOS services), `HarborSDK`, `HarborDesign`, `HarborUI`, `HarborWidgets`,
-`ClaudeStatusPlugin` (Agents) and `HarborApp`.
+`ClaudeStatusPlugin` (Agents), `HarborDictationPlugin` (Dictation) and `HarborApp`.
 
 ## Known limits
 
@@ -186,8 +200,10 @@ A Swift package with layered modules ([Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.m
 Harbor is free software: you can redistribute it and/or modify it under the terms of the
 [GNU General Public License v3.0](LICENSE). In short: you can use, study, change and share it,
 and anything you distribute that's built on Harbor must also be open source under the GPL.
-Code adapted from MIT-licensed projects keeps its notices: see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Code adapted from other projects keeps its notices: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Dictation includes code adapted from [Speak](https://github.com/mugoosse/speak) by Maxime Goossens,
+licensed under the [GNU AGPL v3.0](LICENSES/AGPL-3.0.txt); the GPL and AGPL allow the two to be
+combined, and the AGPL's terms also apply to Harbor as distributed.
 
 ---
 

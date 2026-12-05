@@ -5,6 +5,10 @@ import HarborPlatform
 import HarborExtensionHost
 import HarborWidgets
 import ClaudeStatusPlugin
+// Not in the stub type-check (scripts/stub-typecheck.sh has no AVFoundation/Speech stand-ins).
+#if canImport(HarborDictationPlugin)
+import HarborDictationPlugin
+#endif
 import HarborUI
 
 /// Composition root: builds every service once and wires the object graph.
@@ -59,7 +63,11 @@ final class AppContainer {
         self.registry = registry
 
         registry.register(builtin: BuiltinWidgetsExtension())
+        // Opt-in: offered in Settings › Extensions › Discover until the user adds them.
         registry.register(builtin: ClaudeStatusExtension(), enabledByDefault: false)
+        #if canImport(HarborDictationPlugin)
+        registry.register(builtin: DictationExtension(), enabledByDefault: false)
+        #endif
 
         hostAdapter = StoreExtensionHostAdapter(store: store)
         registry.hostDelegate = hostAdapter
@@ -86,4 +94,5 @@ final class StoreExtensionHostAdapter: ExtensionHostDelegate {
     func extensionSetBadge(_ badge: String?, bundleID: String) { store?.setExtensionBadge(badge, forAppBundleID: bundleID) }
     func extensionSetProgress(_ progress: Double?, bundleID: String) { store?.setProgress(progress, forAppBundleID: bundleID) }
     func extensionSetStatus(_ status: AppStatus?, bundleID: String) { store?.setStatus(status, forAppBundleID: bundleID) }
+    func extensionSetTransientWidget(_ item: DockItem?, extensionID: String) { store?.setTransientWidget(item, extensionID: extensionID) }
 }

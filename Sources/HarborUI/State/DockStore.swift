@@ -20,6 +20,9 @@ public final class DockStore: ObservableObject {
     @Published public private(set) var progress: [String: Double] = [:]
     /// Live status pills per app bundle id, set by extensions.
     @Published public private(set) var statuses: [String: AppStatus] = [:]
+    /// Widgets extensions show for a while (Dictation while it listens), by extension id.
+    /// Live state: drawn at the front of the widget group, never saved.
+    @Published public private(set) var transientWidgets: [String: DockItem] = [:]
     /// Minimised windows shown as cards before Trash (only while
     /// `behaviour.minimizeIntoIcon` is off; otherwise always empty).
     @Published public private(set) var minimizedWindows: [MinimizedWindowReference] = []
@@ -203,11 +206,13 @@ public final class DockStore: ObservableObject {
     /// - Parameter runningLimit: at most this many running, unpinned apps get
     ///   an icon (the dock passes a smaller number when the screen is full).
     public func rows(forDisplay displayID: String? = nil, runningLimit: Int? = nil) -> [[DockEntry]] {
-        layoutEngine.rows(for: space(forDisplay: displayID).layout.applying(settings.appRules), running: runningApps,
-                          badges: appearance.showBadges ? badges : [:],
-                          attention: attention, progress: progress, statuses: statuses, minimizedWindows: minimizedWindows,
-                          usage: usage, runningLimit: runningLimit, suggestions: suggestions, essentials: essentials,
-                          showDividers: appearance(forDisplay: displayID).showDividers)
+        let layout = space(forDisplay: displayID).layout.applying(settings.appRules)
+        return layoutEngine.rows(for: layout, running: runningApps,
+                                 badges: appearance.showBadges ? badges : [:],
+                                 attention: attention, progress: progress, statuses: statuses, minimizedWindows: minimizedWindows,
+                                 usage: usage, runningLimit: runningLimit, suggestions: suggestions, essentials: essentials,
+                                 showDividers: appearance(forDisplay: displayID).showDividers,
+                                 transientWidgets: shownTransientWidgets(in: layout))
     }
 
     // MARK: - App rules (shared by every Space and preset)
@@ -439,6 +444,24 @@ public final class DockStore: ObservableObject {
 
     public func setProgress(_ value: Double?, forAppBundleID bundleID: String) {
         progress[bundleID] = value.map { $0.clamped(to: 0...1) }
+    }
+
+    public func setTransientWidget(_ item: DockItem?, extensionID: String) {
+        if transientWidgets[extensionID] != item { transientWidgets[extensionID] = item }
+    }
+
+    /// Transient widgets to draw in a Space: none while editing (they can't be
+    /// moved or saved), and none whose widget the Space already shows, so a
+    /// placed Dictation widget isn't doubled while it listens.
+    func shownTransientWidgets(in layout: DockLayout) -> [DockItem] {
+        guard !isEditing else { return [] }
+        let placed = Set(layout.widgets.compactMap { item -> String? in
+            if case .widget(let w) = item.content { return w.extensionID + "/" + w.kind }; return nil
+        })
+        return transientWidgets.keys.sorted().compactMap { transientWidgets[$0] }.filter { item in
+            guard case .widget(let w) = item.content else { return false }
+            return !placed.contains(w.extensionID + "/" + w.kind)
+        }
     }
 
     public func setStatus(_ status: AppStatus?, forAppBundleID bundleID: String) {

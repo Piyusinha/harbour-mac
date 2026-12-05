@@ -49,6 +49,9 @@ STUB_DEPS=(
 ALL_STUBS=$(printf '"%s",' "${STUB_DEPS[@]%%:*}")
 
 # Harbor targets (name:deps) -- keep in sync with Package.swift.
+# HarborDictationPlugin is left out: there are no AVFoundation, CoreAudio or Speech
+# stand-ins, so it is only checked by a macOS build (HarborApp imports it behind
+# `#if canImport`).
 HARBOR=(
   "HarborCore:"
   "HarborSDK:HarborCore"

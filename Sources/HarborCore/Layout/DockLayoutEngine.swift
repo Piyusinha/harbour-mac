@@ -41,7 +41,8 @@ public struct DockLayoutEngine: Sendable {
                      runningLimit: Int? = nil,
                      suggestions: [AppSuggestion] = [],
                      essentials: [AppReference] = [],
-                     showDividers: Bool = true) -> [[DockEntry]] {
+                     showDividers: Bool = true,
+                     transientWidgets: [DockItem] = []) -> [[DockEntry]] {
         func decoration(for ref: AppReference) -> AppDecoration {
             let match = running.first { $0.matches(ref) }
             let key = ref.bundleIdentifier ?? ref.path ?? ""
@@ -114,7 +115,11 @@ public struct DockLayoutEngine: Sendable {
         }
 
         if !showDividers { appEntries.removeAll { $0.item.content.isDivider } }
-        let widgetEntries = (showWidgets ? layout.widgets.map { DockEntry(item: $0, shelf: .widgets) } : [])
+        // Widgets an extension shows for a while (Dictation while it listens) lead the
+        // widget group. They are live state, never saved, and appear even with widgets off.
+        let shownTransients = transientWidgets.filter { $0.content.isWidget }
+            .map { DockEntry(item: $0, isTransient: true, shelf: .widgets) }
+        let widgetEntries = shownTransients + (showWidgets ? layout.widgets.map { DockEntry(item: $0, shelf: .widgets) } : [])
             .filter { showDividers || !$0.item.content.isDivider }
 
         switch layout.rowMode {
