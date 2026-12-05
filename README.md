@@ -6,7 +6,7 @@ presets, an edit mode with a widget gallery, and a plug-in system for new widget
 
 > **Status (morning of 2026-12-05): complete first version, never compiled on a Mac.**
 > Written overnight in a Linux cloud container. `HarborCore` (the domain logic) compiles and its
-> **420 unit tests pass** on Linux with Swift 6.0.3. The whole app (AppKit, SwiftUI,
+> **455 unit tests pass** on Linux with Swift 6.0.3. The whole app (AppKit, SwiftUI,
 > ScreenCaptureKit, EventKit, WebKit) **type-checks against hand-written SDK stand-ins**
 > (`scripts/stub-typecheck.sh`), and was reviewed for compile errors, runtime bugs, design
 > fidelity, performance, security and accessibility. The stand-ins are written from memory, so
@@ -182,3 +182,9 @@ Behaviour to verify:
 - "New Window" presses the app's own New Window / ⌘N menu item through Accessibility; without
   Accessibility it only reopens the app (a window appears only if it had none).
 - No "Open at Login" for other apps: macOS has no supported API for it (see Docs/notes/dock.md).
+- Web widgets using `harbor.onTap` may get a second tap from the dock tile's own tap gesture
+  (try the world-clock example: one click should switch 12/24-hour time once).
+- Web widgets with `"onDrop": true` rely on `unregisterDraggedTypes()` on the WKWebView; if WebKit
+  re-registers, the page takes the drop instead of the dock.
+- A script hook that finishes during a timer refresh doesn't re-refresh; the widget catches up at
+  the next interval. Drops on a web extension's dock items (not widgets) are ignored.
