@@ -14,6 +14,7 @@ a dock that shows the apps you actually use, and a home for your AI coding agent
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Universal](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-555)
+![Notarized](https://img.shields.io/badge/notarized-Apple-34C759?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/SwiftUI-AppKit-0A84FF)
 ![Tests](https://img.shields.io/badge/tests-493%20passing-34C759)
@@ -46,8 +47,8 @@ Mac, keeps it tidy, and adds widgets and your coding agents to the same glass sl
 
 <img src="Docs/images/install.png" alt="Harbor installer window: drag the Harbor app icon onto the Applications folder" width="520">
 
-> Harbor is signed with a Developer ID. If macOS says it can't check the app the first time,
-> right-click Harbor in Applications and choose **Open**.
+> Harbor is signed with a Developer ID and **notarized by Apple**, so it opens like any other
+> downloaded Mac app.
 
 **Quitting Harbor always brings the macOS Dock back** (right-click the dock → Quit Harbor), and a
 watchdog restores it if Harbor ever crashes. Harbor can open at login (Settings → Behaviour).
