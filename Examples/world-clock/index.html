@@ -10,7 +10,8 @@
   // window.harbor is injected by Harbor before this script runs:
   // harbor.size ("S"|"M"|"L"), harbor.tone ("light"|"dark"|"glass"|"colorful"),
   // harbor.config (settings), harbor.ready()/empty()/error(), harbor.onUpdate(fn),
-  // harbor.setStatus(status, bundleID) for a pill above an app's dock icon.
+  // harbor.setStatus(status, bundleID) for a pill above an app's dock icon,
+  // harbor.onTap(fn) for clicks and keyboard/VoiceOver activation of the tile.
   const CLOCK_APP = 'com.apple.clock';
   function parseCities(text) {
     return (text || '').split(',').map((part) => part.trim()).filter(Boolean).map((part) => {
@@ -28,7 +29,7 @@
     for (const c of cities) {
       let time = '--:--', day = '';
       try {
-        time = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', timeZone: c.zone }).format(now);
+        time = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: twelveHour, timeZone: c.zone }).format(now);
         day = new Intl.DateTimeFormat([], { weekday: 'short', timeZone: c.zone }).format(now);
       } catch (e) { harbor.log('Bad time zone ' + c.zone); }
       const el = document.createElement('div');
@@ -49,6 +50,14 @@
     }
     harbor.ready();
   }
+
+  // Tap the widget to switch between 24-hour and 12-hour time (remembered with harbor.store).
+  let twelveHour = harbor.store.get('twelveHour') === true;
+  harbor.onTap(() => {
+    twelveHour = !twelveHour;
+    harbor.store.set('twelveHour', twelveHour);
+    render();
+  });
 
   harbor.onUpdate(render);
   render();

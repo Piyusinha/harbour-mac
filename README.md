@@ -104,6 +104,10 @@ Tip: with ad-hoc signing macOS treats each build as a new app and asks again. Us
 - Three runtimes: **script** (any executable printing JSON or SwiftBar-style text; no compiling),
   **web** (HTML/JS in a locked-down web view with a `window.harbor` bridge) and **native**
   (`.bundle` built against `HarborSDK`). Built-in widgets use the same SDK.
+- Widgets and dock items take taps and file drops in every runtime (manifest `actions`, SwiftBar
+  `bash=` actions, `harbor.onTap`/`onDrop`, `handleTap`/`handleDrop`).
+- The `harbor` CLI (`swift build --product harbor-cli`) scaffolds (`harbor new script|web|native`),
+  validates, runs scripts once, installs and live-reloads (`harbor dev`) extensions.
 - Developer mode hot-reloads extension folders when they change, confirms each reload with a HUD
   near the dock, and shows a per-extension log (logger, script stderr, web console) with Copy/Clear.
 - Misbehaving extensions are contained: 3 failures in 5 minutes (activation errors, script
@@ -131,6 +135,7 @@ HarborApp → HarborUI → HarborWidgets / HarborExtensionHost / ClaudeStatusPlu
   ScreenCaptureKit, EventKit, CoreLocation, IOKit/SMC, `defaults`).
 - `HarborSDK`: the public extension API. `HarborDesign`: glass, squircle icons, tokens.
 - `HarborUI`: `DockStore` (single source of truth) and all screens. `HarborApp`: composition root.
+- `HarborCLI` (product `harbor-cli`): the extension developer tool; HarborCore only, builds on Linux.
 
 Decisions, open-source research and per-area notes: [Docs/NOTES.md](Docs/NOTES.md) and
 [Docs/notes/](Docs/notes). Open-source projects studied (inspiration only for GPL code):

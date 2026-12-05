@@ -55,6 +55,10 @@ These names are fixed so modules can be written in parallel. Change them only to
     public func enterSafeMode(_ reason: SafeModeReason)      // before discover()
     public func exitSafeMode() async
     public func reenable(_ id: String) async                 // after "Stopped responding 3×"
+    // Interaction (additive): taps and file drops on widgets / extension dock items
+    public func handleTap(for item: DockItem)
+    public func acceptsDrop(for item: DockItem) -> Bool
+    @discardableResult public func handleDrop(urls: [URL], for item: DockItem) -> Bool
 }
 public struct ExtensionRecord: Identifiable { manifest, status: ExtensionStatus, source: ExtensionSource, lastError: String? }
 public struct WidgetCatalogEntry: Identifiable, Hashable { extensionID, extensionName, contribution: WidgetContribution }
@@ -64,6 +68,8 @@ public struct WidgetCatalogEntry: Identifiable, Hashable { extensionID, extensio
 }
 // HarborSDK: ExtensionHost.setStatus(_:forAppBundleID:extensionID:) (defaulted no-op),
 // ExtensionContext.setStatus(_:forAppBundleID:).
+// HarborSDK: HarborExtension.handleTap(kind:context:), handleDrop(urls:kind:context:) -> Bool,
+// acceptsDrop(kind:) (all defaulted), InteractionContext(itemID:widget:extensionContext:).
 ```
 Views exported for Settings: `ExtensionsSettingsView(registry:)`, `PermissionSheet(record:onDecision:)`.
 

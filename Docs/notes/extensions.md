@@ -111,14 +111,14 @@ SDK board (manifest, protocol, sizes, lifecycle, developer mode):
 | S4 | no `runtime` (inferred) | `runtime` required | fixed: inferred from `entry` (`.html` → web, `.sh/.py/.js/.rb/…` → script, else native) |
 | S5 | setting `"type": "int"` | only `number` | fixed: aliases `int`, `integer`, `double` → number, `bool`/`boolean` → toggle, `string` → text |
 | S6 | protocol `init(context:)`, `load() async throws -> TileState`, `tile(size:state:)` | `activate` + `makeWidgetView` + `.widgetPhase` | partly: kept the existing API (used by built-ins), added `TileSize`/`TileState` aliases and `WidgetLoader`, a view that runs an async load and reports placeholder → loading → ready/empty/error itself |
-| S7 | `onTap`, `onDrop(urls)` | dock items have `performDockItemAction`; no drop hook | left: drops are routed by the dock (outside this module) |
+| S7 | `onTap`, `onDrop(urls)` | dock items have `performDockItemAction`; no drop hook | fixed (2026-12-05): `handleTap`/`handleDrop`/`acceptsDrop` in the SDK, manifest `actions` for scripts, `harbor.onTap`/`onDrop` for web; the dock routes widget/extension-item taps and drops to the registry |
 | S8 | Sizes S/M/L = 1/2/3 cells, radius 25 % of height; "unsupported sizes fall back to the nearest one the manifest lists" | metrics match; no fallback helper | fixed: `WidgetContribution.nearestSupportedSize(to:)`, applied by `WidgetCatalogEntry.makeItem(size:)`; resizing in edit mode (dock UI, outside this module) should use it too |
 | S9 | Placeholder = host-drawn skeleton (square + three bars) | redacted content + shimmer | fixed: skeleton for the `.placeholder` phase (gallery previews still use redaction) |
 | S10 | Loading = spinner + "Loading …" text, content hidden | content dimmed to 55 % + spinner | fixed |
 | S11 | Empty = grey icon left of the message | icon above message | fixed for M/L (S stays stacked: no room) |
 | S12 | Error = red triangle, "Couldn't load" + reason, Retry capsule on the right | orange icon, message, Retry below | fixed for M/L (S stacked) |
 | S13 | Developer mode label "Reload extensions when files change"; dev tiles carry a blue DEV tag | longer label, no tag | fixed (tag on folder extensions while developer mode is on) |
-| S14 | Reload toast "Reloaded X in 0.9 s", DEV tag opens a log panel, `harbor dev` CLI, keep last good build | none | partly: toast HUD near the dock (`ExtensionToastController`) and a Log panel on the detail page (not opened from the DEV tag yet); no CLI, no "keep last good build" (native bundles can't be swapped without restart) |
+| S14 | Reload toast "Reloaded X in 0.9 s", DEV tag opens a log panel, `harbor dev` CLI, keep last good build | none | partly: toast HUD near the dock (`ExtensionToastController`) and a Log panel on the detail page (not opened from the DEV tag yet); no "keep last good build" (native bundles can't be swapped without restart). CLI added 2026-12-05: `harbor new/validate/run-script/install/reload/dev` (HarborCLI) |
 | S15 | Folder `~/Library/Harbor/Extensions/*.harborext` built with `swift build` | `~/Library/Application Support/Harbor/Extensions/<folder>`; native = prebuilt `.bundle` | left: documented the difference in EXTENSIONS.md |
 | S16 | (found while testing) SwiftBar `----` (second-level submenu) lines were not flattened | — | fixed in `ScriptOutputParser` |
 | S17 | (found while testing) script output cut at 64 KB mid-character fell back to Latin-1 for the whole text | — | fixed: `ScriptOutputParser.decodeText` trims a split UTF-8 tail first |
@@ -270,3 +270,60 @@ Tests: `ExtensionSecurityTests` (paths, symlinks, host patterns, rule regexes, b
 secrets split/merge, socket input bounds, settings import). Stubs: new `Security` stub module; `getpeereid` in the
 Darwin stub. Process-group behaviour was exercised on Linux with a scratch harness (flood → truncated at 256 KB in
 ms; `trap '' TERM` + background `sleep` → both killed 1 s after the timeout).
+
+## Interaction hooks and the `harbor` CLI (2026-12-05)
+
+Research (GitHub, before implementing; ideas only unless noted):
+- **SwiftBar** (MIT, github.com/swiftbar/SwiftBar, `MenuBar/MenuLineParameters.swift`, `MenuBarItem.performItemAction`):
+  `bash=`/`shell=` + `param1…N` (sorted with `localizedStandardCompare`), `terminal=`, `refresh=true`, `href=`; a line can
+  both open a link and run a command. Harbor keeps the parameter names so existing plug-in lines work, sorts params
+  numerically, ignores `terminal=` (never opens Terminal), and runs either the action or the link (action first).
+  SwiftBar runs `bash` through `/bin/bash -c` with quoting; Harbor never uses a shell (argument array).
+- **xbar/BitBar** (MIT): same `bash=`/`paramN` vocabulary; `shell=` alias.
+- **Raycast** (MIT, github.com/raycast/extensions `docs/information/developer-tools/cli.md`): `ray develop` = import the
+  extension, auto-reload on save, logs in the terminal, keep the last good build; `ray lint`/`build`. Mapped to
+  `harbor dev` (install + reload on change), `harbor validate`, `harbor run-script` (output and stderr in the terminal).
+- **Übersicht** (GPL-3, ideas only): widgets react to clicks in their own DOM and call back into the host with
+  `run(command)`. Harbor's web pages get `harbor.onTap`/`onDrop` and no command execution at all.
+
+Decisions:
+- One manifest key for all runtimes: `"actions": {"onTap", "onDrop", "refresh"}`. Scripts give a command (program
+  inside the folder + arguments, shell-like splitting, no shell); web/native give `true`. `"onDrop"` present is
+  what turns on the dock's drop target (`ExtensionManifest.acceptsDrops`), so tiles that ignore files don't glow.
+- Tap precedence for scripts (`ScriptInteraction.tap`): line `bash=` → line `href` → widget `bash=` → widget `href`
+  → manifest `onTap`. Dropped paths are appended as arguments (max 256, absolute, NUL-free). Hooks get
+  `HARBOR_EVENT` (+ `HARBOR_DROPPED_COUNT`), run like refreshes, require the `runScript` grant, re-run the widget
+  afterwards (`"refresh": false` to skip), and never count towards "Stopped responding" (they are user-initiated).
+- `bash=` may name an absolute program (`/usr/bin/open …`), since the script itself already runs with the user's
+  rights; manifest hooks must stay in the folder so `harbor validate` can check them.
+- SDK: `handleTap(kind:context:)`, `handleDrop(urls:kind:context:) -> Bool`, `acceptsDrop(kind:)` with defaults;
+  `InteractionContext` (item id, widget instance or nil, extension context). The default `handleTap` calls
+  `performDockItemAction` for dock items, and `ExtensionRegistry.performDockItemAction` now calls `handleTap`, so
+  existing dock items behave as before. `SimpleExtension` has `open` overrides of the three.
+- Web: page clicks fire `onTap` listeners in the bridge script (no round trip); the host sends `{type: "tap"}` for
+  Return/VoiceOver and `{type: "drop", paths, names}` through `window.harbor._event(JSON)` (`WebBridgeEvent`).
+  With `"onDrop": true` the WKWebView unregisters its drag types so the drop reaches the dock's SwiftUI handler;
+  without it pages keep native HTML5 drops.
+- Dock (HarborUI, minimal): `activate` on a `.widget` calls `registry.handleTap(for:)`; `FileDropModifier` accepts
+  file drops on `.widget`/`.extensionItem` when `registry.acceptsDrop(for:)` and not editing.
+- `ScriptRunner` moved to HarborCore (public, `arguments:`, `exitStatus`, `runSync`) so the CLI runs scripts exactly
+  like the app; `ExtensionFolderInstaller` is shared by `ExtensionRegistry.install` and `harbor install`.
+- CLI product is `harbor-cli`, installed as `harbor` by a symlink: a SwiftPM product named `harbor` would write
+  `.build/…/harbor`, the same file as `Harbor` on case-insensitive APFS. `harbor reload` posts the distributed
+  notification `app.harbor.reload-extension` (object = id or `*`, no userInfo); the registry observes it only in
+  developer mode and only reloads (rescanning first for an id it doesn't know yet). `harbor dev` polls mtimes (works on
+  Linux; no FSEvents dependency).
+- Examples: `drop-zip` (new: drop → zip into Downloads, tap → reveal), `battery`'s settings line now uses
+  `bash=/usr/bin/open param1=x-apple.systempreferences:…` (its old `href` was refused: `openURL` only allows
+  http/https/mailto), `world-clock` toggles 12/24-hour time with `harbor.onTap`.
+
+Untested / risks (no Mac here: Linux tests + stub type-check only):
+- SwiftUI gesture precedence: views with their own `onTapGesture` (script tiles, built-in widgets) win over the
+  dock tile's tap, so `registry.handleTap` reaches a widget only when its view doesn't handle the click, or from
+  Return/VoiceOver. Script tiles route their own taps to the same hook logic.
+- `WKWebView.unregisterDraggedTypes()` is assumed to let the drag fall through to the SwiftUI `onDrop` on the
+  hosting view; verify on macOS that the tile highlights and receives the drop.
+- Distributed notifications are delivered to the app's main queue only while it runs; `harbor reload` can't tell
+  whether Harbor received it (it prints a hint about developer mode instead).
+- `harbor dev` re-copies the whole folder on each change (fine for small extensions; `.build` is ignored by the
+  watcher but still copied for native templates).

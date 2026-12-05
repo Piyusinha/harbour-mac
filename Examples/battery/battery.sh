@@ -1,6 +1,7 @@
 #!/bin/sh
 # SwiftBar-style output: header line(s), "---", then body lines.
-# Each line may end with "| key=value ..." (sfimage, color, progress, value, href).
+# Each line may end with "| key=value ..." (sfimage, color, progress, value, href,
+# bash= + param1… to run a program when the line is tapped).
 info=$(pmset -g batt)
 pct=$(printf '%s' "$info" | grep -Eo '[0-9]+%' | head -1 | tr -d '%')
 if [ -z "$pct" ]; then
@@ -19,4 +20,6 @@ echo "$pct% | sfimage=$symbol color=$color progress=$(awk -v p="$pct" 'BEGIN{pri
 echo "${state:-on battery}"
 echo "---"
 [ -n "$remaining" ] && echo "Remaining | value=\"${remaining% remaining}\" sfimage=hourglass"
-echo "Open Battery Settings | sfimage=gear href=x-apple.systempreferences:com.apple.Battery-Settings.extension"
+# SwiftBar-style action: tapping the line runs /usr/bin/open with param1 (no shell involved).
+# (href only opens http(s)/mailto links, so a System Settings link goes through open.)
+echo "Open Battery Settings | sfimage=gear bash=/usr/bin/open param1=x-apple.systempreferences:com.apple.Battery-Settings.extension"

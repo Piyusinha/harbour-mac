@@ -1,0 +1,16 @@
+{
+  "id": "com.example.drop-zip",
+  "name": "Drop to Zip",
+  "version": "1.0.0",
+  "author": "Harbor Examples",
+  "description": "Drop files on it to zip them into Downloads; tap it to show the zip. Shows the tap and drop hooks.",
+  "icon": "doc.zipper",
+  "runtime": "script",
+  "kind": "tool",
+  "entry": "zip.sh",
+  "permissions": ["runScript"],
+  "widgets": [
+    { "kind": "zip", "name": "Drop to Zip", "sizes": ["S", "M"], "defaultSize": "S", "refreshInterval": 600 }
+  ],
+  "actions": { "onTap": "zip.sh --tap", "onDrop": "zip.sh --drop" }
+}

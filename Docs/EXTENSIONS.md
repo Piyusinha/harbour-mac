@@ -13,8 +13,42 @@ Install by dropping the folder into `~/Library/Application Support/Harbor/Extens
 (Settings › Extensions › *Open Extensions Folder*), or *Install from Folder…*.
 Turn on **developer mode** in Settings › Extensions to reload an extension whenever a file in its folder changes.
 
-Examples live in [`Examples/`](../Examples): `uptime` (JSON script), `battery` (SwiftBar text),
-`world-clock` (web), `hello-native` (native template) and `claude-hooks`.
+Examples live in [`Examples/`](../Examples): `uptime` (JSON script), `battery` (SwiftBar text, a `bash=` action),
+`drop-zip` (script with tap and drop hooks), `world-clock` (web, `harbor.onTap`), `hello-native` (native template)
+and `claude-hooks`.
+
+## Quick start (the `harbor` CLI)
+
+`harbor` scaffolds, checks, runs and installs extensions from the terminal. Build it once from the
+Harbor repository (it needs only Foundation, so it also builds on Linux) and put it on your `PATH`
+as `harbor` (the SwiftPM product is called `harbor-cli` so it can't clash with the `Harbor` app
+binary on a case-insensitive disk):
+
+```sh
+swift build -c release --product harbor-cli
+ln -sf "$(swift build -c release --show-bin-path)/harbor-cli" /usr/local/bin/harbor
+```
+
+```sh
+harbor new script "Coffee Counter"      # or: web, native   → ./coffee-counter/{manifest.json, widget.sh}
+harbor validate coffee-counter          # the same checks Harbor runs (errors block loading)
+harbor run-script coffee-counter        # run it once and show what the tile would draw
+harbor run-script coffee-counter --tap  # try the tap hook, then the refresh after it
+harbor dev coffee-counter               # install, then reinstall + reload on every save (Ctrl-C stops)
+```
+
+| Command | Does |
+|---|---|
+| `harbor new <script\|web\|native> <name> [--id ID] [--dir PARENT] [--harbor-repo PATH]` | a folder named after `<name>` with a manifest and an entry that already uses the tap and drop hooks. Native: `Package.swift` (for Xcode), `Sources/<Name>/<Name>.swift` and `build.sh` |
+| `harbor validate <folder>` | runs `ManifestValidator` like Harbor's scanner (incl. `actions` commands and escaping symlinks); exit code 1 on errors |
+| `harbor run-script <folder> [--kind K] [--size S\|M\|L] [--tone T] [--set key=value]… [--tap [--item N]] [--drop FILE…] [--json]` | runs a script extension once with the environment, timeout and output caps Harbor uses, prints the parsed output (or `--json`), stderr, and what a tap or drop would do. `HARBOR_SUPPORT_DIR` is a temporary folder unless `--support-dir` |
+| `harbor install <folder> [--no-reload]` | validates, then copies into `~/Library/Application Support/Harbor/Extensions/<id>` (replacing an older copy), like *Install from Folder…* |
+| `harbor reload <id \| folder \| --all>` | asks the running Harbor to reload (macOS: distributed notification `app.harbor.reload-extension`, object = the id or `*`). Harbor honours it only while **developer mode** is on; a new folder is scanned first |
+| `harbor dev <folder> [--interval s]` | `install` + `reload` now and whenever a file in the folder changes (polling, so it works anywhere) |
+
+`--extensions-dir DIR` (or `HARBOR_EXTENSIONS_DIR`) points `install`/`dev` somewhere else; `--harbor-version` sets the
+version `minHarborVersion` is checked against. Then turn on **developer mode** in Settings › Extensions, add the
+widget from the gallery, and edit: every save reloads it (see *Developer mode* below).
 
 ## manifest.json
 
@@ -35,6 +69,7 @@ Examples live in [`Examples/`](../Examples): `uptime` (JSON script), `battery` (
       "refreshInterval": 300, "variants": ["compact", "detailed"], "icon": "star" }
   ],
   "dockItems": [ { "kind": "quick", "name": "Quick action", "symbolName": "bolt" } ],
+  "actions": { "onTap": "stars.sh --open", "onDrop": "stars.sh --drop" },
   "settings": [
     { "key": "user", "label": "GitHub user", "type": "text", "default": "octocat", "help": "Whose repos to count" }
   ]
@@ -51,7 +86,8 @@ Examples live in [`Examples/`](../Examples): `uptime` (JSON script), `battery` (
 | `entry` | yes* | script file, HTML file or `.bundle`, relative to the folder; `..` and absolute paths are rejected. |
 | `permissions` | no | see below. Anything undeclared is blocked. |
 | `widgets` | one of | each needs a unique `kind`, `sizes` ⊆ `S`,`M`,`L`, a `defaultSize` from that list. `refreshInterval` (seconds, ≥ 1) drives script widgets. |
-| `dockItems` | one of | icon-sized items (native only). |
+| `dockItems` | one of | icon-sized items (native and script; a script item shows its `symbolName` and runs the hooks). |
+| `actions` | no | tap and drop hooks: `onTap`, `onDrop` (a command for script extensions, `true` for web/native), `refresh` (default true). See *Taps and drops*. |
 | `settings` | no | generates a form in Settings. Types: `text`, `number`, `toggle`, `choice` (+`choices`), `color` (hex), `path`, `secret`. Aliases: `int`/`integer`/`double` → number, `bool`/`boolean` → toggle, `string` → text. |
 
 Validation errors (shown in Settings with a red **Error** pill) block loading; warnings don't.
@@ -145,7 +181,7 @@ declares count: a grant made for an older version doesn't carry over to a permis
 Harbor runs `entry` (directly if executable, else with `/bin/sh`) in the extension folder every
 `refreshInterval` seconds while the widget is visible, with a 10 s timeout (SIGTERM, then SIGKILL a second
 later), at most 256 KB of stdout and 64 KB of stderr (past that the script is stopped and its output cut),
-no arguments, stdin from `/dev/null`, and a minimal environment:
+no arguments (hooks get theirs, see *Taps and drops*), stdin from `/dev/null`, and a minimal environment:
 
 | Variable | Value |
 |---|---|
@@ -153,6 +189,7 @@ no arguments, stdin from `/dev/null`, and a minimal environment:
 | `HARBOR_TONE` | `light`, `dark`, `glass`, `colorful` |
 | `HARBOR_CONFIG_JSON` | settings (defaults < user settings < per-widget config) as JSON |
 | `HARBOR_WIDGET_KIND`, `HARBOR_EXTENSION_ID`, `HARBOR_SUPPORT_DIR`, `HARBOR_VERSION` | |
+| `HARBOR_EVENT`, `HARBOR_DROPPED_COUNT` | only in hook runs: `tap` or `drop`, and the number of dropped files |
 
 `PATH` includes `/opt/homebrew/bin` and `/usr/local/bin`. Your other environment variables are not passed.
 The script runs in its own process group: when it exits or times out, Harbor kills everything left in that
@@ -181,7 +218,10 @@ when the work finishes. `Examples/uptime` puts a warning pill on Activity Monito
 
 **SwiftBar-style text** (same format as BitBar/SwiftBar plug-ins): header lines, `---`, body lines.
 The first header line is the title, the second the subtitle, body lines become items (`--` sub-items are
-flattened). Parameters after `|`: `sfimage`, `color` (hex), `progress` (`0.4` or `40%`), `value`, `badge`, `href`.
+flattened). Parameters after `|`: `sfimage`, `color` (hex), `progress` (`0.4` or `40%`), `value`, `badge`, `href`,
+and SwiftBar's actions `bash=PROGRAM param1=… param2=… refresh=true` (alias `shell=`; `terminal=` is ignored,
+Harbor never opens Terminal). JSON output takes the same as `"bash": "toggle.sh", "params": ["on"], "refresh": true`,
+on the top level or on an item.
 
 ```
 21° | sfimage=sun.max color=#FF9F0A progress=0.5
@@ -191,7 +231,8 @@ Wind | value="12 km/h" sfimage=wind
 ```
 
 Templates: **S** shows symbol + value/title (a ring if `progress` is set); **M** adds up to 3 items;
-**L** shows a title row, progress bar and up to 4 items with bars. Clicking opens `href`.
+**L** shows a title row, progress bar and up to 4 items with bars. Clicking runs the line's (or the widget's)
+`bash=` action or opens its `href`, else runs `actions.onTap` (see *Taps and drops*).
 
 ## Web runtime
 
@@ -212,6 +253,8 @@ harbor.setStatus(null, "com.apple.FinalCut")                          // clear i
 harbor.openURL("https://…")
 harbor.store.get(key); harbor.store.set(key, value)   // persisted per extension
 harbor.onUpdate(info => { … })             // size/tone/config changed
+harbor.onTap(e => { … })                   // a click on the page, or Return/VoiceOver on the tile
+harbor.onDrop(e => { e.paths; e.names })   // files dropped on the tile (manifest "actions": {"onDrop": true})
 harbor.log("message")
 console.log("…")                           // also shown in the developer log panel (as are uncaught errors)
 ```
@@ -252,8 +295,10 @@ struct MyView: View {
 }
 ```
 
-`HarborExtension` also offers `makeDockItemView`/`performDockItemAction` (icon-sized items) and
-`makeSettingsView` (custom settings; otherwise a form is generated from `manifest.settings`).
+`HarborExtension` also offers `makeDockItemView`/`performDockItemAction` (icon-sized items),
+`makeSettingsView` (custom settings; otherwise a form is generated from `manifest.settings`) and the
+interaction hooks `handleTap(kind:context:)`, `handleDrop(urls:kind:context:) -> Bool` and `acceptsDrop(kind:)`
+(see *Taps and drops*).
 `ExtensionContext` gives you `storage` (persisted key-value), `supportDirectory`, `settings` +
 `observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress`/`setStatus` for app icons, `reloadWidgets()`.
 `setStatus(AppStatus(text: "Exporting · 42 %", tone: .accent), forAppBundleID: "com.apple.FinalCut")`
@@ -281,8 +326,8 @@ until the new result arrives, with no spinner on every refresh (stale-while-reva
 **Design-board names**: the SDK board sketches the protocol as `init(context:)`, `load() async throws -> TileState`
 and `tile(size:state:)`. In this SDK that is `activate(context:)` + `makeWidgetView(kind:context:)` +
 `WidgetLoader`/`.widgetPhase`; `TileSize` and `TileState` are type aliases of `WidgetSize` (`.small`/`.medium`/`.large`)
-and `WidgetPhase`. There is no `onTap`/`onDrop` yet: taps go to your SwiftUI view, dock items use
-`performDockItemAction`, and file drops are handled by the dock.
+and `WidgetPhase`. The board's `onTap`/`onDrop(urls)` are `handleTap(kind:context:)` and
+`handleDrop(urls:kind:context:)`.
 
 **Folder layout**: the board shows `~/Library/Harbor/Extensions/<name>.harborext` built with `swift build`. Harbor
 currently uses `~/Library/Application Support/Harbor/Extensions/<folder>` and loads a prebuilt `.bundle`
@@ -295,12 +340,43 @@ compiler as Harbor; the SDK major version must match (`HarborSDKInfo.version`); 
 unloaded, so after rebuilding a native extension restart Harbor (developer mode warns about this).
 
 **Developer mode** (Settings › Extensions › "Reload extensions when files change"): script and web extensions
-reload in place when a file in their folder changes; their tiles carry a blue **DEV** tag while it is on.
+reload in place when a file in their folder changes (and when `harbor reload <id>` or `harbor dev` asks); their tiles carry a blue **DEV** tag while it is on.
 Each reload shows a small glass HUD just above the dock: "Reloaded World Clock in 0.4 s", or "Couldn't reload
 World Clock" with the reason. An extension's detail page then has a **Log** panel: the last 500 lines from its
 `context.logger`, its script's stderr, and its web page's `console.log/info/warn/error/debug`, uncaught errors and
 unhandled promise rejections (at most 100 console lines a second are forwarded), with **Copy** and **Clear**.
 Lines are kept in memory only.
+
+## Taps and drops
+
+A tap is a click on the tile that your own view doesn't handle, or Return / VoiceOver activation of the focused
+tile. A drop is files dragged from Finder onto the tile. The dock only highlights and accepts drops on tiles of
+extensions that declare `"onDrop"` in `actions` (or, for built-ins, override `acceptsDrop`), and not in edit mode.
+
+```json
+"actions": { "onTap": "widget.sh --tap", "onDrop": "widget.sh --drop", "refresh": true }
+```
+
+| Runtime | Tap | Drop |
+|---|---|---|
+| `script` | the tapped line's `bash=`, then its `href`; then the widget's `bash=`, then `href`; then the `onTap` command | the `onDrop` command, with each dropped file's absolute path appended as one more argument (at most 256) |
+| `web` | `harbor.onTap(fn)`: page clicks, plus host taps from the keyboard/VoiceOver. `"onTap": true` documents it | `harbor.onDrop(fn)` gets `{type: "drop", paths, names}`; needs `"onDrop": true`, which also stops the web view taking the files itself |
+| `native` | `handleTap(kind:context:)`; `context.widget` is the widget instance (nil for dock items, whose default calls `performDockItemAction`) | `handleDrop(urls:kind:context:) -> Bool`; offered when `acceptsDrop(kind:)` (default: `"onDrop"` in the manifest) |
+
+**Script hook commands** name a program in the extension folder (`widget.sh`, `./bin/tap.py`) followed by
+arguments. Words are split like a shell would (`'single'`, `"double \"quoted\""`, `back\ slash`) but nothing is
+run through a shell: `$VAR`, `*`, `|`, `;`, `&&` and backticks are plain text, and dropped paths are separate
+arguments however odd their names. `bash=` actions in the output may also name an absolute program
+(`bash=/usr/bin/open param1=…`). Hooks run like a refresh (folder as working directory, same environment plus
+`HARBOR_EVENT`, 10 s timeout, output caps, process-group cleanup), need the `runScript` grant like the widget, and
+the widget runs again afterwards unless `"refresh": false` (`bash=` actions refresh only with `refresh=true`). A hook's
+stdout is ignored; its stderr and a non-zero exit go to the developer log panel and don't count towards "Stopped
+responding". `harbor validate` rejects hook commands that can't be parsed, leave the folder or name a missing file.
+
+**Web pages** receive file paths and names, not contents: WebKit's sandbox still limits reads to the extension
+folder. **Native** extensions get the URLs and can do anything Harbor can.
+
+`Examples/drop-zip` zips dropped files into Downloads and reveals the zip on tap; `harbor new` templates use both hooks.
 
 ## Security for extension authors
 
@@ -309,7 +385,7 @@ What Harbor enforces, and what it can't:
 | Runtime | Runs as | What permissions restrict |
 |---|---|---|
 | `web` | WebKit's sandboxed content process | everything: files outside your folder, network hosts (content rule list), Harbor services, notifications |
-| `script` | **your user, unsandboxed** | only whether it runs (`runScript`) and which Harbor services/notifications it gets. A script can read any file and reach any host you can, so `network`/`fileRead` are declarations the user reads, not limits |
+| `script` | **your user, unsandboxed** | only whether it runs (`runScript`, which also gates tap/drop hooks and `bash=` actions) and which Harbor services/notifications it gets. A script can read any file and reach any host you can, so `network`/`fileRead` are declarations the user reads, not limits |
 | `native` | **inside Harbor, with full rights** | nothing technically: a bundle can call any API. Harbor only checks that it is code-signed and not quarantined |
 
 - **Folder.** Everything must live inside your extension folder. `entry` can't contain `..`, start with `/` or
