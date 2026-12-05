@@ -36,6 +36,9 @@ public struct WidgetStylePopover: View {
     private func content(_ widget: WidgetInstance) -> some View {
         let contribution = registry.widgetCatalog.first { $0.extensionID == widget.extensionID && $0.contribution.kind == widget.kind }?.contribution
         let manifest = registry.records.first { $0.manifest.id == widget.extensionID }?.manifest
+        // Built-ins: only the settings this widget reads (no pet name on a clock).
+        let fields = WidgetConfigFields.fields(manifest?.settings ?? [], extensionID: widget.extensionID, kind: widget.kind)
+        let extensionWide = store.extensionState(widget.extensionID).settings
         let sizes = (contribution?.sizes.isEmpty == false ? contribution!.sizes : WidgetSize.allCases).sorted()
 
         VStack(alignment: .leading, spacing: 12) {
@@ -91,16 +94,21 @@ public struct WidgetStylePopover: View {
                 }
             }
 
-            if let fields = manifest?.settings, !fields.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(fields, id: \.key) { field in
-                        WidgetConfigFieldRow(field: field, value: configBinding(widget, key: field.key))
-                            .frame(minHeight: 32)
-                        if field.key != fields.last?.key { Divider() }
+            if !fields.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("This widget").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(fields, id: \.key) { field in
+                            WidgetConfigFieldRow(field: field, value: configBinding(widget, key: field.key),
+                                                 inherited: extensionWide[field.key] ?? field.defaultValue)
+                                .frame(minHeight: 32)
+                            if field.key != fields.last?.key { Divider() }
+                        }
                     }
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .padding(.horizontal, 12).padding(.vertical, 4)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             let remove = StatusPillStyle.negative.colors(dark: colorScheme == .dark)
@@ -146,35 +154,53 @@ public struct WidgetStylePopover: View {
         Binding(get: { widget.style[keyPath: keyPath] }, set: { v in setStyle(widget) { $0[keyPath: keyPath] = v } })
     }
 
+    /// Reads/writes this instance's override (`WidgetInstance.configuration[key]`)
+    /// through `DockEditor`; nil removes it, so the extension-wide value applies.
     private func configBinding(_ widget: WidgetInstance, key: String) -> Binding<JSONValue?> {
         Binding(
             get: { widget.configuration[key] },
             set: { newValue in
-                store.edit { editor in
-                    try editor.update(id: itemID) { item in
-                        guard case .widget(var w) = item.content else { return }
-                        w.configuration[key] = newValue
-                        item.content = .widget(w)
-                    }
-                }
+                guard newValue != widget.configuration[key] else { return }
+                store.edit { try $0.setWidgetConfiguration(id: itemID, key: key, value: newValue) }
             }
         )
     }
 }
 
-/// Editor for one manifest `ConfigField`, writing a per-instance override.
+/// Editor for one manifest `ConfigField`, writing a per-instance override. Shows
+/// the inherited (extension-wide, else default) value until the widget has its
+/// own, and offers a reset back to it.
 struct WidgetConfigFieldRow: View {
     let field: ConfigField
     @Binding var value: JSONValue?
+    /// The extension-wide setting, else the manifest default.
+    var inherited: JSONValue? = nil
 
-    private var effective: JSONValue? { value ?? field.defaultValue }
+    /// Text is edited in a draft and written on Return or when the pop-over
+    /// closes, not per keystroke (each write would re-resolve the widget, and a
+    /// weather widget would geocode every prefix of the city).
+    @State private var draft: String?
+
+    private var effective: JSONValue? { value ?? inherited ?? field.defaultValue }
+    private var isOverridden: Bool { value.map { !$0.isNull } ?? false }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 6) {
             Text(field.label).font(.system(size: 13)).help(field.help ?? "")
             Spacer(minLength: 12)
             editor
+            Button { draft = nil; value = nil } label: {
+                Image(systemName: "arrow.uturn.backward.circle")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .opacity(isOverridden ? 1 : 0)
+            .disabled(!isOverridden)
+            .accessibilityHidden(!isOverridden)
+            .accessibilityLabel("Use the extension setting for \(field.label)")
+            .help("Use the extension-wide setting")
         }
+        .onDisappear { commitDraft() }
     }
 
     @ViewBuilder
@@ -199,6 +225,7 @@ struct WidgetConfigFieldRow: View {
             .labelsHidden()
         case .secret:
             SecureField(field.label, text: stringBinding).labelsHidden().frame(width: 150)
+                .onSubmit { commitDraft() }
         case .path:
             HStack(spacing: 4) {
                 Text(effective?.stringValue ?? "None").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).frame(maxWidth: 110)
@@ -206,11 +233,18 @@ struct WidgetConfigFieldRow: View {
             }
         case .text:
             TextField(field.label, text: stringBinding).labelsHidden().frame(width: 150)
+                .onSubmit { commitDraft() }
         }
     }
 
     private var stringBinding: Binding<String> {
-        Binding(get: { effective?.stringValue ?? "" }, set: { value = .string($0) })
+        Binding(get: { draft ?? effective?.stringValue ?? "" }, set: { draft = $0 })
+    }
+
+    private func commitDraft() {
+        guard let text = draft else { return }
+        draft = nil
+        if text != effective?.stringValue ?? "" { value = .string(text) }
     }
 
     private func choosePath() {

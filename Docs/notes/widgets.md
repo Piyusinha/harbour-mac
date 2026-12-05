@@ -41,7 +41,8 @@ Owner: widgets work (HarborWidgets, HarborPlatform/{Media,Stats,Weather,Calendar
 - Info.plist must contain `NSLocationUsageDescription` / `NSLocationWhenInUseUsageDescription`,
   `NSCalendarsFullAccessUsageDescription` (+ `NSCalendarsUsageDescription`) and
   `NSAppleEventsUsageDescription`, or the system won't prompt (owned by the app shell).
-- Hourly weather entries have no `is_day` in the core model; L layout approximates day as 06–18 local.
+- Hourly weather entries carry Open-Meteo's `is_day` (`WeatherReport.Hour.isDaylight`); only when the
+  provider omits it does `isDaytime()` approximate day as 06–18 local.
 - Built-ins rely on the registry granting trusted built-in permissions automatically; otherwise
   services arrive as nil and widgets show "allow …" error states.
 - The weather city is passed per call (`WeatherProviding.currentWeather(unit:city:)`), so
@@ -55,7 +56,7 @@ Fixed:
 
 Remaining risks:
 - PetModel starts a stats subscription and never stops it while hidden.
-- Per-widget config overrides are ignored for extension-wide settings (units, city, focus durations).
+- ~~Per-widget config overrides are ignored for extension-wide settings~~ (fixed, see "Per-widget settings").
 - NowPlaying AppleScript fallback runs on the main thread; `media-control --debounce=150` flag unverified;
   the service replays `nil` first so the widget briefly shows "Nothing playing".
 - ClaudeSessionsModel uses an unqualified `Clock` (reviewer C's scope).
@@ -138,7 +139,8 @@ Calendar
 - Event bars used 1.5 pt corners; canvas 2 pt on a 3 pt bar (capsule). Fixed.
 - Without the calendar permission the widget said "No more events today" and reported `.ready`; it now
   says access is off and reports `.error`. Empty day: "No more events / Enjoy the rest of today".
-- Left: the canvas shows absolute times ("2:00 PM"); we keep relative text for soon events ("in 15 min").
+- Event times are clock times as on the canvas ("2:00 PM", "14:00" with the 24-hour setting); relative
+  text only within 10 minutes of the start ("in 7 min") or while it runs ("Now"). See below.
 
 Weather
 - Sky followed only the forecast's day/night; the canvas draws the night sky in the dark tone. Fixed:
@@ -148,8 +150,8 @@ Weather
   else the bare condition, as on the canvas ("Mostly Sunny"). Hourly labels are "8PM" (no space).
 - Hourly columns are spread edge to edge (space-between) instead of equal widths.
 - Loading showed "Loading…" text; now a redacted skeleton of the real layout.
-- Left: hourly icons still approximate day as 06–18 local (no hourly `is_day` in `WeatherReport.Hour`,
-  outside this scope); the canvas's dark tone uses moon icons for all hours.
+- Hourly icons use Open-Meteo's hourly `is_day` (fixed). Left: the canvas's dark tone uses moon icons for
+  all hours; we follow the real day/night instead.
 
 System stats
 - Rings: see "All widgets". L temperature ring progress used °C/100; the canvas uses °C × 1.2 %. Fixed
@@ -204,3 +206,41 @@ See [platform.md → Performance review](platform.md#performance-review-2026-12-
 
 `WidgetActivity` is a main-actor mirror of `ActivityMonitor.shared` that publishes only on change, so
 observing it costs nothing in steady state.
+
+## Per-widget settings, hourly day/night, calendar times (2026-12-05)
+
+Research (inspiration only, no code copied):
+- Apple WidgetKit `AppIntentConfiguration`: every placed widget has its own configuration whose
+  parameters start from defaults; same model here (instance → extension-wide → manifest default).
+- KDE Plasma applets (GPL, ideas only): per-applet config groups that fall back to global defaults.
+- leits/MeetingBar (Apache-2.0), `StatusBarPresentation.swift`: a pure, testable presentation policy
+  with a threshold below which the time until an event is shown instead of its start time.
+- Open-Meteo docs: hourly `is_day` (0/1) alongside `current.is_day`.
+
+What changed:
+- `BuiltinWidgetSettings` (HarborCore) resolves every built-in setting for one instance:
+  `WidgetInstance.configuration` → extension-wide settings → manifest default. Numbers given as text are
+  accepted, invalid focus lengths fall back to the default. Widgets read it via
+  `WidgetContext.builtinSettings`.
+- Weather: models are keyed by `WeatherQuery` (city normalised, case-insensitive, + unit), so two
+  widgets with different cities/units each have their own forecast; widgets with the same query share
+  one model. Models count visible widgets (`appear`/`disappear`) and idle ones are dropped.
+- Focus timer and pet: widgets without overrides share the extension-wide timer/pet (storage keys
+  unchanged). A widget that overrides a focus length or the pet name gets its own timer/pet, stored
+  under `focusTimer.state.<instanceID>` / `pet.state.<instanceID>`.
+- GIF: the instance's GIF setting (else the extension default) is used; changing it in the pop-over
+  replaces an image picked with "Choose Image…".
+- Changing an extension-wide setting rebuilds the extension's widgets (`reloadWidgets`) so instances
+  without overrides follow it.
+- `WidgetStylePopover` shows only the settings the built-in widget reads
+  (`BuiltinWidget.settingKeys` / `WidgetConfigFields.fields`), shows the inherited value until the
+  widget has its own, writes overrides with `DockEditor.setWidgetConfiguration(id:key:value:)` and has a
+  reset button per row. Text is committed on Return or when the pop-over closes, not per keystroke.
+  Third-party extensions still get every manifest setting.
+- Hourly `is_day` is decoded tolerantly (missing/null/short arrays, 0/1, 1.0/0.0, true/false; a wrong
+  type leaves it nil instead of failing the forecast) into `WeatherReport.Hour.isDaylight`.
+- Calendar: `CalendarTileModel.eventTimeText` (clock time, 24-hour aware; "in N min" within 10 min;
+  "Now"; "All day") and `eventLine` ("10:30 Design review"). The spoken summary says "at 14:30".
+
+Risks: the per-instance timer/pet state of a removed widget stays in extension storage (small).
+`onChange(of:_:)` two-argument form (macOS 14) is used for the GIF path.

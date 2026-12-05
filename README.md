@@ -166,7 +166,8 @@ Behaviour to verify:
 - If `~/.Trash` can't be read, Trash state is polled from Finder every 30 s (Automation prompt).
 - Now Playing's AppleScript fallback polls every 2 s on a background queue while Music/Spotify run.
 - Dropping a gallery widget exactly over an app icon may be refused; drop it on empty dock space.
-- Per-widget settings for units, city and focus durations fall back to the extension-wide values.
+- Per-widget settings (style pop-over → "This widget") override the extension-wide ones; a focus
+  timer or pet with its own lengths/name runs separately from the shared one.
 - After a crash the watchdog removes the long auto-hide delay; full restore happens on next launch.
 - A rebuilt native extension bundle loads only after restarting Harbor.
 - ⌥⌘D is also macOS's "Turn Dock Hiding On/Off". If the system keeps it, turn that shortcut off in
