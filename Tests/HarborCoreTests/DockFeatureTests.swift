@@ -224,6 +224,26 @@ final class DockSceneLayoutTests: XCTestCase {
         XCTAssertGreaterThan(l.interactiveRect.height, l.body.height)
     }
 
+    func testHoverRegionsCoverTilesButNotEmptySpaceAboveTheDock() {
+        let rest = DockSceneLayout(makeInput())
+        let target = rest.items[0][1]
+        let l = DockSceneLayout(makeInput(pointer: (target.midX, target.midY)))
+        func inside(_ x: Double, _ y: Double) -> Bool { l.hoverRegions.contains { $0.contains(x: x, y: y) } }
+        let grown = l.items[0][1]
+        // The magnified icon (above the body) stays interactive, so magnification holds.
+        XCTAssertLessThan(grown.minY, l.body.minY)
+        XCTAssertTrue(inside(grown.midX, grown.minY + 2))
+        // Between two magnified icons: still inside (half a gap each side).
+        XCTAssertTrue(inside(grown.maxX + 4, (l.items[0][2].minY + grown.minY) / 2 + 10))
+        // Empty space above the dock's end (over its padding, no tile there): passes
+        // through to the app underneath.
+        let x = l.body.minX + 2, y = grown.minY + 2
+        XCTAssertFalse(inside(x, y))
+        XCTAssertTrue(l.interactiveRect.contains(x: x, y: y), "the old band would have swallowed it")
+        // The body itself is always interactive.
+        XCTAssertTrue(inside(l.body.midX, l.body.midY))
+    }
+
     func testVerticalLeftAndRight() {
         let left = DockSceneLayout(makeInput(position: .left))
         XCTAssertEqual(left.body.minX, 8, accuracy: 0.001)

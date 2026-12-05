@@ -66,6 +66,11 @@ public struct DockSceneLayout: Equatable, Sendable {
     public var hoveredItem: (row: Int, index: Int)?
     /// Body plus the space magnified icons and labels grow into.
     public var interactiveRect: HarborRect
+    /// Where the hovered dock takes the pointer and clicks: the body, plus each tile's
+    /// actual (magnified) rect widened by half a gap so moving between icons doesn't
+    /// drop out. Empty space above the dock isn't included, so a click there reaches
+    /// the app underneath (it used to be swallowed by `interactiveRect`'s full band).
+    public var hoverRegions: [HarborRect]
 
     public static func == (l: DockSceneLayout, r: DockSceneLayout) -> Bool {
         l.body == r.body && l.restingBody == r.restingBody && l.items == r.items && l.scales == r.scales &&
@@ -157,6 +162,11 @@ public struct DockSceneLayout: Equatable, Sendable {
         let headroom = input.iconSize * input.amplitude + 34
         let interactiveDepth = max(bodyDepth + headroom, maxCross - bodyNear + 34)
         self.interactiveRect = Self.rect(main: bodyStart, mainLength: bodyEnd - bodyStart, cross: bodyNear, crossLength: interactiveDepth, input: input)
+        let half = input.gap / 2
+        self.hoverRegions = [body] + itemRects.joined().map { r in
+            vertical ? HarborRect(x: r.x, y: r.y - half, width: r.width, height: r.height + input.gap)
+                     : HarborRect(x: r.x - half, y: r.y, width: r.width + input.gap, height: r.height)
+        }
     }
 
     /// Maps (main, cross) to a panel rect.

@@ -287,8 +287,9 @@ public struct DockRootView: View {
 
     private func regions(layout: DockSceneLayout) -> [CGRect] {
         let hovering = model.pointer != nil
-        let base = hovering ? layout.interactiveRect : layout.restingBody
-        var all = [base.cgRect]
+        // Hovered: the body and the (magnified) tiles only, so clicks on empty space
+        // above the dock reach the app underneath.
+        var all = (hovering ? layout.hoverRegions : [layout.restingBody]).map(\.cgRect)
         if store.isEditing || model.popup != nil { all.append(contentsOf: floatingRegions) }
         return all
     }
