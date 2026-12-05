@@ -59,6 +59,7 @@ HARBOR=(
   "ClaudeStatusPlugin:HarborCore,HarborSDK,HarborDesign"
   "HarborUI:HarborCore,HarborSDK,HarborPlatform,HarborDesign,HarborWidgets,HarborExtensionHost,ClaudeStatusPlugin"
   "HarborApp:HarborCore,HarborSDK,HarborPlatform,HarborDesign,HarborWidgets,HarborExtensionHost,HarborUI,ClaudeStatusPlugin"
+  "HarborCLI:HarborCore"
 )
 
 quote() { local IFS=,; local out=""; for x in $1; do [ -n "$x" ] && out+="\"$x\","; done; echo "${out%,}"; }
@@ -86,7 +87,7 @@ rm -rf "$WORK/Sources"; mkdir -p "$WORK/Sources"
   done
   for entry in "${HARBOR[@]}"; do
     name=${entry%%:*}; deps=${entry#*:}
-    kind=target; [ "$name" = HarborApp ] && kind=executableTarget
+    kind=target; { [ "$name" = HarborApp ] || [ "$name" = HarborCLI ]; } && kind=executableTarget
     echo "  .$kind(name: \"$name\", dependencies: [$(quote "$deps"),$ALL_STUBS], swiftSettings: shim),"
   done
   echo '])'
@@ -120,7 +121,7 @@ cd "$WORK"
 # Always rebuild from scratch: the availability check and KEEP_WARNINGS read compiler warnings,
 # which an incremental build would not repeat for unchanged files.
 rm -rf "$WORK/.build"
-TARGETS=("$@"); [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(HarborApp)   # HarborApp depends on everything
+TARGETS=("$@"); [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(HarborApp HarborCLI)   # HarborApp depends on every other target
 sed_args=()
 for entry in "${STUB_DEPS[@]}"; do sed_args+=(-e "s#$WORK/Sources/${entry%%:*}/#$STUBS/${entry%%:*}/#g"); done
 sed_args+=(-e "s#$WORK/Sources/#$ROOT/Sources/#g")
