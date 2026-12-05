@@ -17,10 +17,16 @@ public final class BuiltinWidgetsExtension: HarborExtension {
     // Shared models, created lazily on first use.
     private var nowPlayingModel: NowPlayingModel?
     private var statsModel: SystemStatsModel?
-    private var weatherModel: WeatherModel?
+    /// One weather model per city/unit, shared by the widgets that ask the same.
+    private var weatherModels: [WeatherQuery: WeatherModel] = [:]
     private var calendarModel: CalendarModel?
+    /// The shared (extension-wide) focus timer, and timers of widgets with their own lengths.
     private var focusModel: FocusTimerModel?
+    private var instanceFocusModels: [UUID: FocusTimerModel] = [:]
+    /// The shared pet, and pets of widgets with their own name.
     private var petModel: PetModel?
+    private var instancePetModels: [UUID: PetModel] = [:]
+    private var lastAppliedSettings: [String: JSONValue]?
 
     public init() {}
 
@@ -36,43 +42,41 @@ public final class BuiltinWidgetsExtension: HarborExtension {
 
     public func deactivate() {
         settingsSubscription?.cancel(); settingsSubscription = nil
-        nowPlayingModel?.stop(); statsModel?.stop(); weatherModel?.stop()
+        nowPlayingModel?.stop(); statsModel?.stop(); weatherModels.values.forEach { $0.stop() }
         calendarModel?.stop(); focusModel?.stop(); petModel?.stop()
-        nowPlayingModel = nil; statsModel = nil; weatherModel = nil
+        instanceFocusModels.values.forEach { $0.stop() }; instancePetModels.values.forEach { $0.stop() }
+        nowPlayingModel = nil; statsModel = nil; weatherModels = [:]
         calendarModel = nil; focusModel = nil; petModel = nil
+        instanceFocusModels = [:]; instancePetModels = [:]
+        lastAppliedSettings = nil
         context = nil
     }
 
+    /// Extension-wide settings changed: the shared timer and pet follow them, and
+    /// widgets are rebuilt so each instance re-resolves its own settings (a widget
+    /// without a city override moves to the new extension-wide city's model).
     private func applySettings(_ settings: [String: JSONValue]) {
         guard let context else { return }
-        weatherModel?.city = weatherCity
-        weatherModel?.unit = temperatureUnit
-        weatherModel?.refresh(force: true)
-        focusModel?.updateConfiguration(focusConfiguration)
-        if let name = context.setting("petName")?.stringValue { petModel?.setName(name) }
+        let wide = extensionWide
+        focusModel?.updateConfiguration(wide.focusConfiguration)
+        petModel?.setName(wide.petName)
+        defer { lastAppliedSettings = settings }
+        guard let previous = lastAppliedSettings, previous != settings else { return }
+        context.reloadWidgets()
     }
 
-    /// The extension-wide "City" setting; nil (empty) means the Mac's location.
-    private var weatherCity: String? {
-        guard let city = context?.setting("weatherCity")?.stringValue, !city.isEmpty else { return nil }
-        return city
+    /// Manifest defaults overlaid with the user's extension-wide settings.
+    static func extensionWideSettings(_ context: ExtensionContext) -> [String: JSONValue] {
+        var values: [String: JSONValue] = [:]
+        for field in context.manifest.settings { if let d = field.defaultValue { values[field.key] = d } }
+        values.merge(context.settings) { _, user in user }
+        return values
     }
 
-    private var temperatureUnit: TemperatureUnit {
-        context?.setting("temperatureUnit")?.stringValue == "fahrenheit" ? .fahrenheit : .celsius
-    }
-
-    private var focusConfiguration: FocusTimerConfiguration {
-        func minutes(_ key: String, _ fallback: Double) -> Double {
-            let v = context?.setting(key)?.doubleValue ?? fallback
-            return v > 0 ? v : fallback
-        }
-        return FocusTimerConfiguration(focusDuration: minutes("focusMinutes", 25) * 60,
-                                       shortBreakDuration: minutes("shortBreakMinutes", 5) * 60,
-                                       longBreakDuration: minutes("longBreakMinutes", 15) * 60,
-                                       sessionsBeforeLongBreak: Int(minutes("sessionsPerCycle", 4)),
-                                       autoStartBreaks: context?.setting("autoStartBreaks")?.boolValue ?? true,
-                                       autoStartFocus: false)
+    /// Settings with no instance overrides (the shared models use these).
+    private var extensionWide: BuiltinWidgetSettings {
+        guard let context else { return BuiltinWidgetSettings() }
+        return BuiltinWidgetSettings(extensionWide: Self.extensionWideSettings(context))
     }
 
     // MARK: - Shared models
@@ -91,12 +95,14 @@ public final class BuiltinWidgetsExtension: HarborExtension {
         return m
     }
 
-    private func weather() -> WeatherModel {
-        if let m = weatherModel { return m }
+    private func weather(_ query: WeatherQuery) -> WeatherModel {
+        if let m = weatherModels[query] { return m }
+        // Drop models no widget shows any more (e.g. a city that was changed).
+        for (q, m) in weatherModels where m.isIdle { m.stop(); weatherModels[q] = nil }
         let m = WeatherModel(service: context?.services.weather)
-        m.unit = temperatureUnit
-        m.city = weatherCity
-        weatherModel = m
+        m.unit = query.unit
+        m.city = query.city
+        weatherModels[query] = m
         return m
     }
 
@@ -107,23 +113,42 @@ public final class BuiltinWidgetsExtension: HarborExtension {
         return m
     }
 
-    private func focus() -> FocusTimerModel {
-        if let m = focusModel { return m }
+    /// The shared timer, or the instance's own when it overrides any focus length.
+    private func focus(_ settings: BuiltinWidgetSettings, instanceID: UUID) -> FocusTimerModel {
+        let configuration = settings.focusConfiguration
+        let owner = settings.focusTimerOwner(instanceID: instanceID)
+        let existing: FocusTimerModel?
+        if let owner { existing = instanceFocusModels[owner] } else { existing = focusModel }
+        if let existing {
+            // Not while SwiftUI is building views: publishing then is undefined.
+            if existing.timer.configuration != configuration {
+                Task { @MainActor in existing.updateConfiguration(configuration) }
+            }
+            return existing
+        }
         let ctx = context
-        let m = FocusTimerModel(configuration: focusConfiguration, storage: ctx?.storage) { [weak ctx] title, body in
+        let m = FocusTimerModel(configuration: configuration, storage: ctx?.storage,
+                                storageKey: FocusTimerModel.storageKey(owner: owner)) { [weak ctx] title, body in
             ctx?.notify(title: title, body: body)
         }
-        focusModel = m
+        if let owner { instanceFocusModels[owner] = m } else { focusModel = m }
         return m
     }
 
-    private func pet() -> PetModel {
-        if let m = petModel { return m }
-        let name = context?.setting("petName")?.stringValue ?? "Pinch"
-        let m = PetModel(name: name.isEmpty ? "Pinch" : name, storage: context?.storage,
+    /// The shared pet, or the instance's own when it has its own name.
+    private func pet(_ settings: BuiltinWidgetSettings, instanceID: UUID) -> PetModel {
+        let name = settings.petName
+        let owner = settings.petOwner(instanceID: instanceID)
+        let existing: PetModel?
+        if let owner { existing = instancePetModels[owner] } else { existing = petModel }
+        if let existing {
+            if existing.brain.state.name != name { Task { @MainActor in existing.setName(name) } }
+            return existing
+        }
+        let m = PetModel(name: name, storage: context?.storage, storageKey: PetModel.storageKey(owner: owner),
                          stats: context?.services.systemStats != nil ? stats() : nil,
                          music: context?.services.nowPlaying != nil ? nowPlaying() : nil)
-        petModel = m
+        if let owner { instancePetModels[owner] = m } else { petModel = m }
         return m
     }
 
@@ -131,6 +156,8 @@ public final class BuiltinWidgetsExtension: HarborExtension {
 
     public func makeWidgetView(kind: String, context widget: WidgetContext) -> AnyView? {
         guard let w = BuiltinWidget(rawValue: kind) else { return nil }
+        // Each instance's own settings win over the extension-wide ones.
+        let settings = widget.builtinSettings
         switch w {
         case .analogClock:
             if widget.variant == "digital" { return AnyView(DigitalClockWidget(context: widget)) }
@@ -141,15 +168,15 @@ public final class BuiltinWidgetsExtension: HarborExtension {
         case .nowPlaying:
             return AnyView(NowPlayingWidget(model: nowPlaying()))
         case .calendarDate:
-            return AnyView(CalendarWidget(model: calendar()))
+            return AnyView(CalendarWidget(model: calendar(), use24Hour: settings.use24HourClock))
         case .weather:
-            return AnyView(WeatherWidget(model: weather()))
+            return AnyView(WeatherWidget(model: weather(settings.weatherQuery)))
         case .systemStats:
             return AnyView(SystemStatsWidget(context: widget, model: stats()))
         case .focusTimer:
-            return AnyView(FocusTimerWidget(model: focus()))
+            return AnyView(FocusTimerWidget(model: focus(settings, instanceID: widget.instanceID)))
         case .pixelPet:
-            return AnyView(PixelPetWidget(model: pet()))
+            return AnyView(PixelPetWidget(model: pet(settings, instanceID: widget.instanceID)))
         case .gif:
             return AnyView(GIFWidget(context: widget))
         }

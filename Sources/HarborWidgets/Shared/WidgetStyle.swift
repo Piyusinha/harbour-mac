@@ -277,4 +277,11 @@ extension WidgetContext {
     func string(_ key: String) -> String? { configuration(key)?.stringValue }
     func bool(_ key: String) -> Bool? { configuration(key)?.boolValue }
     func double(_ key: String) -> Double? { configuration(key)?.doubleValue }
+
+    /// Built-in widget settings for this instance: its own configuration over the
+    /// extension-wide settings over the manifest defaults.
+    var builtinSettings: BuiltinWidgetSettings {
+        BuiltinWidgetSettings(instance: instance.configuration,
+                              extensionWide: BuiltinWidgetsExtension.extensionWideSettings(extensionContext))
+    }
 }

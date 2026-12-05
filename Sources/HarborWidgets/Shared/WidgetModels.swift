@@ -131,10 +131,25 @@ final class WeatherModel: ObservableObject {
     private var loop: Task<Void, Never>?
     private var lastFetch: Date = .distantPast
     private var activity: HarborCore.HarborSubscription?
+    /// Weather widgets currently showing this model (one model per city/unit).
+    private var viewers = 0
+    private var wasShown = false
+    /// Shown before and by no widget now (a model just created for a widget that
+    /// hasn't appeared yet is not idle).
+    var isIdle: Bool { wasShown && viewers == 0 }
 
     init(service: WeatherProviding?) {
         self.service = service
         isAvailable = service != nil
+    }
+
+    /// A widget appeared: refresh loop runs while at least one shows this model.
+    func appear() { viewers += 1; wasShown = true; start() }
+
+    /// A widget disappeared; the loop stops with the last one.
+    func disappear() {
+        viewers = max(0, viewers - 1)
+        if viewers == 0 { stop() }
     }
 
     func start() {
@@ -254,13 +269,20 @@ final class FocusTimerModel: ObservableObject {
     private var tickerIsLive = false
     private var activity: HarborCore.HarborSubscription?
     private var dockOnScreen = ActivityMonitor.shared.state.isDockOnScreen
-    private static let storageKey = "focusTimer.state"
+    private let storageKey: String
 
-    init(configuration: FocusTimerConfiguration, storage: KeyValueStoring?, clock: HarborClock = SystemClock(), notify: @escaping @MainActor (String, String) -> Void) {
+    /// The shared timer keeps the original key; a widget with its own lengths has its own.
+    nonisolated static func storageKey(owner: UUID?) -> String {
+        owner.map { "focusTimer.state.\($0.uuidString)" } ?? "focusTimer.state"
+    }
+
+    init(configuration: FocusTimerConfiguration, storage: KeyValueStoring?, storageKey: String = FocusTimerModel.storageKey(owner: nil),
+         clock: HarborClock = SystemClock(), notify: @escaping @MainActor (String, String) -> Void) {
         self.clock = clock
         self.storage = storage
+        self.storageKey = storageKey
         self.notify = notify
-        if let saved = storage?.value(forKey: Self.storageKey)?.stringValue,
+        if let saved = storage?.value(forKey: storageKey)?.stringValue,
            let data = saved.data(using: .utf8),
            var restored = try? JSONDecoder().decode(FocusTimer.self, from: data) {
             restored.configuration = configuration
@@ -357,7 +379,7 @@ final class FocusTimerModel: ObservableObject {
 
     private func persist() {
         guard let data = try? JSONEncoder().encode(timer), let s = String(data: data, encoding: .utf8) else { return }
-        storage?.set(.string(s), forKey: Self.storageKey)
+        storage?.set(.string(s), forKey: storageKey)
     }
 
     func stop() { ticker?.invalidate(); ticker = nil }
@@ -375,19 +397,27 @@ final class PetModel: ObservableObject {
     private var activity: HarborCore.HarborSubscription?
     private var dockOnScreen = true
     private var stepsSinceSave = 0
-    private static let storageKey = "pet.state"
+    private let storageKey: String
 
-    init(name: String, storage: KeyValueStoring?, stats: SystemStatsModel?, music: NowPlayingModel?) {
+    /// The shared pet keeps the original key; a widget with its own name has its own pet.
+    nonisolated static func storageKey(owner: UUID?) -> String {
+        owner.map { "pet.state.\($0.uuidString)" } ?? "pet.state"
+    }
+
+    init(name: String, storage: KeyValueStoring?, storageKey: String = PetModel.storageKey(owner: nil),
+         stats: SystemStatsModel?, music: NowPlayingModel?) {
         self.storage = storage
+        self.storageKey = storageKey
         self.stats = stats
         self.music = music
-        if let saved = storage?.value(forKey: Self.storageKey)?.stringValue,
+        if let saved = storage?.value(forKey: storageKey)?.stringValue,
            let data = saved.data(using: .utf8),
            let restored = try? JSONDecoder().decode(PixelPetBrain.self, from: data) {
             brain = restored
         } else {
             brain = PixelPetBrain(state: PetState(name: name, now: Date()), seed: UInt64.random(in: 1...UInt64.max))
         }
+        setName(name)   // the configured name wins over a saved one
     }
 
     func setName(_ name: String) {
@@ -461,7 +491,7 @@ final class PetModel: ObservableObject {
     private func persist() {
         stepsSinceSave = 0
         guard let data = try? JSONEncoder().encode(brain), let s = String(data: data, encoding: .utf8) else { return }
-        storage?.set(.string(s), forKey: Self.storageKey)
+        storage?.set(.string(s), forKey: storageKey)
     }
 
     func stop() {

@@ -60,9 +60,9 @@ struct AnalogClockWidget: View {
     @Environment(\.harborWidget) private var info
     @ObservedObject private var activity = WidgetActivity.shared
 
-    private var use24h: Bool { context.bool("use24HourClock") ?? false }
+    private var use24h: Bool { context.builtinSettings.use24HourClock }
     private var cities: [WorldClockCity] {
-        let list = WorldClockCity.parseList(context.string("worldClocks") ?? "")
+        let list = context.builtinSettings.worldClocks
         let chosen = list.isEmpty ? WorldClockCity.defaults : list
         return Array(chosen.prefix(WidgetDesign.maxWorldClocks))
     }
@@ -145,7 +145,7 @@ struct DigitalClockWidget: View {
     @Environment(\.harborWidget) private var info
     @ObservedObject private var activity = WidgetActivity.shared
 
-    private var use24h: Bool { context.bool("use24HourClock") ?? false }
+    private var use24h: Bool { context.builtinSettings.use24HourClock }
 
     var body: some View {
         let palette = WidgetPalette(info)

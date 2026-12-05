@@ -95,6 +95,15 @@ final class GIFModel: ObservableObject {
         load()
     }
 
+    /// The widget's configured GIF changed (style pop-over or extension default):
+    /// it replaces the image picked with "Choose Image…", which is forgotten.
+    func setConfiguredPath(_ newPath: String?) {
+        guard newPath != path else { return }
+        storage.set(nil, forKey: storageKey)
+        path = newPath
+        load()
+    }
+
     func choose() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.gif, .png, .jpeg, .heic, .webP, .image]
@@ -132,9 +141,14 @@ struct GIFWidget: View {
 
     // GIFModel and ExtensionContext are main-actor isolated (explicit for pre-Xcode 16 SDKs,
     // where only `View.body` is main-actor).
+    /// This instance's GIF setting (its own, else the extension's default GIF).
+    private let configuredPath: String?
+
     @MainActor init(context: WidgetContext) {
+        let configured = context.builtinSettings.gifPath
+        configuredPath = configured
         _model = StateObject(wrappedValue: GIFModel(instanceID: context.instanceID,
-                                                    configuredPath: context.string("gifPath"),
+                                                    configuredPath: configured,
                                                     storage: context.extensionContext.storage))
     }
 
@@ -194,6 +208,7 @@ struct GIFWidget: View {
             }
         }
         .widgetPhase(model.error.map { WidgetPhase.error($0) } ?? WidgetPhase.ready)
+        .onChange(of: configuredPath) { _, newPath in model.setConfiguredPath(newPath) }
     }
 }
 

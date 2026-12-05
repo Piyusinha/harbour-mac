@@ -5,6 +5,8 @@ import HarborSDK
 /// `calendar.date`: date tile; M adds the next two events, L adds the week strip.
 struct CalendarWidget: View {
     @ObservedObject var model: CalendarModel
+    /// This widget's 24-hour setting (instance override or extension-wide).
+    var use24Hour: Bool = false
     @Environment(\.harborWidget) private var info
     @ObservedObject private var activity = WidgetActivity.shared
 
@@ -16,7 +18,7 @@ struct CalendarWidget: View {
             let tile = CalendarTileModel(now: now, events: model.events, locale: Locale.current)
             let summary = WidgetSpokenSummary.calendar(tile, now: now,
                                                        canReadEvents: model.isAvailable && model.authorization == .granted,
-                                                       locale: Locale.current)
+                                                       locale: Locale.current, use24Hour: use24Hour)
             WidgetCanvas { _ in
                 HStack(spacing: d(10)) {
                     // The date tile speaks for the whole widget; the agenda
@@ -148,8 +150,10 @@ struct CalendarWidget: View {
         Text(e.title).font(d.pro(11.5, .semibold)).foregroundStyle(palette.fg).lineLimit(1)
     }
 
+    /// Clock time as on the canvas ("10:30 AM" / "10:30"); "in 7 min" only
+    /// within ten minutes of the start, "Now" while it runs.
     private func time(_ e: CalendarEvent, now: Date, _ palette: WidgetPalette, d: DesignScale) -> some View {
-        Text(CalendarTileModel.relativeText(for: e, now: now, locale: Locale.current))
+        Text(CalendarTileModel.eventTimeText(for: e, now: now, use24Hour: use24Hour, locale: Locale.current))
             .font(d.pro(10.5))
             .foregroundStyle(palette.fg2)
             .lineLimit(1)

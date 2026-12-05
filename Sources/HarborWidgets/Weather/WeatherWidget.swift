@@ -27,7 +27,8 @@ struct WeatherWidget: View {
             model.report,
             errorMessage: model.isAvailable ? model.errorMessage : "Weather needs location and network access.",
             hours: info.size == .large ? 4 : 0))
-        .onAppear { model.start() }
+        .onAppear { model.appear() }
+        .onDisappear { model.disappear() }
     }
 
     /// Day sky, darkened just enough for the white text (`WidgetToneLegibility.weatherSky`).
@@ -157,7 +158,7 @@ struct WeatherWidget: View {
         let hourText: String = isNow ? "Now" : WidgetDesign.compactHourLabel(h.date.formatted(.dateTime.hour()))
         return VStack(spacing: d(4)) {
             Text(hourText).font(d.pro(10, .semibold)).opacity(0.85).lineLimit(1)
-            icon(h.condition, day: Self.isDaytime(h.date), box: d(17)).frame(width: d(20), height: d(20))
+            icon(h.condition, day: h.isDaytime(), box: d(17)).frame(width: d(20), height: d(20))
             Text(WidgetFormat.degrees(h.temperature)).font(d.pro(12, .semibold)).lineLimit(1)
         }
         .fixedSize()
@@ -169,7 +170,4 @@ struct WeatherWidget: View {
         guard words.count > 1 else { return name }
         return words.compactMap(\.first).map(String.init).joined().uppercased()
     }
-
-    /// Hourly entries don't carry is_day; approximate with local hours 6–18.
-    static func isDaytime(_ date: Date) -> Bool { (6..<18).contains(Calendar.current.component(.hour, from: date)) }
 }

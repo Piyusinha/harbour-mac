@@ -32,7 +32,7 @@ struct SystemStatsWidget: View {
     @ObservedObject var model: SystemStatsModel
     @Environment(\.harborWidget) private var info
 
-    private var unit: TemperatureUnit { context.string("temperatureUnit") == "fahrenheit" ? .fahrenheit : .celsius }
+    private var unit: TemperatureUnit { context.builtinSettings.temperatureUnit }
 
     var body: some View {
         let palette = WidgetPalette(info)
