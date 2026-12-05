@@ -102,6 +102,12 @@ final class DockWindowController: NSObject {
                     guard let self, DockPointerPolling.needsWindowChecks(self.store.behaviour.autoHide) else { return }
                     self.lastWindowCheck = .distantPast
                     self.evaluateAutoHide()
+                    // Entering or leaving full screen animates for ~1 s: look again once it settles.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                        guard let self else { return }
+                        self.lastWindowCheck = .distantPast
+                        self.evaluateAutoHide()
+                    }
                 }
             })
         }
@@ -199,6 +205,11 @@ final class DockWindowController: NSObject {
         // (and every pointer move in follow-the-pointer mode), so only set on change.
         if bridge.panelSize != frame.size { bridge.panelSize = frame.size }
         panel.level = behaviour.keepAboveFullScreen ? DockPanel.raisedLevel : DockPanel.dockLevel
+        // "Show on all desktops": off keeps the dock on the desktop (Space) it opened on.
+        let spaces: NSWindow.CollectionBehavior = behaviour.showInAllSpaces ? .canJoinAllSpaces : []
+        // Transient: hidden by macOS during Mission Control (the system Dock shows there).
+        let wanted = spaces.union([.transient, .fullScreenAuxiliary, .ignoresCycle])
+        if panel.collectionBehavior != wanted { panel.collectionBehavior = wanted }
         autoHide.mode = behaviour.autoHide
         autoHide.revealDelay = behaviour.revealDelay
         autoHide.hideDelay = behaviour.hideDelay
@@ -336,13 +347,48 @@ enum WindowOcclusion {
         return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    /// Whether the frontmost app shows a full-screen window on this display.
+    ///
+    /// Asks the window itself (`AXFullScreen`) when Harbor has Accessibility: on
+    /// a MacBook with a camera notch full-screen windows stop below the notch, so
+    /// they are shorter than the screen and a size check alone misses them. Without
+    /// Accessibility: a window as wide as the screen, from its bottom edge to at
+    /// most the notch/menu-bar height short of the top.
     static func frontmostIsFullScreen(on screen: CGRect) -> Bool {
-        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              front != ProcessInfo.processInfo.processIdentifier else { return false }
+        if AXIsProcessTrusted() {
+            let app = AXUIElementCreateApplication(front)
+            AXUIElementSetMessagingTimeout(app, 0.2)
+            var windowsValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsValue) == .success,
+                  let windows = windowsValue as? [AXUIElement] else { return false }
+            for window in windows {
+                var full: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &full) == .success,
+                      (full as? Bool) == true else { continue }
+                // On this display? (AX frames are top-left based; compare by width and x.)
+                var posValue: CFTypeRef?, sizeValue: CFTypeRef?
+                var pos = CGPoint.zero, size = CGSize.zero
+                if AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posValue) == .success,
+                   AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue) == .success {
+                    AXValueGetValue(posValue as! AXValue, .cgPoint, &pos)
+                    AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+                    if pos.x + size.width / 2 < screen.minX || pos.x + size.width / 2 > screen.maxX { continue }
+                }
+                return true
+            }
+            return false
+        }
+        let notchAllowance: CGFloat = NSScreen.screens.first { $0.frame == screen }.map { max($0.safeAreaInsets.top, 0) } ?? 0
         for w in windowList() {
             guard (w[kCGWindowOwnerPID as String] as? Int32) == front,
                   (w[kCGWindowLayer as String] as? Int) == 0,
-                  let r = appKitRect(w) else { continue }
-            if abs(r.width - screen.width) < 1 && abs(r.height - screen.height) < 1 && screen.intersects(r) { return true }
+                  let r = appKitRect(w), screen.intersects(r) else { continue }
+            let fullWidth = abs(r.width - screen.width) < 1
+            let fromBottom = abs(r.minY - screen.minY) < 1
+            let tallEnough = r.height >= screen.height - notchAllowance - 1
+            if fullWidth && fromBottom && tallEnough && (notchAllowance > 0 || abs(r.height - screen.height) < 1) { return true }
         }
         return false
     }

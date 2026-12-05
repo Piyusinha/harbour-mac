@@ -206,7 +206,8 @@ public final class DockStore: ObservableObject {
         layoutEngine.rows(for: space(forDisplay: displayID).layout.applying(settings.appRules), running: runningApps,
                           badges: appearance.showBadges ? badges : [:],
                           attention: attention, progress: progress, statuses: statuses, minimizedWindows: minimizedWindows,
-                          usage: usage, runningLimit: runningLimit, suggestions: suggestions, essentials: essentials)
+                          usage: usage, runningLimit: runningLimit, suggestions: suggestions, essentials: essentials,
+                          showDividers: appearance(forDisplay: displayID).showDividers)
     }
 
     // MARK: - App rules (shared by every Space and preset)
@@ -334,10 +335,16 @@ public final class DockStore: ObservableObject {
         let after = settings.behaviour
         scheduleSave()
         if before.hideSystemDock != after.hideSystemDock {
-            do { try services.systemDock.setSystemDockHidden(after.hideSystemDock) }
+            do {
+                try services.systemDock.setSystemDockHidden(after.hideSystemDock)
+                if after.hideSystemDock { try services.systemDock.alignHiddenDock(to: after.position) }
+            }
             catch { reportError("Couldn't change the system Dock: \(error.localizedDescription)") }
         }
         if before.minimizeIntoIcon != after.minimizeIntoIcon { syncMinimizedWindowsMonitor() }
+        if before.position != after.position, after.hideSystemDock {
+            try? services.systemDock.alignHiddenDock(to: after.position)
+        }
         if before.launchAtLogin != after.launchAtLogin {
             do { try services.launchAtLogin.setEnabled(after.launchAtLogin) }
             catch { reportError("Couldn't change Launch at Login: \(error.localizedDescription)") }

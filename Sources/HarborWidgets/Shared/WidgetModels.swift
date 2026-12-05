@@ -39,6 +39,12 @@ final class NowPlayingModel: ObservableObject {
                 if !self.hasReceivedFirstValue { self.hasReceivedFirstValue = true }
             }
         }
+        // A service with nothing to report (no player open) may never send a
+        // first value; after a moment that means "Not Playing", not "Loading…".
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if let self, !self.hasReceivedFirstValue { self.hasReceivedFirstValue = true }
+        }
     }
 
     private var artworkGeneration = 0

@@ -3,7 +3,10 @@ import SwiftUI
 import HarborCore
 import HarborSDK
 
-/// Optional plug-in: shows what your Claude Code sessions are doing.
+/// Agents: what your coding agents (Claude Code, Codex) are doing, and a
+/// place to answer them. Hooks send events to a local socket; permission
+/// prompts and Claude's questions wait on their connection until you answer in
+/// the dock panel (Allow / Deny / an option), or hand them back to the terminal.
 ///
 /// Claude Code hooks pipe their JSON input to `harbor-hook.sh`, which writes it
 /// to a Unix socket Harbor listens on. Events are folded into per-session state
@@ -11,8 +14,8 @@ import HarborSDK
 /// dock item with a badge. Off by default; enabling it asks for permission.
 @MainActor
 public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaults {
-    /// Off until the user turns it on (and grants the socket permission).
-    public var isEnabledByDefault: Bool { false }
+    /// On by default: nothing happens until an agent is connected (its hooks installed).
+    public var isEnabledByDefault: Bool { true }
 
     public static let extensionID = "harbor.claude-status"
     public static let widgetKind = "sessions"
@@ -30,15 +33,15 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
     public init(socketURL: URL? = nil) {
         self.socketURL = socketURL ?? JSONFileSettingsStore.defaultDirectory().appendingPathComponent("claude.sock")
         self.manifest = ExtensionManifest(
-            id: Self.extensionID, name: "Claude Code Status", version: SemanticVersion(1, 0, 0), author: "Harbor",
-            summary: "See which Claude Code sessions are working, done, or waiting for you.",
-            symbolName: "sparkles", runtime: .builtin,
+            id: Self.extensionID, name: "Agents", version: SemanticVersion(2, 0, 0), author: "Harbor",
+            summary: "Claude Code and Codex sessions: what they're doing, their questions and permission prompts (answer them from the dock), and usage.",
+            symbolName: "sparkles.rectangle.stack", runtime: .builtin,
             permissions: [.localSocket(name: "claude"), .notifications],
-            widgets: [WidgetContribution(kind: Self.widgetKind, name: "Claude Sessions", summary: "Live status of your Claude Code sessions.",
-                                         symbolName: "sparkles", sizes: [.small, .medium, .large], defaultSize: .medium)],
-            dockItems: [DockItemContribution(kind: Self.dockItemKind, name: "Claude", symbolName: "sparkles")],
+            widgets: [WidgetContribution(kind: Self.widgetKind, name: "Agent Sessions", summary: "Live status of your coding agents.",
+                                         symbolName: "sparkles", sizes: [.small, .medium, .large], defaultSize: .large)],
+            dockItems: [DockItemContribution(kind: Self.dockItemKind, name: "Agents", symbolName: "sparkles.rectangle.stack")],
             settings: [
-                ConfigField(key: "notify", label: "Notify me when a session needs me", type: .toggle, defaultValue: .bool(false)),
+                ConfigField(key: "notify", label: "Notify me when a session needs me", type: .toggle, defaultValue: .bool(true)),
                 ConfigField(key: "badgeApp", label: "Show the waiting count on", type: .choice, defaultValue: .string("None"),
                             choices: ["None", "Terminal", "iTerm", "Ghostty", "Warp", "Visual Studio Code", "Cursor"],
                             help: "Puts a badge with the number of sessions waiting for you on that app's dock icon."),
@@ -61,6 +64,10 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
         server.onLine = { [weak self] line in
             Task { @MainActor in self?.model.ingest(line) }
         }
+        server.onRequestExpired = { [weak self] id in
+            Task { @MainActor in self?.model.requestExpired(id) }
+        }
+        model.sendReply = { [weak server] id, data in server?.reply(to: id, with: data) ?? false }
         do {
             try server.start()
             model.setServerError(nil)
@@ -69,10 +76,14 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
             throw error
         }
         self.server = server
+        // Connected agents run the hook script from Harbor's folder: keep it current.
+        AgentHookInstaller.refreshScriptIfConnected(socketPath: socketURL.path)
         model.startPruning()
+        model.startUsageUpdates()
         model.onSessionNeedsInput = { [weak self] session in
             guard let self, let ctx = self.context, ctx.setting("notify")?.boolValue == true else { return }
-            ctx.notify(title: "\(session.displayName) needs you", body: session.lastMessage ?? "Claude is waiting for your input.")
+            ctx.notify(title: "\(session.displayName) needs you",
+                       body: session.lastMessage ?? "\(session.agent.displayName) is waiting for your input. Answer it from the dock.")
         }
         model.onWaitingCountChanged = { [weak self] count in self?.updateBadge(count) }
         settingsSubscription = context.observeSettings { [weak self] _ in
@@ -87,7 +98,9 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
     public func deactivate() {
         server?.stop()
         server = nil
+        model.sendReply = nil
         model.stop()
+        model.stopUsageUpdates()
         if let app = badgedApp { context?.setBadge(nil, forAppBundleID: app) }
         badgedApp = nil
         settingsSubscription = nil
@@ -110,7 +123,19 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
 
     public func makeDockItemView(kind: String, context: DockItemContext) -> AnyView? {
         guard kind == Self.dockItemKind else { return nil }
-        return AnyView(ClaudeDockItemView(model: model))
+        return AnyView(AgentsDockIcon(model: model))
+    }
+
+    /// Only the icon-sized dock item uses a hover card; the widget opens in place
+    /// on hover like the other widgets.
+    public func makeHoverCard(kind: String, context: DockItemContext) -> AnyView? {
+        guard kind == Self.dockItemKind else { return nil }
+        return AnyView(AgentsHoverCard(model: model))
+    }
+
+    public func makeDockItemPanel(kind: String, context: DockItemContext) -> AnyView? {
+        guard kind == Self.dockItemKind || kind == Self.widgetKind else { return nil }
+        return AnyView(AgentsPanel(model: model, socketPath: socketURL.path, context: self.context))
     }
 
     public func performDockItemAction(kind: String, context: DockItemContext) {
@@ -121,6 +146,6 @@ public final class ClaudeStatusExtension: HarborExtension, HarborExtensionDefaul
     }
 
     public func makeSettingsView(context: ExtensionContext) -> AnyView? {
-        AnyView(ClaudeSetupView(socketPath: socketURL.path, context: context, model: model))
+        AnyView(AgentsPanel(model: model, socketPath: socketURL.path, context: context))
     }
 }

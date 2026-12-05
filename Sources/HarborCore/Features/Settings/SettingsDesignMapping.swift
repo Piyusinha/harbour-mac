@@ -101,6 +101,7 @@ public enum WidgetChipPalette {
             case .focusTimer: return .systemOrange
             case .pixelPet: return RGBAColor(hex: "#FF8A65")!
             case .gif: return .systemPurple
+            case .timeWeather: return .systemTeal
             }
         }
         // Stable colour for extension widgets: a simple deterministic hash.

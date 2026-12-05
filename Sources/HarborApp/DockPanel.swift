@@ -20,7 +20,9 @@ final class DockPanel: NSPanel {
         acceptsMouseMovedEvents = true
         animationBehavior = .none
         isReleasedWhenClosed = false
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        // Transient: macOS hides the dock during Mission Control / App Exposé, where it
+        // would cover window previews next to the system Dock (which always shows there).
+        collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary, .ignoresCycle]
         level = DockPanel.dockLevel
         // Start click-through; the controller enables events over the dock only.
         ignoresMouseEvents = true

@@ -29,9 +29,11 @@ public final class SystemDockController: SystemDockControlling {
             if savedSnapshot == nil {
                 let autohide = readBool("autohide"), delay = readNumber("autohide-delay")
                 // If the Dock already looks hidden by us (e.g. snapshot lost), assume macOS defaults.
+                let orientation = readOutput("orientation")?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let snapshot = SystemDockDefaults.looksHiddenByHarbor(autohide: autohide, delay: delay)
                     ? SystemDockSnapshot(autohide: nil, autohideDelay: nil, autohideTimeModifier: nil)
-                    : SystemDockSnapshot(autohide: autohide, autohideDelay: delay, autohideTimeModifier: readNumber("autohide-time-modifier"))
+                    : SystemDockSnapshot(autohide: autohide, autohideDelay: delay, autohideTimeModifier: readNumber("autohide-time-modifier"),
+                                         orientation: orientation, orientationSaved: true)
                 try save(snapshot)
             }
             try apply(SystemDockDefaults.hideCommands())
@@ -46,6 +48,21 @@ public final class SystemDockController: SystemDockControlling {
         try apply(SystemDockDefaults.restoreCommands(to: snapshot))
         defaults.removeObject(forKey: Self.snapshotKey)
         logger.info("System Dock restored", category: "system-dock")
+    }
+
+    public func alignHiddenDock(to position: DockPosition) throws {
+        guard var snapshot = savedSnapshot else { return }        // only while Harbor hides the Dock
+        let current = readOutput("orientation")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = SystemDockDefaults.orientation(for: position)
+        guard current != target else { return }
+        // Older snapshots don't know the original edge: it's still the current one.
+        if snapshot.orientationSaved != true {
+            snapshot.orientation = current
+            snapshot.orientationSaved = true
+            try save(snapshot)
+        }
+        try apply([SystemDockDefaults.alignCommand(to: position)])
+        logger.info("Hidden system Dock moved to the \(target) edge (window animations follow Harbor)", category: "system-dock")
     }
 
     /// Call early at launch: if the previous session didn't restore (crash),

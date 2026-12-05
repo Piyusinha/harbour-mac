@@ -40,7 +40,8 @@ public struct DockLayoutEngine: Sendable {
                      now: Date = Date(),
                      runningLimit: Int? = nil,
                      suggestions: [AppSuggestion] = [],
-                     essentials: [AppReference] = []) -> [[DockEntry]] {
+                     essentials: [AppReference] = [],
+                     showDividers: Bool = true) -> [[DockEntry]] {
         func decoration(for ref: AppReference) -> AppDecoration {
             let match = running.first { $0.matches(ref) }
             let key = ref.bundleIdentifier ?? ref.path ?? ""
@@ -112,13 +113,16 @@ public struct DockLayoutEngine: Sendable {
             appEntries.insert(contentsOf: cards, at: place.index)
         }
 
-        let widgetEntries = showWidgets ? layout.widgets.map { DockEntry(item: $0, shelf: .widgets) } : []
+        if !showDividers { appEntries.removeAll { $0.item.content.isDivider } }
+        let widgetEntries = (showWidgets ? layout.widgets.map { DockEntry(item: $0, shelf: .widgets) } : [])
+            .filter { showDividers || !$0.item.content.isDivider }
 
         switch layout.rowMode {
         case .two:
             return widgetEntries.isEmpty ? [appEntries] : [appEntries, widgetEntries]
         case .one:
             guard !widgetEntries.isEmpty else { return [appEntries] }
+            guard showDividers else { return [widgetEntries + appEntries] }
             let divider = DockEntry(item: DockItem(id: UUID.deterministic(from: "one-row-divider"), content: .divider), shelf: .widgets)
             return [widgetEntries + [divider] + appEntries]
         }

@@ -97,7 +97,6 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     private var reloadDebounce: Task<Void, Never>?
     /// `harbor reload` requests (distributed notification), observed in developer mode only.
     private var reloadRequestObserver: NSObjectProtocol?
-    private var notificationsAuthorized: Bool?
     private let failurePolicy = ExtensionFailurePolicy.standard
     private lazy var logTap = ExtensionLogTap(diagnostics: diagnostics)
 
@@ -371,6 +370,25 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         return a.instance.makeDockItemView(kind: kind, context: DockItemContext(itemID: item.id, extensionContext: a.context))
     }
 
+    /// The panel an extension dock item or widget opens on click, if it has one.
+    public func dockItemPanel(for item: DockItem) -> AnyView? {
+        guard let t = interactionTarget(item) else { return nil }
+        return t.active.instance.makeDockItemPanel(kind: t.kind, context: DockItemContext(itemID: item.id, extensionContext: t.active.context))
+    }
+
+    /// A widget's name from its extension's manifest ("Now Playing", "Agent Sessions").
+    public func displayName(for item: DockItem) -> String {
+        if case .widget(let w) = item.content, let entry = entries[w.extensionID],
+           let name = entry.manifest.widgets.first(where: { $0.kind == w.kind })?.name { return name }
+        return item.displayName
+    }
+
+    /// The hover card an extension dock item or widget shows, if it has one.
+    public func hoverCard(for item: DockItem) -> AnyView? {
+        guard let t = interactionTarget(item) else { return nil }
+        return t.active.instance.makeHoverCard(kind: t.kind, context: DockItemContext(itemID: item.id, extensionContext: t.active.context))
+    }
+
     public func performDockItemAction(for item: DockItem, extensionID: String, kind: String) {
         guard let a = active[extensionID] else { return }
         // `handleTap`'s default calls `performDockItemAction` for dock items.
@@ -512,13 +530,17 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         content.body = body
         content.subtitle = entries[extensionID]?.manifest.name ?? ""
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        if notificationsAuthorized == nil {
-            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                Task { @MainActor in self.notificationsAuthorized = granted }
-                if granted { center.add(request) }
+        // Ask macOS each time (cheap): a permission granted later in System Settings
+        // works at once, without restarting Harbor.
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in if granted { center.add(request) } }
+            case .authorized, .provisional, .ephemeral:
+                center.add(request)
+            default:
+                break
             }
-        } else if notificationsAuthorized == true {
-            center.add(request)
         }
     }
 
@@ -734,6 +756,14 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         guard let dir = examplesDirectory else { examples = []; return }
         let scanner = ExtensionScanner(validator: validator)
         examples = scanner.scan(root: dir).filter { $0.manifest != nil }
+        // An installed copy of a bundled example that is older shows under Updates.
+        var changed = false
+        for example in examples {
+            guard let m = example.manifest, let entry = entries[m.id], case .folder = entry.source else { continue }
+            let newer: SemanticVersion? = m.version > entry.manifest.version ? m.version : nil
+            if latestVersions[m.id] != newer { latestVersions[m.id] = newer; changed = true }
+        }
+        if changed { refreshRecords() }
     }
 
     // MARK: - Developer mode

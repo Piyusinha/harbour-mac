@@ -53,6 +53,16 @@ struct LayoutSettingsPane: View {
                 }
                 .disabled(!MagnificationControl.isOn(store.appearance.magnification))
             }
+            Section("Apps and widgets") {
+                Toggle("Suggest the apps I use most", isOn: Binding(get: { store.appRules.smartApps }, set: { store.setSmartApps($0) }))
+                Stepper("Suggested apps: \(store.appRules.suggestedAppCount)",
+                        value: Binding(get: { store.appRules.suggestedAppCount }, set: { store.setSuggestedAppCount($0) }), in: 0...20)
+                    .disabled(!store.appRules.smartApps)
+                Stepper("Open apps with their own icon: \(store.appRules.maxRunningApps)",
+                        value: Binding(get: { store.appRules.maxRunningApps }, set: { store.setMaxRunningApps($0) }), in: 0...20)
+                Toggle("Open widgets on hover (they rest at icon size)", isOn: store.bindBehaviour(\.compactWidgets))
+                Toggle("Two rows: show the widget row on hover", isOn: store.bindBehaviour(\.widgetRowOnHover))
+            }
             Section {
                 Toggle("Show dividers between sections", isOn: store.bindAppearance(\.showDividers))
                 Toggle("Show indicators for open apps", isOn: indicatorsOn)

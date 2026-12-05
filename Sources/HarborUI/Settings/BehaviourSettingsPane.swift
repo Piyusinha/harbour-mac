@@ -61,6 +61,10 @@ struct BehaviourSettingsPane: View {
                 Toggle("Bounce when apps open", isOn: store.bindBehaviour(\.bounceOnLaunch))
                 Toggle("Bounce when apps need attention", isOn: store.bindBehaviour(\.bounceOnAttention))
                 Toggle("Open Harbor at login", isOn: store.bindBehaviour(\.launchAtLogin))
+                Toggle(isOn: store.bindBehaviour(\.showMenuBarIcon)) {
+                    Text("Show Harbor in the menu bar")
+                    Text("Without it, right-click the dock for Settings and Quit, or open Harbor again to show Settings.")
+                }
                 Toggle("Show on all desktops", isOn: store.bindBehaviour(\.showInAllSpaces))
                 Toggle("Stay visible over full-screen apps", isOn: store.bindBehaviour(\.keepAboveFullScreen))
             }

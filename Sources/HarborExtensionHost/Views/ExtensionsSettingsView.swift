@@ -231,7 +231,8 @@ public struct ExtensionsSettingsView: View {
     private func galleryCard(_ ex: DiscoveredExtension, manifest m: ExtensionManifest) -> some View {
         let installed = registry.record(m.id)
         let isCurrent = installed.map { $0.manifest.version >= m.version } ?? false
-        let title = isCurrent ? "Open" : (installed == nil ? "Get" : "Update")
+        // A native example whose bundle hasn't been built yet can't be installed: say why.
+        let title = isCurrent ? "Open" : !ex.isLoadable ? "Needs Build" : (installed == nil ? "Get" : "Update")
         return GalleryCard(manifest: m, buttonTitle: title, isProminent: !isCurrent, isEnabled: isCurrent || ex.isLoadable) {
             if isCurrent { selectedID = m.id } else { permissionRequest = .init(kind: .install(ex)) }
         }

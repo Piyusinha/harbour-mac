@@ -22,6 +22,11 @@ public struct NowPlayingInfo: Hashable, Sendable {
     public var playbackRate: Double
     public var source: MediaSource
     public var bundleIdentifier: String?
+    /// Whether shuffle is on (nil: the player doesn't say).
+    public var isShuffling: Bool?
+    /// Commands the player accepts (nil: unknown, assume all). A browser tab
+    /// usually takes play/pause and skip but not shuffle.
+    public var supportedCommands: Set<MediaCommand>?
 
     public init(title: String, artist: String = "", album: String = "", artworkData: Data? = nil, duration: TimeInterval? = nil,
                 elapsed: TimeInterval? = nil, elapsedTimestamp: Date = Date(), isPlaying: Bool = false, playbackRate: Double = 1,
@@ -30,6 +35,8 @@ public struct NowPlayingInfo: Hashable, Sendable {
         self.duration = duration; self.elapsed = elapsed; self.elapsedTimestamp = elapsedTimestamp
         self.isPlaying = isPlaying; self.playbackRate = playbackRate; self.source = source; self.bundleIdentifier = bundleIdentifier
     }
+
+    public func supports(_ command: MediaCommand) -> Bool { supportedCommands?.contains(command) ?? true }
 
     /// Elapsed time extrapolated to `date`.
     public func elapsed(at date: Date) -> TimeInterval? {
@@ -45,7 +52,7 @@ public struct NowPlayingInfo: Hashable, Sendable {
     }
 }
 
-public enum MediaCommand: String, Codable, Sendable { case play, pause, togglePlayPause, nextTrack, previousTrack }
+public enum MediaCommand: String, Codable, Sendable { case play, pause, togglePlayPause, nextTrack, previousTrack, toggleShuffle }
 
 // MARK: - System stats
 

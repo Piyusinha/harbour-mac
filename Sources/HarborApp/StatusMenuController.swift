@@ -31,6 +31,15 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
 
+        // "Show Harbor in the menu bar" (Settings → Behaviour, or the dock's menu).
+        statusItem.isVisible = store.behaviour.showMenuBarIcon
+        store.$settings
+            .map(\.behaviour.showMenuBarIcon)
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] shown in self?.statusItem.isVisible = shown }
+            .store(in: &cancellables)
+
         store.$lastError
             .receive(on: RunLoop.main)
             .sink { [weak self] error in

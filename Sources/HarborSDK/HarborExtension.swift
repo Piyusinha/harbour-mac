@@ -26,6 +26,12 @@ public protocol HarborExtension: AnyObject {
     /// Optional icon-sized dock item (e.g. a quick action button).
     func makeDockItemView(kind: String, context: DockItemContext) -> AnyView?
     func performDockItemAction(kind: String, context: DockItemContext)
+    /// Optional panel shown above the dock item when it's clicked (like a folder's
+    /// pop-up). When non-nil, a click opens it instead of `performDockItemAction`.
+    func makeDockItemPanel(kind: String, context: DockItemContext) -> AnyView?
+    /// Optional card shown above the widget or dock item while the pointer rests
+    /// on it (a glanceable status; it never takes the keyboard).
+    func makeHoverCard(kind: String, context: DockItemContext) -> AnyView?
 
     /// Optional settings UI. If nil, Harbor renders a form from `manifest.settings`.
     func makeSettingsView(context: ExtensionContext) -> AnyView?
@@ -49,6 +55,8 @@ public extension HarborExtension {
     func deactivate() {}
     func makeDockItemView(kind: String, context: DockItemContext) -> AnyView? { nil }
     func performDockItemAction(kind: String, context: DockItemContext) {}
+    func makeDockItemPanel(kind: String, context: DockItemContext) -> AnyView? { nil }
+    func makeHoverCard(kind: String, context: DockItemContext) -> AnyView? { nil }
     func makeSettingsView(context: ExtensionContext) -> AnyView? { nil }
     func handleTap(kind: String, context: InteractionContext) {
         guard context.widget == nil else { return }

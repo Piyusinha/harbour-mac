@@ -53,13 +53,20 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
     /// Two-row docks: the widget row stays hidden and slides in above the apps
     /// while the pointer is over the dock (apps never move under the pointer).
     public var widgetRowOnHover: Bool
+    /// Medium and Large widgets rest at icon size and open to full size while
+    /// the pointer is over them (horizontal docks, outside edit mode).
+    public var compactWidgets: Bool
+    /// Harbor's icon in the menu bar. Off: the same commands (Settings, Quit…)
+    /// are in the dock's right-click menu, and opening Harbor again shows Settings.
+    public var showMenuBarIcon: Bool
 
     public init(position: DockPosition = .bottom, hideSystemDock: Bool = true, autoHide: AutoHideMode = .fullScreenOnly,
                 revealDelay: Double = 0.15, hideDelay: Double = 0.6, multiDisplay: MultiDisplayMode = .mainOnly,
                 launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, previewHoverDelay: Double = 0.45,
                 clickAction: ClickAction = .activate, bounceOnLaunch: Bool = true, bounceOnAttention: Bool = true,
                 showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8,
-                minimizeIntoIcon: Bool = true, globalHotKeys: Bool = true, widgetRowOnHover: Bool = true) {
+                minimizeIntoIcon: Bool = true, globalHotKeys: Bool = true, widgetRowOnHover: Bool = true,
+                compactWidgets: Bool = true, showMenuBarIcon: Bool = true) {
         self.position = position; self.hideSystemDock = hideSystemDock; self.autoHide = autoHide
         self.revealDelay = revealDelay; self.hideDelay = hideDelay; self.multiDisplay = multiDisplay
         self.launchAtLogin = launchAtLogin; self.windowPreviewsOnHover = windowPreviewsOnHover
@@ -70,6 +77,8 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
         self.minimizeIntoIcon = minimizeIntoIcon
         self.globalHotKeys = globalHotKeys
         self.widgetRowOnHover = widgetRowOnHover
+        self.compactWidgets = compactWidgets
+        self.showMenuBarIcon = showMenuBarIcon
     }
 
     public static let `default` = DockBehaviour()
@@ -99,5 +108,7 @@ extension DockBehaviour {
         minimizeIntoIcon = try c.decodeIfPresent(Bool.self, forKey: .minimizeIntoIcon) ?? d.minimizeIntoIcon
         globalHotKeys = try c.decodeIfPresent(Bool.self, forKey: .globalHotKeys) ?? d.globalHotKeys
         widgetRowOnHover = try c.decodeIfPresent(Bool.self, forKey: .widgetRowOnHover) ?? d.widgetRowOnHover
+        compactWidgets = try c.decodeIfPresent(Bool.self, forKey: .compactWidgets) ?? d.compactWidgets
+        showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
     }
 }

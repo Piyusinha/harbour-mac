@@ -179,7 +179,17 @@ public final class BuiltinWidgetsExtension: HarborExtension {
             return AnyView(PixelPetWidget(model: pet(settings, instanceID: widget.instanceID)))
         case .gif:
             return AnyView(GIFWidget(context: widget))
+        case .timeWeather:
+            return AnyView(TimeWeatherWidget(context: widget, model: weather(settings.weatherQuery)))
         }
+    }
+
+    // MARK: - Taps
+
+    /// Now Playing: a click (anywhere but its buttons) opens where the music plays.
+    public func handleTap(kind: String, context: InteractionContext) {
+        guard kind == BuiltinWidget.nowPlaying.kind, let info = nowPlayingModel?.info else { return }
+        NowPlayingSource.open(info)
     }
 
     // MARK: - Manifest
@@ -194,7 +204,7 @@ public final class BuiltinWidgetsExtension: HarborExtension {
             name: "Harbor Widgets",
             version: SemanticVersion(1, 0, 0),
             author: "Harbor",
-            summary: "Clock, music, calendar, weather, system stats, focus timer, pixel pet and GIF widgets.",
+            summary: "Clock, music, calendar, weather, time & weather, system stats, focus timer, pixel pet and GIF widgets.",
             symbolName: "square.grid.2x2",
             runtime: .builtin,
             permissions: [

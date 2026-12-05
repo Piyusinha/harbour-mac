@@ -83,7 +83,10 @@ struct NowPlayingWidget: View {
             switch info.size {
             case .small:
                 smallLayout(size: size, np: np, summary: summary, progress: progress, playIcon: playIcon, playLabel: playLabel, d: d)
-            case .medium, .large:
+            case .large:
+                controllerLayout(np, now: now, summary: summary, progress: progress, playIcon: playIcon, playLabel: playLabel,
+                                 palette: palette, d: d)
+            case .medium:
                 HStack(spacing: d(10)) {
                     // The artwork speaks for the track (title, artist, state, time);
                     // the text beside it is hidden so it isn't read twice.
@@ -91,9 +94,6 @@ struct NowPlayingWidget: View {
                         .widgetSummary(summary), isPlaying: np.isPlaying)
                         .shadow(color: .black.opacity(0.2), radius: d(3), y: d(2))
                     details(np, now: now, progress: progress, playIcon: playIcon, playLabel: playLabel, palette: palette, d: d)
-                    if info.size == .large {
-                        largeControls(playIcon: playIcon, playLabel: playLabel, palette: palette, d: d)
-                    }
                 }
                 .padding(.horizontal, d(9))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,17 +162,48 @@ struct NowPlayingWidget: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// L: 32 pt play button over two 28 × 26 skip capsules, in a 62 pt column.
-    private func largeControls(playIcon: String, playLabel: String, palette: WidgetPalette, d: DesignScale) -> some View {
-        VStack(spacing: d(4)) {
-            WidgetIconButton(systemName: playIcon, label: playLabel, size: d(32), iconSize: d(11.5),
-                             foreground: palette.fg, background: palette.tile) { model.send(.togglePlayPause) }
-            HStack(spacing: d(4)) {
-                skipButton("backward.fill", "Previous track", palette, d: d) { model.send(.previousTrack) }
-                skipButton("forward.fill", "Next track", palette, d: d) { model.send(.nextTrack) }
+    /// L, the music controller: artwork; a scrolling title, the artist, elapsed
+    /// and total time over a seekable progress bar; then a 2 × 2 grid of round
+    /// buttons (shuffle, play/pause / previous, next).
+    private func controllerLayout(_ np: NowPlayingInfo, now: Date, summary: WidgetSpokenSummary, progress: Double,
+                                  playIcon: String, playLabel: String, palette: WidgetPalette, d: DesignScale) -> some View {
+        let button = d(27)
+        return HStack(spacing: d(10)) {
+            withTransportActions(artwork(width: d(60), height: d(60), corner: d(10)).widgetSummary(summary), isPlaying: np.isPlaying)
+                .shadow(color: .black.opacity(0.25), radius: d(3), y: d(2))
+            VStack(alignment: .leading, spacing: d(1)) {
+                MarqueeText(text: np.title, font: d.pro(13, .semibold), color: palette.fg,
+                            animates: np.isPlaying && activity.isDockOnScreen && !info.reduceMotion)
+                Text(np.artist.isEmpty ? np.album : np.artist)
+                    .font(d.pro(11.5)).foregroundStyle(palette.fg2).lineLimit(1)
+                Spacer(minLength: d(2))
+                HStack {
+                    Text(WidgetFormat.duration(np.elapsed(at: now) ?? 0))
+                    Spacer(minLength: 0)
+                    Text(WidgetDesign.trackLength(np.duration))
+                }
+                .font(d.pro(10, .semibold)).monospacedDigit().foregroundStyle(palette.fg)
+                .accessibilityHidden(true)
+                progressBar(np, progress: progress, palette: palette, d: d)
+            }
+            .padding(.vertical, d(10))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Grid(horizontalSpacing: d(5), verticalSpacing: d(5)) {
+                GridRow {
+                    ControllerButton(systemName: "shuffle", label: "Shuffle", size: button, palette: palette,
+                                     isOn: np.isShuffling ?? false, isEnabled: np.supports(.toggleShuffle)) { model.send(.toggleShuffle) }
+                    ControllerButton(systemName: playIcon, label: playLabel, size: button, palette: palette) { model.send(.togglePlayPause) }
+                }
+                GridRow {
+                    ControllerButton(systemName: "backward.fill", label: "Previous track", size: button, palette: palette,
+                                     isEnabled: np.supports(.previousTrack)) { model.send(.previousTrack) }
+                    ControllerButton(systemName: "forward.fill", label: "Next track", size: button, palette: palette,
+                                     isEnabled: np.supports(.nextTrack)) { model.send(.nextTrack) }
+                }
             }
         }
-        .frame(width: d(62))
+        .padding(.horizontal, d(9))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Progress bar; click to seek when the duration is known.
@@ -198,18 +229,6 @@ struct NowPlayingWidget: View {
             let step: TimeInterval = direction == .increment ? 10 : -10
             model.seek(to: min(max(0, elapsed + step), duration))
         }
-    }
-
-    private func skipButton(_ symbol: String, _ label: String, _ palette: WidgetPalette, d: DesignScale,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: d(9.5), weight: .bold)).foregroundStyle(palette.fg)
-                .frame(width: d(28), height: d(26))
-                .background(Capsule().fill(palette.tile))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     /// Not designed on the canvas: keeps the M/L geometry (62 pt tile, title

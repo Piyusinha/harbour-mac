@@ -124,6 +124,13 @@ public protocol SystemDockControlling: AnyObject {
     func setSystemDockHidden(_ hidden: Bool) throws
     /// Restores whatever the user had before Harbor touched the Dock.
     func restoreOriginalState() throws
+    /// While hidden: moves the system Dock to Harbor's edge so macOS's window
+    /// animations go to and from Harbor (restored with everything else).
+    func alignHiddenDock(to position: DockPosition) throws
+}
+
+public extension SystemDockControlling {
+    func alignHiddenDock(to position: DockPosition) throws {}
 }
 
 /// State and requests for the system permissions Harbor uses. macOS: `PermissionsService`.

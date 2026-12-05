@@ -50,6 +50,16 @@ public struct ClaudeHookEvent: Hashable, Sendable {
     /// Raw payload for consumers that need more.
     public var raw: [String: JSONValue]
 
+    /// Added by Harbor's hook script / socket server (not Claude Code fields).
+    public var agent: AgentKind { AgentKind(tag: raw["harbor_agent"]?.stringValue) }
+    /// Set by the socket server when the hook waits for a reply on its connection.
+    public var requestID: String? { raw["harbor_request_id"]?.stringValue }
+    /// The terminal app the agent runs in (`__CFBundleIdentifier`), to jump back to it.
+    public var terminalBundleID: String? { raw["harbor_terminal"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+    public var transcriptPath: String? { raw["transcript_path"]?.stringValue }
+    /// The .app the agent runs in (from the process tree), to bring it forward.
+    public var hostAppPath: String? { raw["harbor_app_path"]?.stringValue.flatMap { $0.hasSuffix(".app") ? $0 : nil } }
+
     public init(kind: Kind, sessionID: String, cwd: String? = nil, sessionTitle: String? = nil, toolName: String? = nil, prompt: String? = nil,
                 message: String? = nil, notificationType: String? = nil, reason: String? = nil, source: String? = nil,
                 lastAssistantMessage: String? = nil, agentType: String? = nil, raw: [String: JSONValue] = [:]) {
@@ -132,6 +142,12 @@ public struct ClaudeSession: Hashable, Identifiable, Sendable {
     public var startedAt: Date
     public var updatedAt: Date
     public var activeSubagents: Int
+    public var agent: AgentKind = .claude
+    /// A permission prompt or question waiting for an answer from Harbor.
+    public var pending: AgentPendingRequest?
+    public var terminalBundleID: String?
+    public var transcriptPath: String?
+    public var hostAppPath: String?
 
     public init(id: String, cwd: String? = nil, title: String? = nil, state: ClaudeSessionState = .idle, currentTool: String? = nil,
                 lastMessage: String? = nil, startedAt: Date, updatedAt: Date, activeSubagents: Int = 0) {
@@ -168,6 +184,10 @@ public struct ClaudeSessionsState: Hashable, Sendable {
     }
 
     public var waitingCount: Int { sessions.values.filter { $0.state == .waitingForInput }.count }
+    /// Requests Harbor can answer right now.
+    public var pendingRequests: [(session: ClaudeSession, request: AgentPendingRequest)] {
+        ordered.compactMap { s in s.pending.map { (s, $0) } }
+    }
     public var workingCount: Int { sessions.values.filter { $0.state == .working }.count }
 
     /// Notification types that mean "Claude is blocked on the user".
@@ -183,7 +203,17 @@ public struct ClaudeSessionsState: Hashable, Sendable {
         var s = sessions[e.sessionID] ?? ClaudeSession(id: e.sessionID, cwd: e.cwd, startedAt: now, updatedAt: now)
         if let cwd = e.cwd { s.cwd = cwd }
         if let t = e.sessionTitle { s.title = t }
+        s.agent = e.agent
+        if let term = e.terminalBundleID { s.terminalBundleID = term }
+        if let path = e.transcriptPath { s.transcriptPath = path }
+        if let app = e.hostAppPath { s.hostAppPath = app }
         s.updatedAt = now
+        // Anything but a notification means the agent moved on: a request that was
+        // waiting was answered in the terminal (or timed out).
+        switch e.kind {
+        case .notification, .permissionRequest: break
+        default: s.pending = nil
+        }
         switch e.kind {
         case .sessionStart:
             s.state = .idle; s.currentTool = nil
@@ -197,6 +227,7 @@ public struct ClaudeSessionsState: Hashable, Sendable {
         case .permissionRequest:
             s.state = .waitingForInput
             if let tool = e.toolName { s.lastMessage = "Wants to use \(tool)" }
+            if let id = e.requestID { s.pending = AgentPendingRequest.from(e, requestID: id, at: now) }
         case .notification:
             if let type = e.notificationType, Self.blockingNotificationTypes.contains(type) {
                 s.state = .waitingForInput
@@ -229,6 +260,24 @@ public struct ClaudeSessionsState: Hashable, Sendable {
             if s.state == .ended { return age < endedRetention }
             return age < staleAfter
         }
+    }
+
+    public mutating func removeFinished() {
+        sessions = sessions.filter { $0.value.state == .working || $0.value.state == .waitingForInput || $0.value.pending != nil }
+    }
+
+    /// Harbor answered (or handed back to the terminal): the agent carries on.
+    public mutating func resolve(requestID: String, at now: Date) {
+        guard let id = sessions.first(where: { $0.value.pending?.requestID == requestID })?.key else { return }
+        sessions[id]?.pending = nil
+        sessions[id]?.state = .working
+        sessions[id]?.updatedAt = now
+    }
+
+    /// The hook gave up waiting (timeout): the agent asks in the terminal instead.
+    public mutating func expire(requestID: String) {
+        guard let id = sessions.first(where: { $0.value.pending?.requestID == requestID })?.key else { return }
+        sessions[id]?.pending = nil
     }
 
     static func truncate(_ s: String, limit: Int = 140) -> String {

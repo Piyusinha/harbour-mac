@@ -13,6 +13,8 @@ public enum BuiltinWidget: String, CaseIterable, Codable, Sendable {
     case focusTimer = "focus.timer"
     case pixelPet = "pet.pixel"
     case gif = "media.gif"
+    /// Time above the weather in one icon-sized tile.
+    case timeWeather = "time.weather"
 
     public static let extensionID = "harbor.builtin"
 
@@ -29,6 +31,7 @@ public enum BuiltinWidget: String, CaseIterable, Codable, Sendable {
         case .focusTimer: return "Focus Timer"
         case .pixelPet: return "Pixel Pet"
         case .gif: return "GIF"
+        case .timeWeather: return "Time & Weather"
         }
     }
 
@@ -43,6 +46,7 @@ public enum BuiltinWidget: String, CaseIterable, Codable, Sendable {
         case .focusTimer: return "timer"
         case .pixelPet: return "pawprint"
         case .gif: return "photo.on.rectangle.angled"
+        case .timeWeather: return "clock.badge"
         }
     }
 
@@ -57,11 +61,13 @@ public enum BuiltinWidget: String, CaseIterable, Codable, Sendable {
         case .focusTimer: return "A Pomodoro-style focus timer with breaks."
         case .pixelPet: return "A tiny pixel pet that reacts to your Mac."
         case .gif: return "Loop any GIF or image in the dock."
+        case .timeWeather: return "The time and weather stacked in one icon-sized tile."
         }
     }
 
     public var supportedSizes: [WidgetSize] {
         switch self {
+        case .timeWeather: return [.small]
         case .analogClock, .calendarDate, .pixelPet, .gif: return [.small, .medium, .large]
         default: return [.small, .medium, .large]
         }

@@ -33,6 +33,15 @@ final class UnixSocketServer {
     let path: String
     /// Called on a background queue with each complete line.
     var onLine: ((Data) -> Void)?
+    /// Called (background queue) when a waiting request's hook gave up or was closed
+    /// without an answer, with its request id.
+    var onRequestExpired: ((String) -> Void)?
+    /// How long a hook may wait for an answer before Harbor closes the connection
+    /// (the agent then asks in the terminal). Below the hook's own 300 s timeout.
+    var replyTimeout: TimeInterval = 240
+    /// Connections kept open for an answer: request id → socket.
+    private var waiting: [String: Int32] = [:]
+    private let maxWaiting = 16
     /// Maximum bytes accepted per connection.
     var maxConnectionBytes = LocalSocketLimits.maxConnectionBytes
 
@@ -104,6 +113,9 @@ final class UnixSocketServer {
     func stop() {
         source?.cancel()
         source = nil
+        // Waiting hooks get EOF: their agents fall back to the terminal prompt.
+        lock.lock(); let open = waiting; waiting.removeAll(); lock.unlock()
+        for fd in open.values { close(fd) }
     }
 
     /// The folder must be the user's and not writable by group or others, or another
@@ -143,7 +155,8 @@ final class UnixSocketServer {
 
         let limit = maxConnectionBytes
         clientQueue.async { [weak self] in
-            defer { close(client); self?.releaseSlot() }
+            var keepOpen = false
+            defer { if !keepOpen { close(client) }; self?.releaseSlot() }
             let deadline = Date().addingTimeInterval(LocalSocketLimits.connectionDeadline)
             var buffer = Data()
             var chunk = [UInt8](repeating: 0, count: 16 * 1024)
@@ -157,7 +170,63 @@ final class UnixSocketServer {
             // Hooks usually send one object without a trailing newline.
             if !buffer.isEmpty && buffer.last != 0x0A { buffer.append(0x0A) }
             let (lines, _) = ClaudeHookEvent.splitLines(buffer)
-            for line in lines.prefix(16) where self.takeEventToken() { self.onLine?(line) }
+            for (i, line) in lines.prefix(16).enumerated() where self.takeEventToken() {
+                // The first event may ask for a reply (a permission request): tag it with
+                // an id and keep the connection until Harbor answers or gives up.
+                if i == 0, let tagged = self.registerIfWaiting(line, client: client) {
+                    keepOpen = true
+                    self.onLine?(tagged)
+                } else {
+                    self.onLine?(line)
+                }
+            }
         }
+    }
+
+    /// If `line` asks for a reply, records the connection and returns the line with
+    /// `harbor_request_id` added; nil otherwise (or when too many are waiting).
+    private func registerIfWaiting(_ line: Data, client: Int32) -> Data? {
+        guard var obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              obj["harbor_wants_reply"] as? Bool == true else { return nil }
+        let id = UUID().uuidString
+        lock.lock()
+        guard waiting.count < maxWaiting else { lock.unlock(); return nil }
+        waiting[id] = client
+        lock.unlock()
+        obj["harbor_request_id"] = id
+        // The read side was set up with a 1 s timeout; replies may take minutes.
+        var none = timeval(tv_sec: 0, tv_usec: 0)
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &none, socklen_t(MemoryLayout<timeval>.size))
+        clientQueue.asyncAfter(deadline: .now() + replyTimeout) { [weak self] in
+            guard let self, self.take(id) != nil else { return }
+            close(client)
+            self.onRequestExpired?(id)
+        }
+        return try? JSONSerialization.data(withJSONObject: obj)
+    }
+
+    private func take(_ id: String) -> Int32? {
+        lock.lock(); defer { lock.unlock() }
+        return waiting.removeValue(forKey: id)
+    }
+
+    /// Answers a waiting request: writes `data` (nil: nothing, so the agent asks in
+    /// the terminal) and closes. Returns false when the request is gone (timed out).
+    @discardableResult
+    func reply(to id: String, with data: Data?) -> Bool {
+        guard let client = take(id) else { return false }
+        clientQueue.async {
+            if var bytes = data.map({ [UInt8]($0) }) {
+                bytes.append(0x0A)
+                var sent = 0
+                while sent < bytes.count {
+                    let n = bytes[sent...].withUnsafeBytes { write(client, $0.baseAddress, $0.count) }
+                    if n <= 0 { break }
+                    sent += n
+                }
+            }
+            close(client)
+        }
+        return true
     }
 }

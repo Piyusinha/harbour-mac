@@ -78,6 +78,11 @@ public struct ManifestValidator: Sendable {
         for (i, d) in m.dockItems.enumerated() where !seenKinds.insert(d.kind).inserted {
             issues.append(.init(.error, "dockItems[\(i)].kind", "duplicate kind '\(d.kind)'"))
         }
+        // Web extensions can't draw icon-sized dock items: they'd show as an
+        // "extension unavailable" tile.
+        if m.runtime == .web && !m.dockItems.isEmpty {
+            issues.append(.init(.warning, "dockItems", "web extensions can't provide dock items; use a widget, or the script or native runtime"))
+        }
         for p in m.permissions {
             if case .network(let hosts) = p {
                 if hosts.isEmpty {

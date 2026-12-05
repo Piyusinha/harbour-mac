@@ -157,7 +157,7 @@ public struct DockItem: Codable, Hashable, Identifiable, Sendable {
         case .trash: return "Trash"
         case .divider: return "Divider"
         case .spacer: return "Spacer"
-        case .widget(let w): return w.kind
+        case .widget(let w): return WidgetNames.name(extensionID: w.extensionID, kind: w.kind)
         case .extensionItem(let e): return e.name
         case .minimizedWindow(let w): return w.title
         case .appOverflow(let o): return o.apps.count == 1 ? "1 More App" : "\(o.apps.count) More Apps"

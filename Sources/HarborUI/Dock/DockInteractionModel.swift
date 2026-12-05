@@ -12,9 +12,16 @@ final class DockInteractionModel: ObservableObject {
         case widgetStyle(UUID)
         /// The overflow stack of running apps that didn't fit.
         case overflow(UUID)
+        /// An extension dock item's panel (e.g. the Agents panel).
+        case extensionPanel(UUID)
+        /// An extension's hover card (opens on hover like window previews).
+        case hoverCard(UUID)
 
         var itemID: UUID {
-            switch self { case .folder(let id), .stack(let id), .windows(let id, _), .widgetStyle(let id), .overflow(let id): return id }
+            switch self {
+            case .folder(let id), .stack(let id), .windows(let id, _), .widgetStyle(let id), .overflow(let id), .extensionPanel(let id),
+                 .hoverCard(let id): return id
+            }
         }
     }
 
@@ -30,6 +37,10 @@ final class DockInteractionModel: ObservableObject {
     @Published var contextMenuOpen = false
     /// The dock has keyboard focus (⌃F3): items are focusable and the dock stays up.
     @Published var keyboardActive = false
+
+    /// The compact widget shown at full size (pointer over it), if any.
+    @Published var expandedWidget: UUID?
+    private var widgetTask: Task<Void, Never>?
 
     private var previewTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
@@ -58,7 +69,7 @@ final class DockInteractionModel: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             // Don't replace a folder/stack pop-up the user opened.
             switch self.popup {
-            case .folder?, .stack?, .widgetStyle?, .overflow?: return
+            case .folder?, .stack?, .widgetStyle?, .overflow?, .extensionPanel?: return
             default: break
             }
             withAnimation(DesignTokensProxy.popover) { self.popup = .windows(itemID, pid: pid) }
@@ -67,19 +78,60 @@ final class DockInteractionModel: ObservableObject {
 
     func cancelPendingPreview() { previewTask?.cancel(); previewTask = nil }
 
+    /// Opens an extension's hover card after `delay`, like window previews.
+    func scheduleHoverCard(itemID: UUID, delay: TimeInterval) {
+        closeTask?.cancel()
+        if case .hoverCard(let current) = popup, current == itemID { return }
+        previewTask?.cancel()
+        previewTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            switch self.popup {
+            case .folder?, .stack?, .widgetStyle?, .overflow?, .extensionPanel?: return
+            default: break
+            }
+            withAnimation(DesignTokensProxy.popover) { self.popup = .hoverCard(itemID) }
+        }
+    }
+
+    var showsHoverPopup: Bool {
+        switch popup { case .windows?, .hoverCard?: return true; default: return false }
+    }
+
     /// Closes window previews shortly after the pointer leaves both icon and pop-up.
     func scheduleClosePreviews() {
         cancelPendingPreview()
-        guard case .windows? = popup else { return }
+        guard showsHoverPopup else { return }
         closeTask?.cancel()
         closeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let self else { return }
-            if case .windows? = self.popup { withAnimation(DesignTokensProxy.popover) { self.popup = nil } }
+            if self.showsHoverPopup { withAnimation(DesignTokensProxy.popover) { self.popup = nil } }
         }
     }
 
     func keepPreviewsOpen() { closeTask?.cancel() }
+
+    // MARK: Compact widgets
+
+    /// The pointer is over widget `id` (nil: over something else or outside).
+    /// Opens after a short dwell so sweeping across the dock doesn't pop every
+    /// widget open; closes a little later so moving onto its buttons is safe.
+    func hoverWidget(_ id: UUID?) {
+        guard id != expandedWidget else { widgetTask?.cancel(); return }
+        widgetTask?.cancel()
+        let delay: Double = id == nil ? 0.35 : (expandedWidget == nil ? 0.18 : 0.12)
+        widgetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            withAnimation(DesignTokensProxy.widgetExpand) { self.expandedWidget = id }
+        }
+    }
+
+    func collapseWidgetNow() {
+        widgetTask?.cancel()
+        if expandedWidget != nil { withAnimation(DesignTokensProxy.widgetExpand) { expandedWidget = nil } }
+    }
 
     // MARK: Bounces
 
@@ -108,4 +160,6 @@ final class DockInteractionModel: ObservableObject {
 /// into non-UI code paths.
 enum DesignTokensProxy {
     static let popover = Animation.spring(response: 0.32, dampingFraction: 0.86)
+    /// Compact widget opening/closing: a soft spring with a hint of overshoot.
+    static let widgetExpand = Animation.spring(response: 0.38, dampingFraction: 0.8)
 }

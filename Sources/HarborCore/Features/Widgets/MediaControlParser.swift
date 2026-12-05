@@ -67,7 +67,7 @@ public extension NowPlayingInfo {
         let duration = p["duration"]?.doubleValue ?? p["durationMicros"]?.doubleValue.map { $0 / 1_000_000 }
         let elapsed = p["elapsedTime"]?.doubleValue ?? p["elapsedTimeMicros"]?.doubleValue.map { $0 / 1_000_000 }
         let playing = p["playing"]?.boolValue ?? ((p["playbackRate"]?.doubleValue ?? 0) > 0)
-        return NowPlayingInfo(
+        var info = NowPlayingInfo(
             title: title,
             artist: p["artist"]?.stringValue ?? "",
             album: p["album"]?.stringValue ?? "",
@@ -80,6 +80,34 @@ public extension NowPlayingInfo {
             playbackRate: { let r = p["playbackRate"]?.doubleValue ?? 1; return r > 0 ? r : 1 }(),
             source: MediaSource(bundleIdentifier: bundle),
             bundleIdentifier: bundle)
+        info.supportedCommands = supportedCommands(p["supportedCommands"])
+        // MediaRemote shuffle modes: 1 off, 2 albums, 3 tracks.
+        if let mode = (p["shuffleMode"] ?? p["shuffle"])?.doubleValue { info.isShuffling = mode >= 2 }
+        else if let on = p["shuffle"]?.boolValue { info.isShuffling = on }
+        return info
+    }
+
+    /// MediaRemote command ids (as `media-control get` lists them) → Harbor's commands.
+    /// 0 play, 1 pause, 2 toggle, 4 next, 5 previous, 6 advance shuffle, 26 change shuffle.
+    static func supportedCommands(_ value: JSONValue?) -> Set<MediaCommand>? {
+        guard case .array(let items)? = value else { return nil }
+        var out = Set<MediaCommand>()
+        for item in items {
+            guard case .object(let o) = item, let id = o["id"]?.doubleValue else { continue }
+            if o["enabled"]?.boolValue == false { continue }
+            switch Int(id) {
+            case 0: out.insert(.play)
+            case 1: out.insert(.pause)
+            case 2: out.insert(.togglePlayPause)
+            case 4: out.insert(.nextTrack)
+            case 5: out.insert(.previousTrack)
+            case 6, 26: out.insert(.toggleShuffle)
+            default: break
+            }
+        }
+        // Every player that reports commands can be toggled with play or pause.
+        if out.contains(.play) || out.contains(.pause) { out.insert(.togglePlayPause) }
+        return out
     }
 
     private static func parseTimestamp(_ v: JSONValue?) -> Date? {
@@ -129,8 +157,11 @@ public enum AppleScriptNowPlayingParser {
         // Spotify reports duration in milliseconds.
         if source == .spotify, let d = duration { duration = d / 1000 }
         let position = Double(parts[5].replacingOccurrences(of: ",", with: "."))
-        return NowPlayingInfo(title: title, artist: parts[2], album: parts[3], duration: duration, elapsed: position,
-                              elapsedTimestamp: now, isPlaying: state == "playing", playbackRate: 1,
-                              source: source, bundleIdentifier: bundleIdentifier)
+        var info = NowPlayingInfo(title: title, artist: parts[2], album: parts[3], duration: duration, elapsed: position,
+                                  elapsedTimestamp: now, isPlaying: state == "playing", playbackRate: 1,
+                                  source: source, bundleIdentifier: bundleIdentifier)
+        // Field 7 (after the artwork URL field): shuffle on/off.
+        if parts.count > 7 { info.isShuffling = parts[7].lowercased() == "true" }
+        return info
     }
 }

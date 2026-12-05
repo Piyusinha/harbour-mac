@@ -17,32 +17,32 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Harbor controls Music and Spotify for the Now Playing widget, and Finder to empty the Trash.</string>
+	<string>Harbor controls Music and Spotify for the Now Playing widget, opens the browser tab that is playing when you click it, and asks Finder to open and empty the Trash.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Harbor shows today's date and your next event in the Calendar widget.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Harbor shows today's date and your next event in the Calendar widget.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Harbor uses your approximate location for the Weather widget.</string>
-	<key>NSLocationUsageDescription</key>
-	<string>Harbor uses your approximate location for the Weather widget.</string>
-	<key>NSScreenCaptureUsageDescription</key>
-	<string>Harbor captures window thumbnails to show window previews when you hover over an app.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Harbor — a custom Dock for macOS.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Harbor uses your approximate location for the Weather widget.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Harbor uses your approximate location for the Weather widget.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Harbor captures window thumbnails to show window previews when you hover over an app.</string>
 </dict>
 </plist>

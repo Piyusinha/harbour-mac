@@ -7,9 +7,16 @@ public struct SystemDockSnapshot: Codable, Hashable, Sendable {
     public var autohide: Bool?
     public var autohideDelay: Double?
     public var autohideTimeModifier: Double?
+    /// The Dock's edge ("bottom", "left", "right"; nil: absent, macOS default).
+    public var orientation: String?
+    /// Whether `orientation` was recorded (snapshots from before Harbor moved the
+    /// hidden Dock don't have it; restore then leaves the edge alone).
+    public var orientationSaved: Bool?
 
-    public init(autohide: Bool?, autohideDelay: Double?, autohideTimeModifier: Double? = nil) {
+    public init(autohide: Bool?, autohideDelay: Double?, autohideTimeModifier: Double? = nil,
+                orientation: String? = nil, orientationSaved: Bool? = nil) {
         self.autohide = autohide; self.autohideDelay = autohideDelay; self.autohideTimeModifier = autohideTimeModifier
+        self.orientation = orientation; self.orientationSaved = orientationSaved
     }
 }
 
@@ -40,7 +47,22 @@ public enum SystemDockDefaults {
         else { cmds.append(["delete", domain, "autohide-delay"]) }
         if let t = snapshot.autohideTimeModifier { cmds.append(["write", domain, "autohide-time-modifier", "-float", String(t)]) }
         else { cmds.append(["delete", domain, "autohide-time-modifier"]) }
+        if snapshot.orientationSaved == true {
+            if let o = snapshot.orientation { cmds.append(["write", domain, "orientation", "-string", o]) }
+            else { cmds.append(["delete", domain, "orientation"]) }
+        }
         return cmds
+    }
+
+    /// The hidden system Dock's edge for Harbor's position: macOS animates windows
+    /// (minimise, restore, app launch) to and from the Dock, so putting it where
+    /// Harbor is makes those animations meet Harbor's icons.
+    public static func orientation(for position: DockPosition) -> String {
+        switch position { case .bottom: return "bottom"; case .left: return "left"; case .right: return "right" }
+    }
+
+    public static func alignCommand(to position: DockPosition) -> Command {
+        ["write", domain, "orientation", "-string", orientation(for: position)]
     }
 
     /// Whether current Dock values look like Harbor's hidden state.

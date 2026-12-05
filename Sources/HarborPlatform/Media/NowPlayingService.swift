@@ -282,14 +282,16 @@ public final class NowPlayingService: NowPlayingProviding {
 
     static func statusScript(for source: MediaSource) -> String {
         let app = source == .spotify ? "Spotify" : "Music"
-        let artwork = source == .spotify ? " & sep & (artwork url of t)" : ""
+        // Field 6: artwork URL (Spotify only, empty for Music); field 7: shuffle.
+        let artwork = source == .spotify ? " & sep & (artwork url of t)" : " & sep & \"\""
+        let shuffle = source == .spotify ? "shuffling" : "shuffle enabled"
         return """
         set sep to (ASCII character 31)
         tell application "\(app)"
             set s to (player state as string)
             if s is "stopped" then return "stopped"
             set t to current track
-            return s & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & ((duration of t) as string) & sep & ((player position) as string)\(artwork)
+            return s & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & ((duration of t) as string) & sep & ((player position) as string)\(artwork) & sep & ((\(shuffle)) as string)
         end tell
         """
     }
@@ -315,6 +317,7 @@ public final class NowPlayingService: NowPlayingProviding {
             case .togglePlayPause: arg = "toggle-play-pause"
             case .nextTrack: arg = "next-track"
             case .previousTrack: arg = "previous-track"
+            case .toggleShuffle: arg = "toggle-shuffle"
             }
             runMediaControl(path, [arg])
         case .appleScript:
@@ -326,6 +329,8 @@ public final class NowPlayingService: NowPlayingProviding {
             case .togglePlayPause: verb = "playpause"
             case .nextTrack: verb = "next track"
             case .previousTrack: verb = "previous track"
+            case .toggleShuffle:
+                verb = target == "Spotify" ? "set shuffling to not shuffling" : "set shuffle enabled to not shuffle enabled"
             }
             scriptQueue.async {
                 Self.run("tell application \"\(target)\" to \(verb)")
@@ -372,6 +377,10 @@ public final class NowPlayingService: NowPlayingProviding {
         case .play: newPlaying = true
         case .pause: newPlaying = false
         case .togglePlayPause: newPlaying = !info.isPlaying
+        case .toggleShuffle:
+            info.isShuffling = !(info.isShuffling ?? false)
+            broadcaster.publish(info)
+            return
         case .nextTrack, .previousTrack: return
         }
         info.elapsed = info.elapsed(at: now)

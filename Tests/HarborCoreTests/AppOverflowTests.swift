@@ -215,3 +215,62 @@ final class SmartDockTests: XCTestCase {
         XCTAssertEqual(decoded.appRules.keptApps.map(\.bundleIdentifier), ["com.a"])
     }
 }
+
+final class TimeWeatherWidgetTests: XCTestCase {
+    func testIsIconSizedOnly() {
+        let w = BuiltinWidget.timeWeather
+        XCTAssertEqual(w.supportedSizes, [.small], "one icon-sized tile, never wider")
+        XCTAssertEqual(w.defaultSize, .small)
+        XCTAssertEqual(w.kind, "time.weather")
+        // Small in a one-row dock is exactly an app icon square.
+        let m = DockGeometry.Metrics(appearance: DockAppearance(), iconSize: 52, rowMode: .one).widgetMetrics(w.defaultSize)
+        XCTAssertEqual(m.width, 52)
+        XCTAssertEqual(m.height, 52)
+    }
+}
+
+final class MusicControllerParsingTests: XCTestCase {
+    func testBrowserTabWithoutShuffle() {
+        // Shape of `media-control get` for a Chrome tab (YouTube Music in the browser).
+        let payload: [String: JSONValue] = [
+            "title": .string("Sanson Ki Mala"), "artist": .string("Rahat Fateh Ali Khan"),
+            "bundleIdentifier": .string("com.google.Chrome"), "playing": .bool(false), "duration": .number(285.6),
+            "supportedCommands": .array([0, 1, 2, 3, 4, 5, 24].map { .object(["id": .number(Double($0)), "enabled": .bool(true)]) }),
+        ]
+        let info = NowPlayingInfo.from(mediaControlPayload: payload)
+        XCTAssertEqual(info?.title, "Sanson Ki Mala")
+        XCTAssertEqual(info?.supports(.nextTrack), true)
+        XCTAssertEqual(info?.supports(.toggleShuffle), false, "browser tabs can't shuffle")
+        XCTAssertNil(info?.isShuffling)
+    }
+
+    func testPlayerWithShuffleOn() {
+        let payload: [String: JSONValue] = [
+            "title": .string("Wait For U"), "bundleIdentifier": .string("com.spotify.client"), "playing": .bool(true),
+            "shuffleMode": .number(3),
+            "supportedCommands": .array([2, 4, 5, 26].map { .object(["id": .number(Double($0)), "enabled": .bool(true)]) }),
+        ]
+        let info = NowPlayingInfo.from(mediaControlPayload: payload)
+        XCTAssertEqual(info?.isShuffling, true)
+        XCTAssertEqual(info?.supports(.toggleShuffle), true)
+    }
+
+    func testUnknownCommandsMeansEverythingAllowed() {
+        let info = NowPlayingInfo(title: "x")
+        XCTAssertTrue(info.supports(.toggleShuffle))
+    }
+
+    func testAppleScriptShuffleField() {
+        let sep = String(AppleScriptNowPlayingParser.separator)
+        let out = ["playing", "Song", "Artist", "Album", "200000", "12.5", "https://art", "true"].joined(separator: sep)
+        let info = AppleScriptNowPlayingParser.parse(out, source: .spotify, bundleIdentifier: "com.spotify.client")
+        XCTAssertEqual(info?.isShuffling, true)
+        XCTAssertEqual(info?.duration, 200)
+    }
+
+    func testFakeTogglesShuffle() {
+        let fake = FakeNowPlayingService(NowPlayingInfo(title: "x"))
+        fake.send(.toggleShuffle)
+        XCTAssertEqual(fake.nowPlaying?.isShuffling, true)
+    }
+}

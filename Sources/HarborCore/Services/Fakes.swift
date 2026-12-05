@@ -63,6 +63,7 @@ public final class FakeNowPlayingService: NowPlayingProviding {
         case .pause: info.isPlaying = false
         case .togglePlayPause: info.isPlaying.toggle()
         case .nextTrack, .previousTrack: info.elapsed = 0
+        case .toggleShuffle: info.isShuffling = !(info.isShuffling ?? false)
         }
         broadcaster.publish(info)
     }

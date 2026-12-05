@@ -7,6 +7,7 @@
 #   UNIVERSAL=1 scripts/build-app.sh     # arm64 + x86_64 (needs full Xcode)
 #   SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh
 #   OPEN=1 scripts/build-app.sh          # launch when done
+#   INSTALL=1 OPEN=1 scripts/build-app.sh # install to /Applications and launch it
 #
 # Requires macOS 14+ and Xcode 26 (Swift 6.2) for Liquid Glass; older Xcode
 # builds too, with the material fallback.
@@ -48,7 +49,10 @@ if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
 fi
 
 echo "▸ Signing (${SIGN_IDENTITY})"
-codesign --force --options runtime --timestamp=none \
+# Developer ID builds (for distribution) need Apple's secure timestamp to notarize.
+TIMESTAMP="--timestamp=none"
+case "$SIGN_IDENTITY" in "Developer ID"*) TIMESTAMP="--timestamp" ;; esac
+codesign --force --options runtime "$TIMESTAMP" \
   --entitlements "$ROOT/Sources/HarborApp/Harbor.entitlements" \
   --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --verbose=1 "$APP"
@@ -56,4 +60,12 @@ codesign --verify --verbose=1 "$APP"
 echo "✓ Built $APP"
 echo "  Note: ad-hoc signatures change every build, so macOS may ask again for"
 echo "  Accessibility and Screen Recording. Use a stable SIGN_IDENTITY to avoid that."
+# INSTALL=1: copy to /Applications (where "Open Harbor at login" expects it) and use that copy.
+if [ "${INSTALL:-0}" = "1" ]; then
+  pkill -TERM -x Harbor 2>/dev/null && sleep 1 || true
+  rm -rf "/Applications/Harbor.app"
+  cp -R "$APP" "/Applications/Harbor.app"
+  echo "✓ Installed /Applications/Harbor.app"
+  APP="/Applications/Harbor.app"
+fi
 if [ "${OPEN:-0}" = "1" ]; then open "$APP"; fi

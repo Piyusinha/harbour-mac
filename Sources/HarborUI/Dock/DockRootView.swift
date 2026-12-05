@@ -128,8 +128,25 @@ public struct DockRootView: View {
         return reveal ? widgets + apps : apps
     }
 
+    /// Resting lengths (compact widgets closed): what fitting to the screen uses,
+    /// so opening a widget never pushes apps into the stack.
     private func mainLengths(_ row: [DockEntry], metrics: DockGeometry.Metrics) -> [Double] {
-        row.map { mainExtent($0.item.content, metrics: metrics) }
+        row.map { mainExtent(displayedContent($0, resting: true), metrics: metrics) }
+    }
+
+    private var compactsWidgets: Bool { behaviour.compactWidgets && !position.isVertical && !store.isEditing }
+
+    /// The widget size drawn now: Small (icon-sized) for a Medium/Large widget
+    /// at rest, its own size while open.
+    private func displayedWidgetSize(_ entry: DockEntry, _ w: WidgetInstance, resting: Bool = false) -> WidgetSize {
+        guard compactsWidgets, w.size > .small else { return w.size }
+        return !resting && model.expandedWidget == entry.id ? w.size : .small
+    }
+
+    private func displayedContent(_ entry: DockEntry, resting: Bool = false) -> DockItemContent {
+        guard case .widget(var w) = entry.item.content else { return entry.item.content }
+        w.size = displayedWidgetSize(entry, w, resting: resting)
+        return .widget(w)
     }
 
     private func mainExtent(_ content: DockItemContent, metrics: DockGeometry.Metrics) -> Double {
@@ -149,8 +166,8 @@ public struct DockRootView: View {
     private func sceneLayout(rows: [[DockEntry]], metrics: DockGeometry.Metrics) -> DockSceneLayout {
         let items = rows.map { row in
             row.map { e in
-                DockSceneLayout.Item(mainExtent: mainExtent(e.item.content, metrics: metrics),
-                                     crossExtent: crossExtent(e.item.content, metrics: metrics),
+                DockSceneLayout.Item(mainExtent: mainExtent(displayedContent(e), metrics: metrics),
+                                     crossExtent: crossExtent(displayedContent(e), metrics: metrics),
                                      magnifiable: e.item.content.isMagnifiable)
             }
         }
@@ -241,6 +258,10 @@ public struct DockRootView: View {
             model.syncAttention(behaviour.bounceOnAttention ? new : [])
         }
         .onChange(of: store.runningApps) { _, _ in settleLaunchBounces(rows: rows) }
+        // A panel that sent you to another app (Agents → a terminal) gets out of the way.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
+            if case .extensionPanel? = model.popup { returnKeyOnPopupClose = false; model.close() }
+        }
         .onChange(of: size, initial: true) { _, s in measuredSize = s }
         .onChange(of: store.isEditing) { _, editing in editingChanged(editing) }
         .onChange(of: bridge.cancelRequests) { _, _ in handleEscape() }
@@ -252,7 +273,7 @@ public struct DockRootView: View {
         .onChange(of: bridge.pointerInside) { _, inside in
             // The panel stops receiving events once the pointer leaves the
             // dock, so hover-ended may never arrive; the host tells us instead.
-            if !inside { model.pointer = nil; model.scheduleClosePreviews() }
+            if !inside { model.pointer = nil; model.scheduleClosePreviews(); model.hoverWidget(nil) }
         }
         .sheet(isPresented: $model.showingGallery) {
             WidgetGallerySheet(store: store, registry: registry, isPresented: $model.showingGallery)
@@ -327,6 +348,11 @@ public struct DockRootView: View {
                 store.updateBehaviour { $0.widgetRowOnHover.toggle() }
             }
         }
+        if !position.isVertical {
+            Button(behaviour.compactWidgets ? "Always Show Full Widgets" : "Open Widgets on Hover") {
+                store.updateBehaviour { $0.compactWidgets.toggle() }
+            }
+        }
         Button(appearance.magnification == .off ? "Turn Magnification On" : "Turn Magnification Off") {
             store.updateAppearance { $0.magnification = $0.magnification == .off ? .large : .off }
         }
@@ -341,6 +367,10 @@ public struct DockRootView: View {
         }
         Divider()
         Button("Settings…") { bridge.openSettings?() }
+        Toggle("Show Harbor in Menu Bar", isOn: Binding(get: { behaviour.showMenuBarIcon },
+                                                        set: { v in store.updateBehaviour { $0.showMenuBarIcon = v } }))
+        // Quitting brings the system Dock back (also the way out without the menu bar icon).
+        Button("Quit Harbor") { NSApp.terminate(nil) }
     }
 
     /// Drops on empty dock space: `.app` bundles are pinned and widget previews
@@ -375,7 +405,7 @@ public struct DockRootView: View {
             .modifier(Wiggle(isOn: store.isEditing && !isDragged, phase: index, reduceMotion: reduceMotion))
             .overlay(alignment: .topLeading) {
                 if store.isEditing && entry.item.content.isRemovable && !entry.item.content.isDivider && !entry.isTransient {
-                    RemoveBadgeButton(label: entry.item.displayName) { withAnimation { store.remove(entry.id) } }
+                    RemoveBadgeButton(label: registry.displayName(for: entry.item)) { withAnimation { store.remove(entry.id) } }
                         .offset(x: -CGFloat(DockIconDecorationMetrics.removeButtonOutset),
                                 y: -CGFloat(DockIconDecorationMetrics.removeButtonOutset))
                 }
@@ -470,9 +500,10 @@ public struct DockRootView: View {
     }
 
     private func widgetTile(entry: DockEntry, instance: WidgetInstance, style: DockTileStyle) -> some View {
-        let metrics = style.metrics.widgetMetrics(instance.size)
+        let size = displayedWidgetSize(entry, instance)
+        let metrics = style.metrics.widgetMetrics(size)
         let toneSetting = instance.style.tone == .automatic ? appearance.widgetTone : instance.style.tone
-        let info = WidgetRenderInfo(size: instance.size, metrics: metrics, tone: toneSetting.resolved(for: appearance.material),
+        let info = WidgetRenderInfo(size: size, metrics: metrics, tone: toneSetting.resolved(for: appearance.material),
                                     accent: instance.style.accent ?? (appearance.material == .tinted ? appearance.tint : .systemBlue),
                                     isEditing: store.isEditing, isPlaceholder: false, reduceMotion: reduceMotion)
         return registry.widgetView(for: entry.item, render: info)
@@ -544,6 +575,14 @@ public struct DockRootView: View {
                 .id(pid)
         case .widgetStyle:
             EmptyView() // shown with a native popover attached to the widget
+        case .hoverCard:
+            if let card = registry.hoverCard(for: entry.item) {
+                HarborPopover(material: appearance.material, cornerRadius: DesignTokens.Radius.folderPopover, padding: 12) { card }
+            }
+        case .extensionPanel:
+            if let panel = registry.dockItemPanel(for: entry.item) {
+                HarborPopover(material: appearance.material, cornerRadius: DesignTokens.Radius.folderPopover, padding: 14) { panel }
+            }
         case .overflow:
             if case .appOverflow(let overflow) = entry.item.content {
                 AppOverflowPopup(overflow: overflow, material: appearance.material, position: position,
@@ -564,10 +603,12 @@ public struct DockRootView: View {
     /// for a side dock (where pop-ups are centred on the icon vertically).
     private func estimatedLength(_ popup: DockInteractionModel.Popup) -> CGFloat {
         if position.isVertical {
-            switch popup { case .folder, .overflow: return 410; case .stack: return 430; case .windows: return 240; case .widgetStyle: return 0 }
+            switch popup { case .folder, .overflow, .extensionPanel: return 410; case .stack: return 430; case .windows, .hoverCard: return 240; case .widgetStyle: return 0 }
         }
         switch popup {
         case .folder: return 316; case .stack: return 360; case .windows: return 680; case .widgetStyle: return 0
+        case .extensionPanel: return 400
+        case .hoverCard: return 300
         case .overflow(let id):
             let count = store.rows(forDisplay: displayID).joined().first { $0.id == id }
                 .flatMap { if case .appOverflow(let o) = $0.item.content { return o.apps.count }; return nil } ?? 1
@@ -653,12 +694,25 @@ public struct DockRootView: View {
     }
 
     private func handleHoverChange(_ id: UUID?, rows: [[DockEntry]]) {
+        // Compact widgets open under the pointer.
+        if compactsWidgets {
+            let entry = id.flatMap { id in rows.joined().first { $0.id == id } }
+            let opens = entry.map { e in e.item.widget.map { $0.size > .small } ?? false } ?? false
+            model.hoverWidget(opens ? id : nil)
+        }
+        // Extension tiles with a hover card (Agents) show it after a short rest.
+        if let id, !store.isEditing, let entry = rows.joined().first(where: { $0.id == id }),
+           entry.item.content.isWidget || { if case .extensionItem = entry.item.content { return true }; return false }(),
+           registry.hoverCard(for: entry.item) != nil {
+            model.scheduleHoverCard(itemID: id, delay: 0.35)
+            return
+        }
         guard let id, behaviour.windowPreviewsOnHover, !store.isEditing,
               let entry = rows.joined().first(where: { $0.id == id }),
               case .app(let ref) = entry.item.content,
               let running = store.runningApps.first(where: { $0.matches(ref) }) else {
             model.cancelPendingPreview()
-            if case .windows? = model.popup, id != nil { model.scheduleClosePreviews() }
+            if model.showsHoverPopup, id != nil { model.scheduleClosePreviews() }
             return
         }
         model.schedulePreview(itemID: id, pid: running.processID, delay: behaviour.previewHoverDelay)
@@ -672,7 +726,7 @@ public struct DockRootView: View {
     /// the item that opened the pop-up.
     private func popupChanged(from old: DockInteractionModel.Popup?, to new: DockInteractionModel.Popup?) {
         switch new {
-        case .folder?, .stack?, .overflow?:
+        case .folder?, .stack?, .overflow?, .extensionPanel?:
             if !model.keyboardActive && !popupHoldsKey && !editingHoldsKey {
                 popupHoldsKey = true
                 returnKeyOnPopupClose = true
@@ -746,13 +800,20 @@ public struct DockRootView: View {
             model.close()
             store.services.trash.openTrash()
         case .extensionItem(let ref):
-            model.close()
-            registry.performDockItemAction(for: entry.item, extensionID: ref.extensionID, kind: ref.kind)
+            if registry.dockItemPanel(for: entry.item) != nil {
+                model.toggle(.extensionPanel(entry.id))
+            } else {
+                model.close()
+                registry.performDockItemAction(for: entry.item, extensionID: ref.extensionID, kind: ref.kind)
+            }
         case .minimizedWindow(let window):
             model.close()
             store.restoreMinimizedWindow(window)
         case .appOverflow:
             model.toggle(.overflow(entry.id))
+        case .widget where registry.dockItemPanel(for: entry.item) != nil:
+            // Widgets with a panel (Agents) open it, like a folder.
+            model.toggle(.extensionPanel(entry.id))
         case .widget:
             // Reaches the extension's handleTap / harbor.onTap / manifest onTap when the
             // widget's own view didn't take the click, and for Return / VoiceOver.
@@ -907,7 +968,7 @@ public struct DockRootView: View {
             }
             .disabled(!store.trashFull)
         case .widget(let w):
-            Text(entry.item.displayName)
+            Text(registry.displayName(for: entry.item))
             Menu("Size") {
                 ForEach(WidgetSize.allCases, id: \.self) { s in
                     Button { store.edit { try $0.setWidgetSize(id: entry.id, s) } } label: {

@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeStatusPlugin
 import HarborCore
 import HarborPlatform
 import HarborExtensionHost
@@ -20,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var didRestoreDock = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Design review: render the Agents panel with sample data and quit.
+        if let folder = ProcessInfo.processInfo.environment["HARBOR_SNAPSHOT_AGENTS"], !folder.isEmpty {
+            AgentsPanelSnapshot.render(into: URL(fileURLWithPath: folder))
+            return
+        }
         let container = AppContainer()
         self.container = container
         let store = container.store
@@ -42,7 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 2. Hide the system Dock if the user wants Harbor to replace it.
         if store.behaviour.hideSystemDock && store.settings.hasCompletedOnboarding {
-            do { try container.services.systemDock.setSystemDockHidden(true) }
+            do {
+                try container.services.systemDock.setSystemDockHidden(true)
+                try container.services.systemDock.alignHiddenDock(to: store.behaviour.position)
+            }
             catch { store.reportError("Couldn't hide the system Dock: \(error.localizedDescription)") }
         }
 
@@ -69,6 +78,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.hotKeys = hotKeys
 
         if !store.settings.hasCompletedOnboarding { auxiliary.showOnboarding() }
+
+        // "Open Harbor at login" is stored in settings; macOS keeps the login item. Keep
+        // them in step (e.g. after Harbor moved to /Applications, or a settings import).
+        let login = container.services.launchAtLogin
+        if store.behaviour.launchAtLogin != login.isEnabled {
+            do { try login.setEnabled(store.behaviour.launchAtLogin) }
+            catch { container.logger.warning("Couldn't update the login item: \(error)", category: "app") }
+        }
 
         Task { await container.start() }
     }

@@ -34,6 +34,7 @@ public extension BuiltinWidget {
         case .focusTimer: return K.focusKeys
         case .pixelPet: return [K.petName]
         case .gif: return [K.gifPath]
+        case .timeWeather: return [K.use24HourClock, K.temperatureUnit, K.weatherCity]
         }
     }
 }

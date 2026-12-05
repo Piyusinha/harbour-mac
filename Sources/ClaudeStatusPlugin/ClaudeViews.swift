@@ -25,23 +25,29 @@ extension ClaudeSessionState {
 /// Claude Code sessions widget: S = counts, M = two sessions, L = four sessions with messages.
 struct ClaudeSessionsWidgetView: View {
     @ObservedObject var model: ClaudeSessionsModel
+    /// The size it was added at; it draws at `render.size`, which is Small while
+    /// a compact widget rests and its own size while open on hover.
     let size: WidgetSize
+    private var drawnSize: WidgetSize { render.size }
     @Environment(\.harborWidget) private var render
 
     private var s: CGFloat { render.scale }
-    private var sessions: [ClaudeSession] { model.state.ordered.filter { $0.state != .ended || size == .large } }
+    private var sessions: [ClaudeSession] { model.state.ordered.filter { $0.state != .ended || drawnSize == .large } }
 
     var body: some View {
         Group {
             if let error = model.serverError {
                 Color.clear.widgetPhase(.error(error))
-            } else if sessions.isEmpty {
-                Color.clear.widgetPhase(.empty("No Claude Code sessions"))
             } else {
-                switch size {
-                case .small: small
-                case .medium: list(limit: 2, showMessage: false)
-                case .large: list(limit: 4, showMessage: true)
+                // The pixel agents act out what's happening; M and L add the list.
+                switch drawnSize {
+                case .small:
+                    AgentPixelScene(model: model, reduceMotion: render.reduceMotion, floorColor: render.secondary.opacity(0.25))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .medium, .large:
+                    // What the tile opens to on hover (it rests at icon size like the
+                    // other widgets): the characters, then status and usage.
+                    AgentsExpandedStatus(model: model, size: drawnSize, render: render)
                 }
             }
         }
@@ -52,7 +58,7 @@ struct ClaudeSessionsWidgetView: View {
     private var header: some View {
         HStack(spacing: 4 * s) {
             Image(systemName: "sparkles").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(Color(red: 0.85, green: 0.47, blue: 0.34))
-            Text("Claude").font(.widgetText(10, weight: .semibold, scale: s)).foregroundStyle(render.secondary)
+            Text("Agents").font(.widgetText(10, weight: .semibold, scale: s)).foregroundStyle(render.secondary)
         }
     }
 
@@ -218,8 +224,7 @@ struct ClaudeSetupView: View {
 
 /// Text of the hook script and the Claude Code settings snippet.
 public enum ClaudeHookSetup {
-    public static let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest",
-                                "Notification", "Stop", "SubagentStart", "SubagentStop", "PreCompact", "SessionEnd"]
+    public static let events = AgentHookInstaller.Agent.claude.events
 
     public static func script(socketPath: String) -> String {
         // Single-quoted so no character in the path ($, `, ") is ever interpreted by the shell.

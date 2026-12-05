@@ -40,7 +40,10 @@ final class AuxiliaryWindows: NSObject, NSWindowDelegate {
                 // At launch the system Dock is only hidden after onboarding, and
                 // `updateBehaviour` only acts on changes, so apply the choice now.
                 if self.store.behaviour.hideSystemDock, !self.store.services.systemDock.isSystemDockHidden {
-                    do { try self.store.services.systemDock.setSystemDockHidden(true) }
+                    do {
+                        try self.store.services.systemDock.setSystemDockHidden(true)
+                        try self.store.services.systemDock.alignHiddenDock(to: self.store.behaviour.position)
+                    }
                     catch { self.store.reportError("Couldn't hide the system Dock: \(error.localizedDescription)") }
                 }
                 self.onboardingWindow?.close()

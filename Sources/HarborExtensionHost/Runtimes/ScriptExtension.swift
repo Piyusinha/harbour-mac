@@ -226,11 +226,20 @@ final class ScriptWidgetModel: ObservableObject {
         timer = t
     }
 
+    /// A refresh asked for while one runs (a hook, a tap) runs once it ends, so it isn't lost.
+    private var rerunRequested = false
+
     func refresh() async {
-        guard !isRunning else { return }
+        guard !isRunning else { rerunRequested = true; return }
         isRunning = true
         lastRun = Date()
-        defer { isRunning = false }
+        defer {
+            isRunning = false
+            if rerunRequested {
+                rerunRequested = false
+                Task { @MainActor [weak self] in await self?.refresh() }
+            }
+        }
         if output == nil { phase = .loading }
         let next: WidgetPhase
         do {
