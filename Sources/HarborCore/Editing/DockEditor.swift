@@ -128,6 +128,17 @@ public struct DockEditor: Sendable {
         }
     }
 
+    /// Sets (or, with nil, removes) one per-instance setting of a widget. A removed
+    /// key falls back to the extension-wide setting (`WidgetContext.configuration(_:)`).
+    public mutating func setWidgetConfiguration(id: UUID, key: String, value: JSONValue?) throws {
+        try update(id: id) { item in
+            if case .widget(var w) = item.content {
+                WidgetConfigFields.setOverride(value, forKey: key, in: &w.configuration)
+                item.content = .widget(w)
+            }
+        }
+    }
+
     public mutating func setRowMode(_ mode: RowMode) { commit { $0.rowMode = mode } }
 
     /// Groups apps into a new folder at the position of the first one.

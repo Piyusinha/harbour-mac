@@ -37,7 +37,26 @@ public enum OpenMeteo {
             let time: [String]
             let temperature_2m: [Double?]
             let weather_code: [Int?]
+            /// 1 = day, 0 = night. Tolerant: a missing, null, mistyped or short
+            /// array leaves the hour's `isDaylight` nil instead of failing the forecast.
             let is_day: [Int?]?
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                time = try c.decode([String].self, forKey: .time)
+                temperature_2m = try c.decode([Double?].self, forKey: .temperature_2m)
+                weather_code = try c.decode([Int?].self, forKey: .weather_code)
+                if let ints = try? c.decodeIfPresent([Int?].self, forKey: .is_day) {
+                    is_day = ints
+                } else if let doubles = try? c.decodeIfPresent([Double?].self, forKey: .is_day) {
+                    is_day = doubles.map { $0.map { Int($0) } }
+                } else if let bools = try? c.decodeIfPresent([Bool?].self, forKey: .is_day) {
+                    is_day = bools.map { $0.map { $0 ? 1 : 0 } }
+                } else {
+                    is_day = nil
+                }
+            }
+            private enum CodingKeys: String, CodingKey { case time, temperature_2m, weather_code, is_day }
         }
         struct Daily: Decodable {
             let temperature_2m_max: [Double?]
@@ -71,7 +90,8 @@ public enum OpenMeteo {
             while i < h.time.count && hours.count < hourCount {
                 if let t = h.temperature_2m[safe: i] ?? nil, let code = h.weather_code[safe: i] ?? nil,
                    let date = parseLocalTime(h.time[i], utcOffset: offset) {
-                    hours.append(.init(date: date, temperature: t, condition: WeatherCode.condition(for: code)))
+                    let day: Bool? = (h.is_day?[safe: i] ?? nil).map { $0 != 0 }
+                    hours.append(.init(date: date, temperature: t, condition: WeatherCode.condition(for: code), isDaylight: day))
                 }
                 i += 1
             }

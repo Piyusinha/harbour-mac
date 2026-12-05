@@ -55,6 +55,40 @@ public struct CalendarTileModel: Equatable, Sendable {
         return timeText(event.start, locale: locale, timeZone: timeZone)
     }
 
+    /// Events starting within this many seconds show "in N min" instead of a clock time.
+    public static let relativeWindow: TimeInterval = 10 * 60
+
+    /// The tile's time for an event, as on the canvas: a clock time ("10:30 AM",
+    /// "14:30" with the 24-hour setting); "in 7 min" only when it starts within
+    /// `relativeWindow`; "Now" while it is happening; "All day".
+    public static func eventTimeText(for event: CalendarEvent, now: Date, use24Hour: Bool,
+                                     relativeWindow: TimeInterval = CalendarTileModel.relativeWindow,
+                                     locale: Locale = Locale(identifier: "en_US"), timeZone: TimeZone = .current) -> String {
+        if event.isAllDay { return "All day" }
+        if event.start <= now { return event.end > now ? "Now" : timeText(event.start, use24Hour: use24Hour, locale: locale, timeZone: timeZone) }
+        let lead = event.start.timeIntervalSince(now)
+        if lead <= relativeWindow {
+            let minutes = Int((lead / 60).rounded(.up))
+            return minutes <= 0 ? "Now" : "in \(minutes) min"
+        }
+        return timeText(event.start, use24Hour: use24Hour, locale: locale, timeZone: timeZone)
+    }
+
+    /// "10:30 Design review" — the event line as the canvas writes it.
+    public static func eventLine(for event: CalendarEvent, now: Date, use24Hour: Bool,
+                                 locale: Locale = Locale(identifier: "en_US"), timeZone: TimeZone = .current) -> String {
+        "\(eventTimeText(for: event, now: now, use24Hour: use24Hour, locale: locale, timeZone: timeZone)) \(event.title)"
+    }
+
+    /// "2:00 PM", or "14:00" with `use24Hour`.
+    public static func timeText(_ date: Date, use24Hour: Bool, locale: Locale = Locale(identifier: "en_US"), timeZone: TimeZone = .current) -> String {
+        guard use24Hour else { return timeText(date, locale: locale, timeZone: timeZone) }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX"); df.timeZone = timeZone
+        df.dateFormat = "HH:mm"
+        return df.string(from: date)
+    }
+
     public static func timeText(_ date: Date, locale: Locale = Locale(identifier: "en_US"), timeZone: TimeZone = .current) -> String {
         let df = DateFormatter()
         df.locale = locale; df.timeZone = timeZone

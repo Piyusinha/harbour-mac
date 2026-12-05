@@ -51,12 +51,21 @@ public struct WidgetSpokenSummary: Equatable, Sendable {
 
     /// "Thursday, December 4. Next: Standup, in 15 min" / "No more events today".
     public static func calendar(_ tile: CalendarTileModel, now: Date, canReadEvents: Bool,
-                                locale: Locale = Locale(identifier: "en_US"), timeZone: TimeZone = .current) -> WidgetSpokenSummary {
+                                locale: Locale = Locale(identifier: "en_US"), timeZone: TimeZone = .current,
+                                use24Hour: Bool? = nil) -> WidgetSpokenSummary {
         var value = "\(tile.weekdayLong), \(tile.monthName) \(tile.dayNumber)"
         if !canReadEvents {
             value += ". Events need calendar access"
         } else if let next = tile.nextEvent {
-            value += ". Next: \(next.title), " + CalendarTileModel.relativeText(for: next, now: now, locale: locale, timeZone: timeZone)
+            // With `use24Hour`, speak what the tile shows ("at 14:30"); else the older relative text.
+            let when: String
+            if let use24Hour {
+                let t = CalendarTileModel.eventTimeText(for: next, now: now, use24Hour: use24Hour, locale: locale, timeZone: timeZone)
+                when = t.first?.isNumber == true ? "at " + t : t
+            } else {
+                when = CalendarTileModel.relativeText(for: next, now: now, locale: locale, timeZone: timeZone)
+            }
+            value += ". Next: \(next.title), " + when
             if tile.upcoming.count > 1 {
                 value += tile.upcoming.count == 2 ? ". 1 more event today" : ". \(tile.upcoming.count - 1) more events today"
             }

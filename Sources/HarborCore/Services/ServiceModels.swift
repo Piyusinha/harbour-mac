@@ -87,8 +87,17 @@ public struct WeatherReport: Hashable, Sendable {
         public var date: Date
         public var temperature: Double
         public var condition: WeatherCondition
-        public init(date: Date, temperature: Double, condition: WeatherCondition) {
-            self.date = date; self.temperature = temperature; self.condition = condition
+        /// Open-Meteo's hourly `is_day`; nil when the provider didn't send it.
+        public var isDaylight: Bool?
+        public init(date: Date, temperature: Double, condition: WeatherCondition, isDaylight: Bool? = nil) {
+            self.date = date; self.temperature = temperature; self.condition = condition; self.isDaylight = isDaylight
+        }
+
+        /// Day or night for the hour's icon: the provider's `is_day`, else an
+        /// approximation (06:00–18:00 local in `calendar`'s time zone).
+        public func isDaytime(calendar: Calendar = .current) -> Bool {
+            if let isDaylight { return isDaylight }
+            return (6..<18).contains(calendar.component(.hour, from: date))
         }
     }
     public var locationName: String
