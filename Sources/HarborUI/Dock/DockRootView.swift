@@ -88,6 +88,46 @@ public struct DockRootView: View {
         return base.withIconSize(fitted)
     }
 
+    /// Rows with as many running apps as fit at the requested icon size; the
+    /// rest go into the overflow stack. Pinned apps never move: if they alone
+    /// don't fit, `fittedMetrics` shrinks the icons as before.
+    private func fittingRows(rowMode: RowMode) -> [[DockEntry]] {
+        let rows = store.rows(forDisplay: displayID)
+        let requested = appearance.iconSize.clamped(to: DockAppearance.iconSizeRange)
+        let base = DockGeometry.Metrics(appearance: appearance, iconSize: requested, rowMode: rowMode)
+        // Leave room for magnification at both ends and a margin to the screen edges.
+        let available = Double(position.isVertical ? panelSize.height : panelSize.width)
+            - 24 - 2 * base.padding - 2 * requested * appearance.magnification.amplitude - 48
+        guard available > 0 else { return rows }
+        func length(_ rows: [[DockEntry]]) -> Double {
+            rows.map { row in mainLengths(row, metrics: base).reduce(0, +) + base.itemGap * Double(max(0, row.count - 1)) }.max() ?? 0
+        }
+        let current = length(rows)
+        guard current > available else { return rows }
+        let all = rows.joined()
+        // Only the extra running apps give way; Finder, essentials and suggestions stay.
+        let runningIDs = Set(store.runningApps.map(DockLayoutEngine.transientID(for:)))
+        let shownRunning = all.filter { runningIDs.contains($0.id) }.count
+        let hasOverflow = all.contains { $0.item.content.isAppOverflow }
+        let slot = requested + base.itemGap
+        let excess = Int(((current - available) / slot).rounded(.up)) + (hasOverflow ? 0 : 1)
+        return store.rows(forDisplay: displayID, runningLimit: max(0, shownRunning - excess))
+    }
+
+    /// Two-row docks with "widget row on hover": only the app row until the
+    /// pointer is over the dock (or something there is open: a menu, pop-up,
+    /// edit mode, keyboard focus, a drag); then the widgets above the apps. The
+    /// app row stays nearest the screen edge, so icons don't move under the pointer.
+    private func visibleRows(_ rows: [[DockEntry]], rowMode: RowMode) -> [[DockEntry]] {
+        guard rowMode == .two, behaviour.widgetRowOnHover, !position.isVertical else { return rows }
+        let apps = rows.filter { row in !row.allSatisfy { $0.shelf == .widgets } }
+        let widgets = rows.filter { row in !row.isEmpty && row.allSatisfy { $0.shelf == .widgets } }
+        guard !widgets.isEmpty else { return rows }
+        let reveal = model.pointer != nil || store.isEditing || model.popup != nil || model.keyboardActive
+            || model.dragging != nil || model.contextMenuOpen || model.showingGallery || model.isDropTargetingDock
+        return reveal ? widgets + apps : apps
+    }
+
     private func mainLengths(_ row: [DockEntry], metrics: DockGeometry.Metrics) -> [Double] {
         row.map { mainExtent($0.item.content, metrics: metrics) }
     }
@@ -139,8 +179,8 @@ public struct DockRootView: View {
     /// The whole dock scene for a panel of `size` (split out of `body` to keep
     /// type-checking fast).
     @ViewBuilder private func scene(size: CGSize) -> some View {
-        let rows = store.rows(forDisplay: displayID)
         let rowMode = store.space(forDisplay: displayID).layout.rowMode
+        let rows = visibleRows(fittingRows(rowMode: rowMode), rowMode: rowMode)
         let metrics = fittedMetrics(rows: rows, rowMode: rowMode)
         let layout = sceneLayout(rows: rows, metrics: metrics)
         let style = DockTileStyle(appearance: appearance, palette: palette, metrics: metrics, position: position,
@@ -149,7 +189,9 @@ public struct DockRootView: View {
         let stack = ZStack(alignment: .topLeading) {
             dockBody(layout: layout, metrics: metrics)
 
-            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+            // Rows keyed by shelf, not position: the widget row appearing above the
+            // apps (hover) must not rebuild the app icons.
+            ForEach(Array(rows.enumerated()), id: \.element.first?.shelf) { r, row in
                 ForEach(Array(row.enumerated()), id: \.element.id) { i, entry in
                     if layout.items.indices.contains(r), layout.items[r].indices.contains(i) {
                         itemView(entry: entry, row: r, index: i, rect: layout.items[r][i], scale: layout.scales[r][i],
@@ -264,6 +306,26 @@ public struct DockRootView: View {
         }
         Button(behaviour.autoHide == .always ? "Turn Hiding Off" : "Turn Hiding On") {
             store.updateBehaviour { $0.autoHide = $0.autoHide == .always ? .fullScreenOnly : .always }
+        }
+        let layout = store.appRules
+        Button(layout.smartApps ? "Turn Off Suggested Apps" : "Suggest Apps I Use Most") { store.setSmartApps(!layout.smartApps) }
+        if layout.smartApps {
+            Menu("Suggested Apps") {
+                ForEach([4, 6, 8, 10, 12, 15], id: \.self) { n in
+                    Button { store.setSuggestedAppCount(n) } label: {
+                        if n == layout.suggestedAppCount { Label("\(n)", systemImage: "checkmark") } else { Text("\(n)") }
+                    }
+                }
+                if !layout.hiddenSuggestionKeys.isEmpty {
+                    Divider()
+                    Button("Suggest Hidden Apps Again") { store.resetHiddenSuggestions() }
+                }
+            }
+        }
+        if mode == .two && !position.isVertical {
+            Button(behaviour.widgetRowOnHover ? "Always Show Widget Row" : "Show Widget Row on Hover") {
+                store.updateBehaviour { $0.widgetRowOnHover.toggle() }
+            }
         }
         Button(appearance.magnification == .off ? "Turn Magnification On" : "Turn Magnification Off") {
             store.updateAppearance { $0.magnification = $0.magnification == .off ? .large : .off }
@@ -381,6 +443,15 @@ public struct DockRootView: View {
             extensionItemTile(entry: entry, ref: ref, size: size)
         case .minimizedWindow(let window):
             DockMinimizedWindowTile(window: window, size: size, style: style, provider: store.services.windows)
+        case .appOverflow(let overflow):
+            DockAppOverflowTile(overflow: overflow, size: size, style: style,
+                                badge: appearance.showBadges && !store.isEditing ? DockBadgeText.display(entry.decoration.badge) : nil)
+                .overlay(alignment: style.edgeAlignment) {
+                    if !store.isEditing {
+                        RunningIndicator(style: appearance.runningIndicator, color: palette.indicator, isActive: false, position: position)
+                            .offset(y: position == .bottom ? CGFloat(style.metrics.indicatorOffset) : 0)
+                    }
+                }
         }
     }
 
@@ -464,11 +535,28 @@ public struct DockRootView: View {
             }
         case .windows(_, let pid):
             // Hover opens previews: they only take the keyboard when the dock already has it.
+            // `.id(pid)`: hovering another app must start a fresh pop-up; otherwise
+            // SwiftUI keeps the first app's loaded windows (its @StateObject).
             WindowPreviewPopup(appName: entry.item.displayName, pid: pid, material: appearance.material,
-                               provider: store.services.windows, onDismiss: { model.close() },
+                               provider: store.services.windows, permissions: store.services.permissions,
+                               onDismiss: { model.close() },
                                keyboardFocus: model.keyboardActive)
+                .id(pid)
         case .widgetStyle:
             EmptyView() // shown with a native popover attached to the widget
+        case .overflow:
+            if case .appOverflow(let overflow) = entry.item.content {
+                AppOverflowPopup(overflow: overflow, material: appearance.material, position: position,
+                                 runningApps: store.runningApps, badges: store.badges, reduceMotion: reduceMotion,
+                                 onOpen: { app in closePopupOpeningSomething(); open(app, itemID: nil) },
+                                 onKeepInDock: { app in store.pin(app) },
+                                 onQuit: { app in
+                                     if let running = store.runningApps.first(where: { $0.matches(app) }) {
+                                         store.services.appControl.quit(processID: running.processID, force: false)
+                                     }
+                                 },
+                                 keyboardFocus: keyboard, onClose: { model.close() })
+            }
         }
     }
 
@@ -476,9 +564,15 @@ public struct DockRootView: View {
     /// for a side dock (where pop-ups are centred on the icon vertically).
     private func estimatedLength(_ popup: DockInteractionModel.Popup) -> CGFloat {
         if position.isVertical {
-            switch popup { case .folder: return 410; case .stack: return 430; case .windows: return 240; case .widgetStyle: return 0 }
+            switch popup { case .folder, .overflow: return 410; case .stack: return 430; case .windows: return 240; case .widgetStyle: return 0 }
         }
-        switch popup { case .folder: return 316; case .stack: return 360; case .windows: return 680; case .widgetStyle: return 0 }
+        switch popup {
+        case .folder: return 316; case .stack: return 360; case .windows: return 680; case .widgetStyle: return 0
+        case .overflow(let id):
+            let count = store.rows(forDisplay: displayID).joined().first { $0.id == id }
+                .flatMap { if case .appOverflow(let o) = $0.item.content { return o.apps.count }; return nil } ?? 1
+            return count <= AppFanGeometry.maxFanItems ? AppFanGeometry.size(count: count).width : 316
+        }
     }
 
     private func locate(_ id: UUID, layout: DockSceneLayout, rows: [[DockEntry]]) -> (entry: DockEntry, rect: HarborRect)? {
@@ -578,7 +672,7 @@ public struct DockRootView: View {
     /// the item that opened the pop-up.
     private func popupChanged(from old: DockInteractionModel.Popup?, to new: DockInteractionModel.Popup?) {
         switch new {
-        case .folder?, .stack?:
+        case .folder?, .stack?, .overflow?:
             if !model.keyboardActive && !popupHoldsKey && !editingHoldsKey {
                 popupHoldsKey = true
                 returnKeyOnPopupClose = true
@@ -657,6 +751,8 @@ public struct DockRootView: View {
         case .minimizedWindow(let window):
             model.close()
             store.restoreMinimizedWindow(window)
+        case .appOverflow:
+            model.toggle(.overflow(entry.id))
         case .widget:
             // Reaches the extension's handleTap / harbor.onTap / manifest onTap when the
             // widget's own view didn't take the click, and for Return / VoiceOver.
@@ -671,9 +767,16 @@ public struct DockRootView: View {
         // Under Reduce Motion the tile pulses softly instead of bouncing (BouncingContainer).
         if let itemID, behaviour.bounceOnLaunch { model.startLaunchBounce(itemID) }
         let control = store.services.appControl
+        let store = self.store, model = self.model
         Task { @MainActor in
-            do { try await control.open(app) }
-            catch {
+            do {
+                try await control.open(app)
+                // Opened, but not a regular app (the Apps launcher shows as an overlay):
+                // it never appears as running, so stop bouncing once it's had a moment.
+                guard let itemID else { return }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if !store.runningApps.contains(where: { $0.matches(app) }) { model.stopLaunchBounce(itemID) }
+            } catch {
                 if let itemID { model.stopLaunchBounce(itemID) }
                 store.reportError("Couldn't open \(app.displayName): \(error.localizedDescription)")
             }
@@ -747,7 +850,9 @@ public struct DockRootView: View {
     private func reorderGesture(entry: DockEntry, row: Int, index: Int, layout: DockSceneLayout, rows: [[DockEntry]]) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named(DockCoordinateSpace.panel))
             .onChanged { value in
-                guard !entry.isTransient, !entry.item.content.isTrash else { return }
+                // Only items placed in this Space move (kept apps are shared by every Space).
+                guard !entry.isTransient, !entry.item.content.isTrash,
+                      store.space(forDisplay: displayID).layout.shelf(containing: entry.id) != nil else { return }
                 if model.dragging == nil { model.close(); model.dragging = entry.id }
                 model.dragLocation = value.location
             }
@@ -819,6 +924,20 @@ public struct DockRootView: View {
             Text(ref.name)
             Divider()
             Button("Remove from Dock", role: .destructive) { store.remove(entry.id) }
+        case .appOverflow(let overflow):
+            Text("More Open Apps")
+            ForEach(overflow.apps, id: \.key) { app in
+                Button(app.displayName) { open(app, itemID: nil) }
+            }
+            Divider()
+            let limit = store.appRules.maxRunningApps
+            Menu("Open Apps Shown in Dock") {
+                ForEach([0, 2, 3, 4, 5, 6, 8, 10, 15], id: \.self) { n in
+                    Button { store.setMaxRunningApps(n) } label: {
+                        if n == limit { Label(n == 0 ? "None" : "\(n)", systemImage: "checkmark") } else { Text(n == 0 ? "None" : "\(n)") }
+                    }
+                }
+            }
         case .minimizedWindow(let window):
             Text(window.title)
             Button("Restore") { store.restoreMinimizedWindow(window) }
@@ -845,6 +964,7 @@ public struct DockRootView: View {
         Section("Options") {
             if entry.isTransient {
                 Button("Keep in Dock") { store.pin(ref) }
+                if entry.isSuggested { Button("Don't Suggest") { store.hideSuggestion(ref) } }
             } else {
                 Button("Remove from Dock") { store.remove(entry.id) }
             }
@@ -954,7 +1074,7 @@ public struct DockRootView: View {
     private func announce(_ text: String) {
         guard let window = NSApp.keyWindow ?? NSApp.windows.first else { return }
         NSAccessibility.post(element: window, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibility.PriorityLevel.high.rawValue])
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     // MARK: Keyboard

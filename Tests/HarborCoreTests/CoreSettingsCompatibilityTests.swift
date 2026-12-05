@@ -11,7 +11,8 @@ final class CoreSettingsCompatibilityTests: XCTestCase {
     func testEmptyObjectsDecodeToDefaults() throws {
         XCTAssertEqual(try decode(DockAppearance.self, "{}"), DockAppearance())
         XCTAssertEqual(try decode(DockBehaviour.self, "{}"), DockBehaviour())
-        XCTAssertEqual(try decode(DockLayout.self, "{}"), DockLayout())
+        // Saved layouts from before the smart dock decode with it on.
+        XCTAssertEqual(try decode(DockLayout.self, "{}"), DockLayout(smartApps: true))
         XCTAssertEqual(try decode(ExtensionUserState.self, "{}"), ExtensionUserState())
         XCTAssertEqual(try decode(WidgetStyle.self, "{}"), WidgetStyle())
     }

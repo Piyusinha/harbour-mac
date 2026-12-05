@@ -46,6 +46,9 @@ struct WindowPreviewPopup: View {
     let pid: Int32
     let material: DockMaterial
     let provider: WindowProviding
+    /// Without Accessibility there are no window titles; without Screen
+    /// Recording no thumbnails. The pop-up says which is missing and asks for it.
+    var permissions: PermissionsProviding? = nil
     let onDismiss: () -> Void
     /// The dock panel is key (⌃F3): ← → move between cards, Return brings a
     /// window forward, ⌘W/⌘M close/minimise it, Escape closes the pop-up.
@@ -53,6 +56,7 @@ struct WindowPreviewPopup: View {
 
     @StateObject private var model = WindowPreviewModel()
     @State private var hoveredWindow: UInt32?
+    @State private var missing: [SystemPermission] = []
     @FocusState private var focusedIndex: Int?
 
     /// Canvas: one card carries the blue ring: the hovered one, else the frontmost.
@@ -65,6 +69,7 @@ struct WindowPreviewPopup: View {
         let palette = MaterialPalette.forMaterial(material)
         HarborPopover(material: material, cornerRadius: DesignTokens.Radius.previewPopover, padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
+                if !missing.isEmpty { permissionNotice(palette: palette) }
                 // Canvas: the cards stand alone; the app name only labels the empty/loading states.
                 if model.isLoading || model.windows.isEmpty {
                     Text(appName).font(DesignTokens.Typography.popoverTitle).padding(.horizontal, 2)
@@ -102,7 +107,10 @@ struct WindowPreviewPopup: View {
                 }
             }
         }
-        .onAppear { model.load(pid: pid, provider: provider) }
+        .onAppear {
+            refreshMissing()
+            model.load(pid: pid, provider: provider)
+        }
         // Cards arrive after loading: focus the first one once they're there.
         .onChange(of: model.windows.count) { old, new in
             if keyboardFocus, old == 0, new > 0, focusedIndex == nil { Task { @MainActor in focusedIndex = 0 } }
@@ -112,6 +120,47 @@ struct WindowPreviewPopup: View {
                                 onActivate: { i in provider.focus(model.windows[i]); onDismiss() }, onClose: onDismiss))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(appName) windows")
+    }
+}
+
+extension WindowPreviewPopup {
+    private func refreshMissing() {
+        guard let permissions else { missing = []; return }
+        missing = [SystemPermission.screenRecording, .accessibility].filter { permissions.state(of: $0) != .granted }
+    }
+
+    /// One line per missing permission, with a button that asks for it (or
+    /// opens System Settings when macOS won't ask again).
+    @ViewBuilder func permissionNotice(palette: MaterialPalette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(missing, id: \.self) { permission in
+                HStack(spacing: 8) {
+                    Image(systemName: permission == .screenRecording ? "rectangle.dashed.badge.record" : "hand.raised")
+                        .foregroundStyle(.orange)
+                    Text(permission == .screenRecording
+                         ? "Allow Screen Recording to see what's in each window."
+                         : "Allow Accessibility to see window titles and all windows.")
+                        .font(DesignTokens.Typography.popoverMeta)
+                        .foregroundStyle(palette.popoverSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Allow…") { request(permission) }
+                        .controlSize(.small)
+                }
+            }
+        }
+        .frame(width: 420, alignment: .leading)
+        .padding(.horizontal, 2)
+    }
+
+    private func request(_ permission: SystemPermission) {
+        guard let permissions else { return }
+        Task { @MainActor in
+            let state = await permissions.request(permission)
+            if state != .granted { permissions.openSystemSettings(for: permission) }
+            refreshMissing()
+            if state == .granted { model.load(pid: pid, provider: provider) }
+        }
     }
 }
 
@@ -144,7 +193,14 @@ struct WindowThumbnailCard: View {
                     } else {
                         RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
                             .fill(palette.isDark ? Color.white.opacity(0.08) : Color.white)
-                            .overlay(Image(systemName: "macwindow").font(.system(size: 28)).foregroundStyle(palette.popoverSecondary))
+                            .overlay {
+                                // No snapshot yet (the window hasn't been on stage since Harbor started): the app's icon.
+                                if let icon = NSRunningApplication(processIdentifier: window.processID)?.icon {
+                                    Image(nsImage: icon).resizable().frame(width: 56, height: 56).opacity(0.85)
+                                } else {
+                                    Image(systemName: "macwindow").font(.system(size: 28)).foregroundStyle(palette.popoverSecondary)
+                                }
+                            }
                     }
                 }
                 .frame(width: 200, height: 128)

@@ -19,14 +19,18 @@ public struct DockServices {
     public var weather: WeatherProviding
     public var calendar: CalendarProviding
     public var logger: HarborLogger
+    /// Installed apps' use history, for the smart dock's suggestions (nil: Harbor's own counts only).
+    public var appHistory: AppHistoryProviding?
 
     public init(runningApps: RunningAppsProviding, appControl: AppControlling, badges: BadgeProviding, trash: TrashProviding,
                 fileStacks: FileStackProviding, windows: WindowProviding, displays: DisplayProviding, systemDock: SystemDockControlling,
                 permissions: PermissionsProviding, launchAtLogin: LaunchAtLoginControlling, nowPlaying: NowPlayingProviding,
-                systemStats: SystemStatsProviding, weather: WeatherProviding, calendar: CalendarProviding, logger: HarborLogger) {
+                systemStats: SystemStatsProviding, weather: WeatherProviding, calendar: CalendarProviding, logger: HarborLogger,
+                appHistory: AppHistoryProviding? = nil) {
         self.runningApps = runningApps; self.appControl = appControl; self.badges = badges; self.trash = trash
         self.fileStacks = fileStacks; self.windows = windows; self.displays = displays; self.systemDock = systemDock
         self.permissions = permissions; self.launchAtLogin = launchAtLogin; self.nowPlaying = nowPlaying
         self.systemStats = systemStats; self.weather = weather; self.calendar = calendar; self.logger = logger
+        self.appHistory = appHistory
     }
 }

@@ -34,6 +34,21 @@ public final class DockStore: ObservableObject {
     /// Wallpaper-matched tint per physical display id (`DisplayInfo.id`), set by
     /// the app shell's `WallpaperTintObserver`; drives `matchWallpaperTint`.
     @Published public private(set) var wallpaperTints: [String: RGBAColor] = [:]
+    /// How often each app is used; decides which running apps get an icon and
+    /// which go into the overflow stack. Saved next to settings.json.
+    @Published public private(set) var usage = AppUsageStats()
+    /// The smart dock's ranked suggestions (installed apps' history + `usage`).
+    @Published public private(set) var suggestions: [AppSuggestion] = []
+    private var appHistory: [AppHistoryRecord] = []
+    /// Always shown after Finder by the smart dock, when installed: the Apps launcher.
+    public private(set) lazy var essentials: [AppReference] = {
+        let candidates = [AppReference(bundleIdentifier: "com.apple.apps.launcher", displayName: "Apps"),
+                          AppReference(bundleIdentifier: "com.apple.launchpad.launcher", displayName: "Launchpad")]
+        return candidates.filter { services.appControl.path(for: $0) != nil }.prefix(1).map { $0 }
+    }()
+    private var lastActiveKey: String?
+    private var usageSaveTask: Task<Void, Never>?
+    private let usageURL = JSONFileSettingsStore.defaultDirectory().appendingPathComponent("usage.json")
 
     public let services: DockServices
     private let store: SettingsStoring
@@ -57,14 +72,49 @@ public final class DockStore: ObservableObject {
             settings = HarborSettings.makeDefault()
             lastError = "Your settings could not be read, so Harbor started with defaults."
         }
+        loadUsage()
         bindServices()
+        refreshSuggestions()
         syncMinimizedWindowsMonitor()
+    }
+
+    // MARK: - App usage
+
+    private func refreshSuggestions() {
+        let ranked = AppSuggestionRanker.rank(history: appHistory, usage: usage, hidden: [])
+        // Only the top of the list matters; avoid republishing when it didn't change.
+        let top = Array(ranked.prefix(40))
+        if top.map(\.app) != suggestions.map(\.app) || top.map(\.habit) != suggestions.map(\.habit) { suggestions = top }
+    }
+
+    private func loadUsage() {
+        guard let data = try? Data(contentsOf: usageURL),
+              let stats = try? JSONFileSettingsStore.makeDecoder().decode(AppUsageStats.self, from: data) else { return }
+        usage = stats
+    }
+
+    /// Counts an activation whenever a different app comes to the front.
+    private func trackActivation(_ apps: [RunningAppInfo]) {
+        guard let active = apps.first(where: \.isActive), let key = AppUsageStats.key(for: active) else { return }
+        guard key != lastActiveKey else { return }
+        lastActiveKey = key
+        usage.recordActivation(of: key)
+        refreshSuggestions()
+        usageSaveTask?.cancel()
+        let url = usageURL, stats = usage
+        usageSaveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, let data = try? JSONFileSettingsStore.makeEncoder().encode(stats) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     private func bindServices() {
         services.runningApps.subscribe { [weak self] apps in
             Task { @MainActor in
                 guard let self else { return }
+                self.trackActivation(apps)
                 self.runningApps = apps
                 self.minimizedMonitor.setApps(apps)
                 if self.minimizedMonitor.isRunning { self.minimizedMonitor.refreshSoon() }
@@ -83,6 +133,13 @@ public final class DockStore: ObservableObject {
                 self.systemBadges = badges
                 self.badges = badges.merging(self.extensionBadges) { _, ext in ext }
                 self.attention = attention
+            }
+        }.store(in: &subscriptions)
+        services.appHistory?.subscribe { [weak self] records in
+            Task { @MainActor in
+                guard let self else { return }
+                self.appHistory = records
+                self.refreshSuggestions()
             }
         }.store(in: &subscriptions)
         services.trash.subscribe { [weak self] full in
@@ -142,10 +199,48 @@ public final class DockStore: ObservableObject {
         if systemIsDark != dark { systemIsDark = dark }
     }
 
-    /// Rows to draw on a display.
-    public func rows(forDisplay displayID: String? = nil) -> [[DockEntry]] {
-        layoutEngine.rows(for: space(forDisplay: displayID).layout, running: runningApps, badges: appearance.showBadges ? badges : [:],
-                          attention: attention, progress: progress, statuses: statuses, minimizedWindows: minimizedWindows)
+    /// Rows to draw on a display: the Space's items with the shared app rules.
+    /// - Parameter runningLimit: at most this many running, unpinned apps get
+    ///   an icon (the dock passes a smaller number when the screen is full).
+    public func rows(forDisplay displayID: String? = nil, runningLimit: Int? = nil) -> [[DockEntry]] {
+        layoutEngine.rows(for: space(forDisplay: displayID).layout.applying(settings.appRules), running: runningApps,
+                          badges: appearance.showBadges ? badges : [:],
+                          attention: attention, progress: progress, statuses: statuses, minimizedWindows: minimizedWindows,
+                          usage: usage, runningLimit: runningLimit, suggestions: suggestions, essentials: essentials)
+    }
+
+    // MARK: - App rules (shared by every Space and preset)
+
+    public var appRules: DockAppRules { settings.appRules }
+
+    private func updateAppRules(_ body: (inout DockAppRules) -> Void) {
+        body(&settings.appRules)
+        scheduleSave()
+    }
+
+    /// Suggested apps on or off (off: each Space's own app list, as placed).
+    public func setSmartApps(_ on: Bool) { updateAppRules { $0.smartApps = on } }
+
+    public func setSuggestedAppCount(_ n: Int) { updateAppRules { $0.suggestedAppCount = max(0, n) } }
+
+    /// How many running apps that aren't kept or suggested get an icon.
+    public func setMaxRunningApps(_ n: Int) { updateAppRules { $0.maxRunningApps = max(0, n) } }
+
+    /// "Don't Suggest": the dock stops suggesting this app (it still shows while running).
+    public func hideSuggestion(_ app: AppReference) {
+        guard let key = AppUsageStats.key(for: app) else { return }
+        updateAppRules { r in if !r.hiddenSuggestionKeys.contains(key) { r.hiddenSuggestionKeys.append(key) } }
+    }
+
+    public func resetHiddenSuggestions() { updateAppRules { $0.hiddenSuggestionKeys = [] } }
+
+    /// A preset as it would look here: its widgets and look with the apps the
+    /// dock shows now (the app rules are the same for every preset).
+    public func previewLayout(for preset: Preset, rowMode: RowMode? = nil) -> DockLayout {
+        var layout = preset.makeLayout(rowMode: rowMode)
+        guard appRules.smartApps else { return layout }
+        layout.apps = rows().joined().filter { $0.shelf == .apps && !$0.item.content.isMinimizedWindow }.map(\.item)
+        return layout
     }
 
     // MARK: - Layout editing (active space unless a space id is given)
@@ -190,12 +285,27 @@ public final class DockStore: ObservableObject {
     public func undo() { edit { $0.undo() } }
     public func redo() { edit { $0.redo() } }
 
-    public func remove(_ itemID: UUID) { edit { try $0.remove(id: itemID) } }
+    public func remove(_ itemID: UUID) {
+        // A kept app's tile (smart dock): stop keeping it, in every Space.
+        if let kept = appRules.keptApps.first(where: { DockLayoutEngine.keptEntryID(for: $0) == itemID }) {
+            updateAppRules { $0.keptApps.removeAll { DockLayoutEngine.same($0, kept) } }
+            return
+        }
+        edit { try $0.remove(id: itemID) }
+    }
     public func add(_ item: DockItem, at index: Int? = nil) { edit { try $0.insert(item, at: index) } }
     public func move(_ itemID: UUID, to index: Int) { edit { try $0.move(id: itemID, to: index) } }
 
-    /// Pins a running (transient) app.
-    public func pin(_ app: AppReference) { add(DockItem(content: .app(app))) }
+    /// "Keep in Dock". With suggested apps on, the app is kept in every Space
+    /// (the same rules for all presets); otherwise it's added to this Space's list.
+    public func pin(_ app: AppReference) {
+        if appRules.smartApps {
+            if !appRules.isKept(app) { updateAppRules { $0.keptApps.append(app) } }
+        } else {
+            let there = activeSpace.layout.apps.contains { $0.appReference.map { DockLayoutEngine.same($0, app) } ?? false }
+            if !there { add(DockItem(content: .app(app))) }
+        }
+    }
 
     public func setRowMode(_ mode: RowMode) { edit { $0.setRowMode(mode) } }
 

@@ -34,8 +34,9 @@ final class AppStatusTests: XCTestCase {
         let layout = DockLayout(apps: [.app("com.apple.FinalCut", "Final Cut"), .app("com.apple.Music", "Music")])
         let status = AppStatus(text: "Exporting · 42 %", tone: .accent)
         let rows = DockLayoutEngine().rows(for: layout, running: [], statuses: ["com.apple.FinalCut": status, "com.apple.Music": AppStatus(text: "")])
-        XCTAssertEqual(rows[0][0].decoration.status, status)
-        XCTAssertNil(rows[0][1].decoration.status, "empty statuses are dropped")
+        // rows[0][0] is Finder, which always leads the dock.
+        XCTAssertEqual(rows[0][1].decoration.status, status)
+        XCTAssertNil(rows[0][2].decoration.status, "empty statuses are dropped")
     }
 
     func testPillMetricsScaleFromCanvas() {
@@ -91,18 +92,22 @@ final class MinimizedWindowShelfTests: XCTestCase {
             case .minimizedWindow: return "win"; default: return "?"
             }
         }
-        XCTAssertEqual(kinds, ["app", "div", "win", "win", "trash"])
-        XCTAssertTrue(rows[0][2].isTransient)
-        XCTAssertEqual(rows[0][2].id, ref(1).entryID)
+        // Finder always leads the dock.
+        XCTAssertEqual(kinds, ["app", "app", "div", "win", "win", "trash"])
+        XCTAssertTrue(rows[0][3].isTransient)
+        XCTAssertEqual(rows[0][3].id, ref(1).entryID)
     }
 
     func testLayoutAddsDividerWhenNoneAndNoTrash() {
+        // A layout without Trash still gets one (it always ends the dock); the
+        // cards go before it, after a divider. Finder leads.
         let layout = DockLayout(apps: [.app("a", "A")], showRunningApps: false)
         let rows = DockLayoutEngine().rows(for: layout, running: [], minimizedWindows: [ref(1)])
-        XCTAssertEqual(rows[0].count, 3)
-        XCTAssertTrue(rows[0][1].item.content.isDivider)
-        XCTAssertTrue(rows[0][1].isTransient)
-        XCTAssertTrue(rows[0][2].item.content.isMinimizedWindow)
+        XCTAssertEqual(rows[0].count, 5)
+        XCTAssertTrue(rows[0][2].item.content.isDivider)
+        XCTAssertTrue(rows[0][2].isTransient)
+        XCTAssertTrue(rows[0][3].item.content.isMinimizedWindow)
+        XCTAssertTrue(rows[0][4].item.content.isTrash)
     }
 
     func testEditorNeverStoresCards() throws {

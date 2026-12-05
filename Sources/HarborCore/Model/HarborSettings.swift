@@ -34,16 +34,19 @@ public struct HarborSettings: Codable, Hashable, Sendable {
     public var extensions: [String: ExtensionUserState]
     public var hasCompletedOnboarding: Bool
     public var developerMode: Bool
+    /// Which apps the dock shows; shared by every Space and preset.
+    public var appRules: DockAppRules
 
     public init(schemaVersion: Int = HarborSettings.currentSchemaVersion, appearance: DockAppearance = .default,
                 behaviour: DockBehaviour = .default, spaces: [DockSpace], activeSpaceID: UUID? = nil,
                 displayAssignments: [String: UUID] = [:], extensions: [String: ExtensionUserState] = [:],
-                hasCompletedOnboarding: Bool = false, developerMode: Bool = false) {
+                hasCompletedOnboarding: Bool = false, developerMode: Bool = false, appRules: DockAppRules = .default) {
         precondition(!spaces.isEmpty, "HarborSettings requires at least one space")
         self.schemaVersion = schemaVersion; self.appearance = appearance; self.behaviour = behaviour
         self.spaces = spaces; self.activeSpaceID = activeSpaceID ?? spaces[0].id
         self.displayAssignments = displayAssignments; self.extensions = extensions
         self.hasCompletedOnboarding = hasCompletedOnboarding; self.developerMode = developerMode
+        self.appRules = appRules
     }
 
     public var activeSpace: DockSpace {
@@ -108,5 +111,9 @@ extension HarborSettings {
         extensions = try c.decodeIfPresent([String: ExtensionUserState].self, forKey: .extensions) ?? [:]
         hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         developerMode = try c.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
+        // Older files kept these per Space: adopt the active Space's.
+        let decodedActive = activeSpaceID, allSpaces = spaces
+        let activeLayout = allSpaces.first { $0.id == decodedActive }?.layout ?? allSpaces[0].layout
+        appRules = try c.decodeIfPresent(DockAppRules.self, forKey: .appRules) ?? DockAppRules(migratingFrom: activeLayout)
     }
 }

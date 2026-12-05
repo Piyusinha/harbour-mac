@@ -16,7 +16,7 @@ struct PresetsSettingsPane: View {
             Section("Presets") {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                     ForEach(Array(PresetCatalog.all.enumerated()), id: \.element.id) { index, preset in
-                        PresetCard(preset: preset, wallpaper: index,
+                        PresetCard(preset: preset, previewLayout: store.previewLayout(for: preset), wallpaper: index,
                                    isCurrent: store.activeSpace.presetID == preset.id,
                                    onApply: { confirming = preset },
                                    onApplyAsNew: { store.applyPreset(preset, asNewSpace: true) },
@@ -49,7 +49,9 @@ struct PresetsSettingsPane: View {
             }
             Button("Cancel", role: .cancel) { confirming = nil }
         } message: {
-            Text("Replacing changes the apps and widgets of \u{201C}\(store.activeSpace.name)\u{201D}. You can undo it in edit mode.")
+            Text(store.appRules.smartApps
+                 ? "Replacing changes the look and widgets of \u{201C}\(store.activeSpace.name)\u{201D}. Your apps stay the same in every preset."
+                 : "Replacing changes the apps and widgets of \u{201C}\(store.activeSpace.name)\u{201D}. You can undo it in edit mode.")
         }
     }
 
@@ -61,6 +63,8 @@ struct PresetsSettingsPane: View {
 /// A preset card: miniature preview on a wallpaper, name, summary and actions.
 struct PresetCard: View {
     var preset: Preset
+    /// The preset's look and widgets with the apps the dock shows now.
+    var previewLayout: DockLayout
     var wallpaper: Int
     var isCurrent: Bool
     var onApply: () -> Void
@@ -71,7 +75,7 @@ struct PresetCard: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 WallpaperGradient(style: wallpaper)
-                MiniDockPreview(appearance: preset.appearance, layout: preset.makeLayout(), scale: 0.22)
+                MiniDockPreview(appearance: preset.appearance, layout: previewLayout, scale: 0.22)
                     .padding(8)
             }
             .frame(height: 96)

@@ -7,9 +7,11 @@ public struct DockEntry: Hashable, Identifiable, Sendable {
     public var isTransient: Bool
     public var decoration: AppDecoration
     public var shelf: DockLayout.Shelf
+    /// Shown by the smart dock because you use it a lot (offers "Don't Suggest").
+    public var isSuggested: Bool
 
-    public init(item: DockItem, isTransient: Bool = false, decoration: AppDecoration = .none, shelf: DockLayout.Shelf) {
-        self.item = item; self.isTransient = isTransient; self.decoration = decoration; self.shelf = shelf
+    public init(item: DockItem, isTransient: Bool = false, decoration: AppDecoration = .none, shelf: DockLayout.Shelf, isSuggested: Bool = false) {
+        self.item = item; self.isTransient = isTransient; self.decoration = decoration; self.shelf = shelf; self.isSuggested = isSuggested
     }
     public var id: UUID { item.id }
 }
@@ -33,7 +35,12 @@ public struct DockLayoutEngine: Sendable {
                      progress: [String: Double] = [:],
                      statuses: [String: AppStatus] = [:],
                      minimizedWindows: [MinimizedWindowReference] = [],
-                     showWidgets: Bool = true) -> [[DockEntry]] {
+                     showWidgets: Bool = true,
+                     usage: AppUsageStats = AppUsageStats(),
+                     now: Date = Date(),
+                     runningLimit: Int? = nil,
+                     suggestions: [AppSuggestion] = [],
+                     essentials: [AppReference] = []) -> [[DockEntry]] {
         func decoration(for ref: AppReference) -> AppDecoration {
             let match = running.first { $0.matches(ref) }
             let key = ref.bundleIdentifier ?? ref.path ?? ""
@@ -45,6 +52,11 @@ public struct DockLayoutEngine: Sendable {
         // Pinned apps up to the first divider/stack/trash form the "apps" section;
         // transient running apps are inserted at the end of that section.
         var appEntries: [DockEntry] = []
+        if layout.smartApps {
+            appEntries = smartAppEntries(layout: layout, running: running, usage: usage, now: now, runningLimit: runningLimit,
+                                         suggestions: suggestions, essentials: essentials, badges: badges, attention: attention,
+                                         decoration: decoration)
+        } else {
         let pinnedRefs = layout.apps.compactMap { $0.appReference }
         let folderRefs = layout.apps.compactMap { item -> [AppReference]? in
             if case .folder(let f) = item.content { return f.apps }; return nil
@@ -53,9 +65,22 @@ public struct DockLayoutEngine: Sendable {
             switch item.content { case .divider, .stack, .trash: return true; default: return false }
         } ?? layout.apps.count
 
+        // Finder always leads the dock (like the system Dock), pinned or not.
+        let finderPinned = pinnedRefs.contains { $0.bundleIdentifier?.lowercased() == Self.finderBundleID }
+        if !finderPinned {
+            let ref = running.first { $0.bundleIdentifier?.lowercased() == Self.finderBundleID }?.reference ?? Self.finder
+            appEntries.append(DockEntry(item: DockItem(id: Self.finderEntryID, content: .app(ref), isPinned: false),
+                                        isTransient: true, decoration: decoration(for: ref), shelf: .apps))
+        }
+        let limit = max(0, min(layout.maxRunningApps, runningLimit ?? Int.max))
+        let transients = {
+            transientEntries(running: running, pinned: pinnedRefs + folderRefs + [Self.finder], limit: limit,
+                             usage: usage, now: now, badges: badges, attention: attention, decoration: decoration)
+        }
+
         for (i, item) in layout.apps.enumerated() {
             if i == tailStart && layout.showRunningApps {
-                appEntries.append(contentsOf: transientEntries(running: running, pinned: pinnedRefs + folderRefs, decoration: decoration))
+                appEntries.append(contentsOf: transients())
             }
             var entry = DockEntry(item: item, shelf: .apps)
             if let ref = item.appReference { entry.decoration = decoration(for: ref) }
@@ -66,7 +91,13 @@ public struct DockLayoutEngine: Sendable {
             appEntries.append(entry)
         }
         if tailStart == layout.apps.count && layout.showRunningApps {
-            appEntries.append(contentsOf: transientEntries(running: running, pinned: pinnedRefs + folderRefs, decoration: decoration))
+            appEntries.append(contentsOf: transients())
+        }
+        // The Trash always ends the dock.
+        if !layout.apps.contains(where: { $0.content.isTrash }) {
+            appEntries.append(DockEntry(item: DockItem(id: UUID.deterministic(from: "fixed-trash"), content: .trash, isPinned: false),
+                                        isTransient: true, shelf: .apps))
+        }
         }
 
         if !minimizedWindows.isEmpty {
@@ -93,15 +124,150 @@ public struct DockLayoutEngine: Sendable {
         }
     }
 
-    private func transientEntries(running: [RunningAppInfo], pinned: [AppReference], decoration: (AppReference) -> AppDecoration) -> [DockEntry] {
-        running
-            .filter { app in !pinned.contains { app.matches($0) } }
-            .sorted { ($0.launchDate ?? .distantPast) < ($1.launchDate ?? .distantPast) }
-            .map { app in
-                let ref = app.reference
-                return DockEntry(item: DockItem(id: Self.transientID(for: app), content: .app(ref), isPinned: false),
-                                 isTransient: true, decoration: decoration(ref), shelf: .apps)
+    /// The smart dock's app section:
+    ///
+    ///     Finder · essentials (Apps) · kept apps · suggested apps · other running
+    ///     apps (a few, the rest in the overflow stack) · folders · divider · stacks · Trash
+    ///
+    /// Pinned apps that aren't kept don't get a place of their own; they show
+    /// when you actually use them, like any other suggestion.
+    func smartAppEntries(layout: DockLayout, running: [RunningAppInfo], usage: AppUsageStats, now: Date, runningLimit: Int?,
+                         suggestions: [AppSuggestion], essentials: [AppReference],
+                         badges: [String: String], attention: Set<String>,
+                         decoration: (AppReference) -> AppDecoration) -> [DockEntry] {
+        var shown: [AppReference] = []
+        func isShown(_ ref: AppReference) -> Bool { shown.contains { Self.same($0, ref) } }
+        /// The running instance's reference has the app's real name.
+        func live(_ ref: AppReference) -> AppReference { running.first { $0.matches(ref) }?.reference ?? ref }
+        var entries: [DockEntry] = []
+
+        // Finder, then the essentials.
+        let finderRef = live(Self.finder)
+        entries.append(DockEntry(item: DockItem(id: Self.finderEntryID, content: .app(finderRef), isPinned: false),
+                                 isTransient: true, decoration: decoration(finderRef), shelf: .apps))
+        shown.append(Self.finder)
+        for ref in essentials where !isShown(ref) {
+            let r = live(ref)
+            entries.append(DockEntry(item: DockItem(id: UUID.deterministic(from: "essential:" + ref.key), content: .app(r), isPinned: false),
+                                     isTransient: true, decoration: decoration(r), shelf: .apps))
+            shown.append(ref)
+        }
+
+        // Apps you chose to keep, in the order you kept them, in every Space.
+        for keptRef in layout.keptApps where !isShown(keptRef) {
+            let r = live(keptRef)
+            let item = DockItem(id: Self.keptEntryID(for: keptRef), content: .app(r), isPinned: true)
+            entries.append(DockEntry(item: item, decoration: decoration(r), shelf: .apps))
+            shown.append(keptRef)
+        }
+
+        // The apps you use most, steadiest habits first so they don't reshuffle.
+        let hidden = Set(layout.hiddenSuggestionKeys)
+        let picks = suggestions
+            .filter { s in !isShown(s.app) && !(AppUsageStats.key(for: s.app).map(hidden.contains) ?? false) }
+            .prefix(layout.suggestedAppCount)
+            .sorted { a, b in
+                if abs(a.habit - b.habit) > 1e-9 { return a.habit > b.habit }
+                return a.app.displayName.localizedCaseInsensitiveCompare(b.app.displayName) == .orderedAscending
             }
+        for s in picks {
+            let r = live(s.app)
+            entries.append(DockEntry(item: DockItem(id: UUID.deterministic(from: "suggested:" + (AppUsageStats.key(for: s.app) ?? s.app.key)),
+                                                    content: .app(r), isPinned: false),
+                                     isTransient: true, decoration: decoration(r), shelf: .apps, isSuggested: true))
+            shown.append(s.app)
+        }
+
+        // Folders and extension items you placed keep their place.
+        let tailStart = layout.apps.firstIndex { item in
+            switch item.content { case .divider, .stack, .trash: return true; default: return false }
+        } ?? layout.apps.count
+        let middle = layout.apps[..<tailStart].filter { item in
+            switch item.content { case .folder, .extensionItem, .spacer: return true; default: return false }
+        }
+
+        // Other running apps: a few as icons, the rest in the stack.
+        if layout.showRunningApps {
+            let limit = max(0, min(layout.maxRunningApps, runningLimit ?? Int.max))
+            entries.append(contentsOf: transientEntries(running: running, pinned: shown, limit: limit, usage: usage, now: now,
+                                                        badges: badges, attention: attention, decoration: decoration))
+        }
+        for item in middle {
+            var entry = DockEntry(item: item, shelf: .apps)
+            if case .folder(let f) = item.content {
+                entry.decoration.isRunning = f.apps.contains { r in running.contains { $0.matches(r) } }
+            }
+            entries.append(entry)
+        }
+
+        // Divider, stacks (Downloads) and Trash, as placed; Trash always.
+        for item in layout.apps[tailStart...] { entries.append(DockEntry(item: item, shelf: .apps)) }
+        if !layout.apps.contains(where: { $0.content.isTrash }) {
+            entries.append(DockEntry(item: DockItem(id: UUID.deterministic(from: "fixed-trash"), content: .trash, isPinned: false),
+                                     isTransient: true, shelf: .apps))
+        }
+        return entries
+    }
+
+    /// Stable id of a kept app's tile (the same in every Space).
+    public static func keptEntryID(for app: AppReference) -> UUID {
+        UUID.deterministic(from: "kept:" + (AppUsageStats.key(for: app) ?? app.key))
+    }
+
+    public static func same(_ a: AppReference, _ b: AppReference) -> Bool {
+        if let x = a.bundleIdentifier, let y = b.bundleIdentifier { return x.caseInsensitiveCompare(y) == .orderedSame }
+        if let x = a.path, let y = b.path { return (x as NSString).standardizingPath == (y as NSString).standardizingPath }
+        return a.displayName == b.displayName
+    }
+
+    public static let finderBundleID = "com.apple.finder"
+    static let finder = AppReference(bundleIdentifier: "com.apple.finder", path: "/System/Library/CoreServices/Finder.app", displayName: "Finder")
+    public static let finderEntryID = UUID.deterministic(from: "fixed-finder")
+    /// Stable id of the overflow stack tile.
+    public static let overflowEntryID = UUID.deterministic(from: "running-apps-overflow")
+
+    /// Running, unpinned apps: up to `limit` as icons (in launch order, so they
+    /// don't jump around), the rest in one stack tile.
+    ///
+    /// Which apps get an icon: the frontmost app always does, then the most
+    /// used (decaying usage score), then the most recently used, then the
+    /// newest. The stack lists the rest most recently used first.
+    func transientEntries(running: [RunningAppInfo], pinned: [AppReference], limit: Int,
+                          usage: AppUsageStats, now: Date,
+                          badges: [String: String], attention: Set<String>,
+                          decoration: (AppReference) -> AppDecoration) -> [DockEntry] {
+        let candidates = running.filter { app in !pinned.contains { app.matches($0) } }
+        func entry(_ app: RunningAppInfo) -> DockEntry {
+            let ref = app.reference
+            return DockEntry(item: DockItem(id: Self.transientID(for: app), content: .app(ref), isPinned: false),
+                             isTransient: true, decoration: decoration(ref), shelf: .apps)
+        }
+        let byLaunch: (RunningAppInfo, RunningAppInfo) -> Bool = { ($0.launchDate ?? .distantPast) < ($1.launchDate ?? .distantPast) }
+        guard candidates.count > limit else { return candidates.sorted(by: byLaunch).map(entry) }
+
+        let ranked = candidates.sorted { a, b in
+            if a.isActive != b.isActive { return a.isActive }
+            let ka = AppUsageStats.key(for: a), kb = AppUsageStats.key(for: b)
+            let sa = usage.score(for: ka, at: now), sb = usage.score(for: kb, at: now)
+            if abs(sa - sb) > 1e-9 { return sa > sb }
+            let la = usage.lastUsed(ka) ?? .distantPast, lb = usage.lastUsed(kb) ?? .distantPast
+            if la != lb { return la > lb }
+            return (a.launchDate ?? .distantPast) > (b.launchDate ?? .distantPast)
+        }
+        let shown = ranked.prefix(limit).sorted(by: byLaunch)
+        let hidden = ranked.dropFirst(limit).sorted { a, b in
+            let la = usage.lastUsed(AppUsageStats.key(for: a)) ?? a.launchDate ?? .distantPast
+            let lb = usage.lastUsed(AppUsageStats.key(for: b)) ?? b.launchDate ?? .distantPast
+            return la > lb
+        }
+        let refs = hidden.map(\.reference)
+        var deco = AppDecoration(isRunning: true)
+        deco.needsAttention = refs.contains { attention.contains($0.bundleIdentifier ?? $0.path ?? "") }
+        let badgeCount = refs.compactMap { badges[$0.bundleIdentifier ?? $0.path ?? ""] }.count
+        if badgeCount > 0 { deco.badge = "\(badgeCount)" }
+        let overflow = DockEntry(item: DockItem(id: Self.overflowEntryID, content: .appOverflow(AppOverflow(apps: refs)), isPinned: false),
+                                 isTransient: true, decoration: deco, shelf: .apps)
+        return shown.map(entry) + [overflow]
     }
 }
 

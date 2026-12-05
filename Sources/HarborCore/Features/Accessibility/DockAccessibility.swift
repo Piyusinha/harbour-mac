@@ -18,6 +18,10 @@ public struct DockItemSpokenDescription: Equatable, Sendable {
         case .minimizedWindow(let w):
             label = w.title.isEmpty ? "Untitled window" : w.title
             parts.append("minimised \(w.app.displayName) window")
+        case .appOverflow(let o):
+            label = "More open apps"
+            parts.append(o.apps.count == 1 ? "stack, 1 app" : "stack, \(o.apps.count) apps")
+            parts.append(o.apps.prefix(3).map(\.displayName).joined(separator: ", "))
         case .trash:
             label = "Trash"
             parts.append(trashFull ? "full" : "empty")

@@ -111,7 +111,7 @@ public struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             ZStack {
                                 WallpaperGradient(style: index)
-                                MiniDockPreview(appearance: preset.appearance, layout: preset.makeLayout(), scale: 0.17)
+                                MiniDockPreview(appearance: preset.appearance, layout: store.previewLayout(for: preset), scale: 0.17)
                             }
                             .frame(height: 64)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

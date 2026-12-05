@@ -54,7 +54,7 @@ public struct DockEditor: Sendable {
 
     /// Inserts an item. `index` nil = append (before the trailing section for apps).
     public mutating func insert(_ item: DockItem, at index: Int? = nil) throws {
-        if item.content.isMinimizedWindow { throw DockEditError.wrongShelf }
+        if item.content.isLiveOnly { throw DockEditError.wrongShelf }
         let shelf = Self.shelf(for: item.content)
         if let ref = item.appReference, layout.apps.contains(where: { $0.appReference?.key == ref.key }) {
             throw DockEditError.duplicateApp(ref.displayName)
@@ -160,8 +160,8 @@ public struct DockEditor: Sendable {
     public static func normalized(_ input: DockLayout) -> DockLayout {
         var l = input
         // Minimised-window cards are live state, never part of a layout.
-        l.apps.removeAll { $0.content.isMinimizedWindow }
-        l.widgets.removeAll { $0.content.isMinimizedWindow }
+        l.apps.removeAll { $0.content.isLiveOnly }
+        l.widgets.removeAll { $0.content.isLiveOnly }
         // Widgets ↔ apps shelf hygiene.
         let strayWidgets = l.apps.filter { $0.content.isWidget }
         let strayApps = l.widgets.filter { !$0.content.isWidget && !$0.content.isDivider && !($0.content == .spacer) }

@@ -10,9 +10,11 @@ final class DockInteractionModel: ObservableObject {
         case stack(UUID)
         case windows(UUID, pid: Int32)
         case widgetStyle(UUID)
+        /// The overflow stack of running apps that didn't fit.
+        case overflow(UUID)
 
         var itemID: UUID {
-            switch self { case .folder(let id), .stack(let id), .windows(let id, _), .widgetStyle(let id): return id }
+            switch self { case .folder(let id), .stack(let id), .windows(let id, _), .widgetStyle(let id), .overflow(let id): return id }
         }
     }
 
@@ -56,7 +58,7 @@ final class DockInteractionModel: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             // Don't replace a folder/stack pop-up the user opened.
             switch self.popup {
-            case .folder?, .stack?, .widgetStyle?: return
+            case .folder?, .stack?, .widgetStyle?, .overflow?: return
             default: break
             }
             withAnimation(DesignTokensProxy.popover) { self.popup = .windows(itemID, pid: pid) }
@@ -81,7 +83,18 @@ final class DockInteractionModel: ObservableObject {
 
     // MARK: Bounces
 
-    func startLaunchBounce(_ id: UUID, at date: Date = Date()) { launchStarts[id] = date }
+    /// Longest a launch bounce runs: apps that never show up as running
+    /// (the Apps launcher, menu bar apps, overlays) would otherwise bounce forever.
+    static let maxLaunchBounce: TimeInterval = 4
+
+    func startLaunchBounce(_ id: UUID, at date: Date = Date()) {
+        launchStarts[id] = date
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.maxLaunchBounce * 1_000_000_000))
+            // Only the bounce this call started (a newer click restarts the clock).
+            if let self, self.launchStarts[id] == date { self.launchStarts[id] = nil }
+        }
+    }
     func stopLaunchBounce(_ id: UUID) { launchStarts[id] = nil }
 
     /// Starts attention bounces for newly-attentive apps; forgets ones that stopped.

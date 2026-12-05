@@ -60,7 +60,7 @@ public final class CarbonHotKeyService: GlobalHotKeyRegistering {
         guard eventHandler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         var handlerRef: EventHandlerRef?
-        let status = InstallEventHandler(GetEventDispatcherTarget(), carbonHotKeyHandler, ItemCount(1), &spec, nil, &handlerRef)
+        let status = InstallEventHandler(GetEventDispatcherTarget(), carbonHotKeyHandler, 1, &spec, nil, &handlerRef)
         if status == OSStatus(noErr) { eventHandler = handlerRef }
     }
 
@@ -68,7 +68,7 @@ public final class CarbonHotKeyService: GlobalHotKeyRegistering {
         guard let event else { return OSStatus(eventNotHandledErr) }
         var hotKeyID = EventHotKeyID()
         let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
-                                       ByteCount(MemoryLayout<EventHotKeyID>.size), nil, &hotKeyID)
+                                       .init(MemoryLayout<EventHotKeyID>.size), nil, &hotKeyID)
         guard status == OSStatus(noErr), hotKeyID.signature == signature, let entry = entries[hotKeyID.id] else {
             return OSStatus(eventNotHandledErr)
         }

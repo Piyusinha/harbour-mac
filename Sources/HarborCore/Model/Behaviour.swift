@@ -50,13 +50,16 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
     public var minimizeIntoIcon: Bool
     /// System-wide shortcuts: ⌥⌘D shows/hides Harbor, ⌥⇧⌘D toggles edit mode.
     public var globalHotKeys: Bool
+    /// Two-row docks: the widget row stays hidden and slides in above the apps
+    /// while the pointer is over the dock (apps never move under the pointer).
+    public var widgetRowOnHover: Bool
 
     public init(position: DockPosition = .bottom, hideSystemDock: Bool = true, autoHide: AutoHideMode = .fullScreenOnly,
                 revealDelay: Double = 0.15, hideDelay: Double = 0.6, multiDisplay: MultiDisplayMode = .mainOnly,
                 launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, previewHoverDelay: Double = 0.45,
                 clickAction: ClickAction = .activate, bounceOnLaunch: Bool = true, bounceOnAttention: Bool = true,
                 showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8,
-                minimizeIntoIcon: Bool = true, globalHotKeys: Bool = true) {
+                minimizeIntoIcon: Bool = true, globalHotKeys: Bool = true, widgetRowOnHover: Bool = true) {
         self.position = position; self.hideSystemDock = hideSystemDock; self.autoHide = autoHide
         self.revealDelay = revealDelay; self.hideDelay = hideDelay; self.multiDisplay = multiDisplay
         self.launchAtLogin = launchAtLogin; self.windowPreviewsOnHover = windowPreviewsOnHover
@@ -66,6 +69,7 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
         self.reduceMotion = reduceMotion; self.edgeOffset = edgeOffset
         self.minimizeIntoIcon = minimizeIntoIcon
         self.globalHotKeys = globalHotKeys
+        self.widgetRowOnHover = widgetRowOnHover
     }
 
     public static let `default` = DockBehaviour()
@@ -94,5 +98,6 @@ extension DockBehaviour {
         edgeOffset = try c.decodeIfPresent(Double.self, forKey: .edgeOffset) ?? d.edgeOffset
         minimizeIntoIcon = try c.decodeIfPresent(Bool.self, forKey: .minimizeIntoIcon) ?? d.minimizeIntoIcon
         globalHotKeys = try c.decodeIfPresent(Bool.self, forKey: .globalHotKeys) ?? d.globalHotKeys
+        widgetRowOnHover = try c.decodeIfPresent(Bool.self, forKey: .widgetRowOnHover) ?? d.widgetRowOnHover
     }
 }

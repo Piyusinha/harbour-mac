@@ -41,7 +41,8 @@ final class AppContainer {
             systemStats: SystemStatsService(),
             weather: WeatherService(),
             calendar: EventKitCalendarService(),
-            logger: logger)
+            logger: logger,
+            appHistory: SpotlightAppHistoryService())
         self.services = services
 
         let settingsStore = JSONFileSettingsStore(fileURL: supportDirectory.appendingPathComponent("settings.json"), logger: logger)

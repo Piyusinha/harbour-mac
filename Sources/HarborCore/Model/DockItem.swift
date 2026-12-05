@@ -107,20 +107,26 @@ public enum DockItemContent: Codable, Hashable, Sendable {
     /// "Minimise windows into application icon" is off). Live state: produced by
     /// `DockLayoutEngine`, never stored (`DockEditor` drops it).
     case minimizedWindow(MinimizedWindowReference)
+    /// Running apps that didn't fit, as one live stack tile. Live state:
+    /// produced by `DockLayoutEngine`, never stored (`DockEditor` drops it).
+    case appOverflow(AppOverflow)
 
     public var isWidget: Bool { if case .widget = self { return true }; return false }
     public var isTrash: Bool { if case .trash = self { return true }; return false }
     public var isDivider: Bool { if case .divider = self { return true }; return false }
     public var isMinimizedWindow: Bool { if case .minimizedWindow = self { return true }; return false }
+    public var isAppOverflow: Bool { if case .appOverflow = self { return true }; return false }
+    /// Produced from live state on every refresh; never part of a saved layout.
+    public var isLiveOnly: Bool { isMinimizedWindow || isAppOverflow }
     /// Whether the tile grows under the pointer. Widgets, dividers and spacers keep their size.
     public var isMagnifiable: Bool {
         switch self {
-        case .app, .folder, .stack, .trash, .extensionItem, .minimizedWindow: return true
+        case .app, .folder, .stack, .trash, .extensionItem, .minimizedWindow, .appOverflow: return true
         case .divider, .spacer, .widget: return false
         }
     }
     /// Things that are "fixed furniture" and cannot be removed in edit mode.
-    public var isRemovable: Bool { !isTrash && !isMinimizedWindow }
+    public var isRemovable: Bool { !isTrash && !isLiveOnly }
 }
 
 /// One slot in the dock.
@@ -154,6 +160,7 @@ public struct DockItem: Codable, Hashable, Identifiable, Sendable {
         case .widget(let w): return w.kind
         case .extensionItem(let e): return e.name
         case .minimizedWindow(let w): return w.title
+        case .appOverflow(let o): return o.apps.count == 1 ? "1 More App" : "\(o.apps.count) More Apps"
         }
     }
 

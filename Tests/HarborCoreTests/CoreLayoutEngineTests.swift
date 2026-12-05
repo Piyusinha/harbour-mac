@@ -84,7 +84,7 @@ final class CoreLayoutEngineTests: XCTestCase {
     func testTransientAppendedWhenNoTail() {
         let l = DockLayout(apps: [.app("com.apple.finder", "Finder")])
         let row = engine.rows(for: l, running: [app(5, "com.other")])[0]
-        XCTAssertEqual(row.map(\.item.displayName), ["Finder", "com.other"])
+        XCTAssertEqual(row.map(\.item.displayName), ["Finder", "com.other", "Trash"], "Trash always ends the dock")
     }
 
     func testAppsInFolderAreNotTransientAndFolderShowsRunning() {
