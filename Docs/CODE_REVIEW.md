@@ -150,3 +150,38 @@ has been built or run on macOS yet.
    `AppContainer` setup.
 8. Make a decision on the unused public API in section 2 (delete it or wire it up). Add doc comments
    to the remaining public HarborCore types.
+
+## Review Z4 (diff 614a175..7b39c93: per-widget settings, tap/drop hooks, HarborCLI)
+
+Checked against the real macOS 14 SDK / Swift 6 compiler in Swift 5 mode, beyond what the stubs
+catch: AppKit/SwiftUI/WebKit/Foundation signatures, availability, isolation, Process/Pipe use,
+name clashes, the `#if os(macOS)` branch of HarborCLI (never compiled on Linux), Package.swift.
+No compile errors found. The generated native template (`harbor new native`) type-checks
+against the stubs too.
+
+Fixed:
+- `FileDropModifier` (DockRootView) chose between `content.onDrop(...)` and `content` with
+  `if !store.isEditing && registry.acceptsDrop(...)`. Changing branches changes view identity, so
+  toggling edit mode rebuilt every drop-accepting widget (web page reloaded, widget state reset).
+  Now always `onDrop`, with no drag types when not accepting.
+
+Verified OK (no change): `DistributedNotificationCenter` post/observe signatures and
+`MainActor.assumeIsolated` on a `.main` queue observer; `WKWebView.evaluateJavaScript(_:completionHandler: nil)`;
+`NSView.unregisterDraggedTypes()`; two-argument `onChange(of:)` (macOS 14); `isatty`/`setvbuf`/`stdout`
+and `getpgid`/`killpg` via Foundation on Darwin; HarborCLI depends on HarborCore only, product
+`harbor-cli`, no AppKit import; new public HarborCore names don't clash with Apple frameworks.
+
+Unsure (needs a Mac):
+- Web widgets with `harbor.onTap`: a mouse click reaches the page (JS click → tap listeners) and may
+  also fire the dock tile's `.onTapGesture` → `registry.handleTap` → host `tap` event, i.e. two tap
+  events per click, depending on whether SwiftUI's parent tap gesture sees clicks consumed by an
+  `NSViewRepresentable`. Check with the world-clock example (it toggles 12/24 h per tap).
+- `webView.unregisterDraggedTypes()` (manifest `"onDrop": true`): assumes WebKit doesn't
+  re-register later (e.g. on window change); if it does, the page takes the drop instead of the dock.
+- Script hooks with `refreshAfter`: `ScriptWidgetModel.refresh()` returns early while a refresh is
+  running, so a hook finishing during a timer refresh doesn't refresh again (stale until the next
+  interval). Rare; a "rerun requested" flag would fix it.
+- Web extension dock items (not widgets) with `"onDrop": true` are highlighted as drop targets, but
+  have no event sink, so the drop is ignored.
+- `SimpleExtension.handleTap` is empty, unlike the protocol default (which calls
+  `performDockItemAction` for dock items). No effect today: SimpleExtension can't provide dock items.
