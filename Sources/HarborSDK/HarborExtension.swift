@@ -29,6 +29,20 @@ public protocol HarborExtension: AnyObject {
 
     /// Optional settings UI. If nil, Harbor renders a form from `manifest.settings`.
     func makeSettingsView(context: ExtensionContext) -> AnyView?
+
+    /// A widget or dock item of yours was activated: clicked (where your view doesn't
+    /// handle the click itself), or Return / VoiceOver on the focused tile.
+    /// `context.widget` is nil for dock items. Default: dock items call
+    /// `performDockItemAction`, widgets do nothing.
+    func handleTap(kind: String, context: InteractionContext)
+
+    /// Files were dropped on a widget or dock item of yours. Return true if you took them.
+    /// The dock only offers the drop when `acceptsDrop(kind:)` is true. Default: false.
+    func handleDrop(urls: [URL], kind: String, context: InteractionContext) -> Bool
+
+    /// Whether the dock highlights your tile and accepts files dragged onto it.
+    /// Default: `"actions": {"onDrop": true}` in the manifest (`manifest.acceptsDrops`).
+    func acceptsDrop(kind: String) -> Bool
 }
 
 public extension HarborExtension {
@@ -36,6 +50,12 @@ public extension HarborExtension {
     func makeDockItemView(kind: String, context: DockItemContext) -> AnyView? { nil }
     func performDockItemAction(kind: String, context: DockItemContext) {}
     func makeSettingsView(context: ExtensionContext) -> AnyView? { nil }
+    func handleTap(kind: String, context: InteractionContext) {
+        guard context.widget == nil else { return }
+        performDockItemAction(kind: kind, context: DockItemContext(itemID: context.itemID, extensionContext: context.extensionContext))
+    }
+    func handleDrop(urls: [URL], kind: String, context: InteractionContext) -> Bool { false }
+    func acceptsDrop(kind: String) -> Bool { manifest.acceptsDrops }
 }
 
 /// Principal class for native `.bundle` extensions. Subclass it, set it as the

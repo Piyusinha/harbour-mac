@@ -112,4 +112,19 @@ public struct DockItemContext {
     public var extensionContext: ExtensionContext
     public init(itemID: UUID, extensionContext: ExtensionContext) { self.itemID = itemID; self.extensionContext = extensionContext }
 }
+
+/// Handed to `HarborExtension.handleTap` / `handleDrop`: which dock item was tapped or
+/// dropped on. `widget` is the widget instance (size, configuration), nil for dock items.
+@MainActor
+public struct InteractionContext {
+    public var itemID: UUID
+    public var widget: WidgetInstance?
+    public var extensionContext: ExtensionContext
+    public init(itemID: UUID, widget: WidgetInstance?, extensionContext: ExtensionContext) {
+        self.itemID = itemID; self.widget = widget; self.extensionContext = extensionContext
+    }
+    public var isDockItem: Bool { widget == nil }
+    /// A per-instance setting (widget configuration first, then the extension's settings).
+    public func configuration(_ key: String) -> JSONValue? { widget?.configuration[key] ?? extensionContext.setting(key) }
+}
 #endif

@@ -80,7 +80,74 @@ final class ScriptExtension: HarborExtension, MonitoredExtension {
         }
         model.configuration = ExtensionPolicy.resolvedConfiguration(manifest: manifest, settings: context.extensionContext.settings,
                                                                     instance: context.instance.configuration)
-        return AnyView(ScriptWidgetView(model: model, size: context.size, openURL: { [weak self] url in self?.context?.open(url) }))
+        let instanceID = context.instanceID
+        return AnyView(ScriptWidgetView(model: model, size: context.size, onTap: { [weak self] itemIndex in
+            self?.tap(instanceID: instanceID, kind: kind, itemIndex: itemIndex)
+        }))
+    }
+
+    /// Script dock items draw the manifest's symbol; taps and drops run the hooks.
+    func makeDockItemView(kind: String, context: DockItemContext) -> AnyView? {
+        guard let item = manifest.dockItems.first(where: { $0.kind == kind }) else { return nil }
+        return AnyView(ExtensionDockItemIcon(manifest: manifest, item: item))
+    }
+
+    // MARK: Taps and drops (manifest "actions", SwiftBar-style bash=/href= in the output)
+
+    func handleTap(kind: String, context: InteractionContext) {
+        tap(instanceID: context.itemID, kind: kind, itemIndex: nil)
+    }
+
+    func handleDrop(urls: [URL], kind: String, context: InteractionContext) -> Bool {
+        let paths = urls.filter(\.isFileURL).map(\.path)
+        guard let invocation = ScriptInteraction.drop(paths: paths, actions: manifest.actions) else { return false }
+        Task { await perform(invocation, instanceID: context.itemID, kind: kind, widget: context.widget) }
+        return true
+    }
+
+    /// A tap from the tile itself (`itemIndex` = the tapped line) or from the dock (keyboard,
+    /// VoiceOver, dock items). See `ScriptInteraction.tap` for the precedence.
+    func tap(instanceID: UUID, kind: String, itemIndex: Int?) {
+        switch ScriptInteraction.tap(output: models[instanceID]?.output, itemIndex: itemIndex, actions: manifest.actions) {
+        case .openURL(let s):
+            if let url = URL(string: s) { context?.open(url) }
+        case .run(let invocation):
+            Task { await perform(invocation, instanceID: instanceID, kind: kind, widget: nil) }
+        case .none:
+            break
+        }
+    }
+
+    /// Runs a hook like a refresh (same environment, timeout and output caps) plus its
+    /// arguments and `HARBOR_EVENT`, then re-runs the widget if asked. Never through a shell.
+    private func perform(_ invocation: ScriptInvocation, instanceID: UUID, kind: String, widget: WidgetInstance?) async {
+        // Same gate as the widget itself: no hooks without the runScript grant.
+        guard let ctx = context, ctx.has(.runScript) else { return }
+        let label = invocation.event == .drop ? "onDrop" : "onTap"
+        guard let url = invocation.executableURL(folder: folder) else {
+            monitor?.log(.error, source: .stderr, "\(label): '\(invocation.program)' is outside the extension folder")
+            return
+        }
+        let model = models[instanceID]
+        let configuration = model?.configuration
+            ?? ExtensionPolicy.resolvedConfiguration(manifest: manifest, settings: ctx.settings, instance: widget?.configuration ?? [:])
+        var env = ExtensionPolicy.scriptEnvironment(manifest: manifest, size: model?.size ?? widget?.size ?? .small, tone: model?.tone ?? .light,
+                                                    kind: kind, configuration: configuration, supportDirectory: ctx.supportDirectory.path,
+                                                    hostVersion: hostVersion, base: ProcessInfo.processInfo.environment)
+        env.merge(invocation.environment) { _, new in new }
+        do {
+            let output = try await ScriptRunner.runCapturing(script: url, arguments: invocation.arguments, workingDirectory: folder, environment: env)
+            if !output.stderr.isEmpty {
+                monitor?.logLines(String(decoding: output.stderr.prefix(16_384), as: UTF8.self), level: .warning, source: .stderr)
+            }
+            if output.exitStatus != 0 {
+                monitor?.log(.warning, source: .stderr, "\(label) exited with code \(output.exitStatus)")
+            }
+        } catch {
+            // A failing hook is reported, but doesn't count towards "Stopped responding".
+            monitor?.log(.error, source: .stderr, "\(label): " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))
+        }
+        if invocation.refreshAfter { await model?.refresh() }
     }
 }
 
@@ -101,8 +168,8 @@ final class ScriptWidgetModel: ObservableObject {
     private var timer: Timer?
     private var visibleViews = 0
     private var isRunning = false
-    private var size: WidgetSize = .small
-    private var tone: WidgetTone = .light
+    private(set) var size: WidgetSize = .small
+    private(set) var tone: WidgetTone = .light
     private var lastRun: Date = .distantPast
     private var activity: HarborSubscription?
     private var dockOnScreen = ActivityMonitor.shared.state.isDockOnScreen

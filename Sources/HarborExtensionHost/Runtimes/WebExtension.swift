@@ -25,6 +25,9 @@ final class WebExtension: HarborExtension, MonitoredExtension {
     private var ruleList: WKContentRuleList?
     /// Console messages and content-process crashes go here (set by the registry).
     var monitor: ExtensionMonitor?
+    /// Per widget instance: where host events (`harbor.onTap` / `harbor.onDrop`) are delivered.
+    /// One small object per instance ever shown; dropped on deactivate.
+    private var eventSinks: [UUID: WebEventSink] = [:]
 
     init(manifest: ExtensionManifest, folder: URL) throws {
         guard let url = ExtensionPaths.entryURL(folder: folder, entry: manifest.entry),
@@ -48,7 +51,22 @@ final class WebExtension: HarborExtension, MonitoredExtension {
         }
     }
 
-    func deactivate() { context = nil; ruleList = nil }
+    func deactivate() { context = nil; ruleList = nil; eventSinks.removeAll() }
+
+    // MARK: Taps and drops → harbor.onTap / harbor.onDrop
+
+    /// Keyboard/VoiceOver activation of the tile (mouse clicks reach the page directly).
+    func handleTap(kind: String, context: InteractionContext) {
+        eventSinks[context.itemID]?.send(.tap)
+    }
+
+    /// Delivered only when the manifest declares `"onDrop": true` (`acceptsDrop` default).
+    func handleDrop(urls: [URL], kind: String, context: InteractionContext) -> Bool {
+        let paths = urls.filter(\.isFileURL).map(\.path)
+        guard !paths.isEmpty, let sink = eventSinks[context.itemID], sink.isAttached else { return false }
+        sink.send(.drop(paths: paths))
+        return true
+    }
 
     func makeWidgetView(kind: String, context: WidgetContext) -> AnyView? {
         guard manifest.widget(kind: kind) != nil, let ctx = self.context else { return nil }
@@ -56,8 +74,11 @@ final class WebExtension: HarborExtension, MonitoredExtension {
         let storage = (ctx.storage as? FileKeyValueStore).map { store in
             Dictionary(uniqueKeysWithValues: store.allKeys.compactMap { k in store.value(forKey: k).map { (k, $0) } })
         } ?? [:]
+        let sink = eventSinks[context.instanceID] ?? WebEventSink()
+        eventSinks[context.instanceID] = sink
         return AnyView(WebWidgetView(entryURL: entryURL, folder: folder, kind: kind, size: context.size, configuration: config,
-                                     storage: storage, ruleList: ruleList, extensionContext: ctx, monitor: monitor))
+                                     storage: storage, ruleList: ruleList, extensionContext: ctx, monitor: monitor,
+                                     events: sink, takesFileDrops: manifest.acceptsDrops))
     }
 
     /// Blocks all http(s)/ws(s) loads except the allowed hosts (`WebContentRules`, tested).
@@ -83,6 +104,8 @@ struct WebWidgetView: View {
     let ruleList: WKContentRuleList?
     let extensionContext: ExtensionContext
     let monitor: ExtensionMonitor?
+    var events: WebEventSink? = nil
+    var takesFileDrops = false
 
     @Environment(\.harborWidget) private var render
     @State private var phase: WidgetPhase = .loading
@@ -91,7 +114,8 @@ struct WebWidgetView: View {
     @State private var openURLBudget = TokenBucket(capacity: 3, perSecond: WebBridgeLimits.openURLsPerMinute / 60)
 
     var body: some View {
-        WebWidgetRepresentable(entryURL: entryURL, folder: folder, info: bridgeInfo, ruleList: ruleList, onMessage: { message in
+        WebWidgetRepresentable(entryURL: entryURL, folder: folder, info: bridgeInfo, ruleList: ruleList,
+                               events: events, takesFileDrops: takesFileDrops, onMessage: { message in
             handle(message)
         }, onProcessTerminated: {
             // WebKit's content process died (crash, memory, hang). It counts towards
@@ -156,6 +180,10 @@ struct WebWidgetRepresentable: NSViewRepresentable {
     let folder: URL
     let info: [String: JSONValue]
     let ruleList: WKContentRuleList?
+    var events: WebEventSink? = nil
+    /// The manifest declares `"onDrop": true`: the dock handles file drops (→ `harbor.onDrop`),
+    /// so the web view must not take them itself.
+    var takesFileDrops = false
     let onMessage: (WebBridgeMessage) -> Void
     var onProcessTerminated: () -> Void = {}
 
@@ -178,11 +206,14 @@ struct WebWidgetRepresentable: NSViewRepresentable {
         webView.allowsBackForwardNavigationGestures = false
         context.coordinator.lastInfo = info
         context.coordinator.onProcessTerminated = onProcessTerminated
+        if takesFileDrops { webView.unregisterDraggedTypes() }
+        events?.webView = webView
         webView.loadFileURL(entryURL, allowingReadAccessTo: folder)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        events?.webView = webView
         context.coordinator.onMessage = onMessage
         context.coordinator.onProcessTerminated = onProcessTerminated
         guard context.coordinator.lastInfo != info else { return }
@@ -222,6 +253,7 @@ struct WebWidgetRepresentable: NSViewRepresentable {
             try { window.webkit.messageHandlers.harbor.postMessage(m); } catch (e) {}
           };
           const listeners = [];
+          const tapListeners = [], dropListeners = [];
           // console.* / uncaught errors → the developer log panel (at most 100 lines a second).
           const fmt = (a) => {
             if (typeof a === 'string') return a;
@@ -271,9 +303,21 @@ struct WebWidgetRepresentable: NSViewRepresentable {
               set(key, value) { window.harbor.storage[key] = value; post({ type: 'store', key: key, value: value === undefined ? null : value }); }
             },
             onUpdate(fn) { listeners.push(fn); },
+            // Taps: a click anywhere on the page, or Return/VoiceOver on the tile (sent by Harbor).
+            onTap(fn) { if (typeof fn === 'function') tapListeners.push(fn); },
+            // Drops: {paths, names} of files dropped on the tile (manifest "actions": {"onDrop": true}).
+            onDrop(fn) { if (typeof fn === 'function') dropListeners.push(fn); },
+            _event(e) {
+              const list = e && e.type === 'tap' ? tapListeners : (e && e.type === 'drop' ? dropListeners : []);
+              list.forEach((f) => { try { f(e); } catch (err) { forward('error', [err]); } });
+            },
             _update(info) { Object.assign(window.harbor, info); applyData(info); listeners.forEach((f) => { try { f(info); } catch (e) {} }); }
           });
           document.addEventListener('DOMContentLoaded', () => applyData(init));
+          document.addEventListener('click', (ev) => {
+            if (ev.defaultPrevented || !tapListeners.length) return;
+            window.harbor._event({ type: 'tap', source: 'click', x: ev.clientX, y: ev.clientY });
+          });
         })();
         """
     }
@@ -337,6 +381,18 @@ struct WebWidgetRepresentable: NSViewRepresentable {
                 if (result as? Bool) != true { DispatchQueue.main.async { self.onMessage(.phase(.ready)) } }
             }
         }
+    }
+}
+
+/// Delivers host events (`WebBridgeEvent`) to one widget instance's page. The payload is
+/// JSON, a valid JS expression, so no untrusted text is evaluated as code.
+@MainActor
+final class WebEventSink {
+    weak var webView: WKWebView?
+    var isAttached: Bool { webView != nil }
+
+    func send(_ event: WebBridgeEvent) {
+        webView?.evaluateJavaScript("window.harbor && window.harbor._event(\(WebWidgetRepresentable.json(event.payload)));", completionHandler: nil)
     }
 }
 

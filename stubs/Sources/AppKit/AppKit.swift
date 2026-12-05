@@ -382,6 +382,7 @@ open class NSView: NSResponder, NSAppearanceCustomization {
     open func setFrameOrigin(_ newOrigin: NSPoint) {}
     open func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
     open func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {}
+    open func unregisterDraggedTypes() {}
     open func invalidateIntrinsicContentSize() {}
 }
 

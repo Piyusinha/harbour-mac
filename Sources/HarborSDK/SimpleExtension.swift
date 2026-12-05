@@ -38,5 +38,10 @@ open class SimpleExtension: HarborExtension {
     open func makeWidgetView(kind: String, context: WidgetContext) -> AnyView? {
         widgetBuilder(kind, context)
     }
+
+    // Interaction hooks (overridable; defaults match the protocol's).
+    open func handleTap(kind: String, context: InteractionContext) {}
+    open func handleDrop(urls: [URL], kind: String, context: InteractionContext) -> Bool { false }
+    open func acceptsDrop(kind: String) -> Bool { manifest.acceptsDrops }
 }
 #endif

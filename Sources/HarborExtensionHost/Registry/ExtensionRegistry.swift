@@ -95,6 +95,8 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     private var watcher: FSEventsWatcher?
     private var pendingChangedPaths = Set<String>()
     private var reloadDebounce: Task<Void, Never>?
+    /// `harbor reload` requests (distributed notification), observed in developer mode only.
+    private var reloadRequestObserver: NSObjectProtocol?
     private var notificationsAuthorized: Bool?
     private let failurePolicy = ExtensionFailurePolicy.standard
     private lazy var logTap = ExtensionLogTap(diagnostics: diagnostics)
@@ -258,15 +260,12 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         }
         if folderURL.standardizedFileURL != destination.standardizedFileURL {
             deactivateNow(manifest.id)
-            if fileManager.fileExists(atPath: destination.path) { try fileManager.removeItem(at: destination) }
-            try fileManager.createDirectory(at: extensionsDirectory, withIntermediateDirectories: true)
-            // copyItem copies symbolic links as links; the scanner already refused links that
-            // leave the folder, and the copy is checked again in case the source changed meanwhile.
-            try fileManager.copyItem(at: folderURL, to: destination)
-            let escaping = ExtensionPaths.escapingSymlinks(in: destination)
-            if !escaping.isEmpty {
-                try? fileManager.removeItem(at: destination)
-                throw ExtensionRegistryError.invalidExtension("'\(escaping[0])' is a symbolic link to outside the extension folder")
+            // Shared with `harbor install`: copies links as links, then re-checks the copy for
+            // links that leave the folder (in case the source changed after validation).
+            do {
+                try ExtensionFolderInstaller.copy(folderURL, to: destination, extensionsDirectory: extensionsDirectory, fileManager: fileManager)
+            } catch let failure as ExtensionFolderInstaller.Failure {
+                throw ExtensionRegistryError.invalidExtension(failure.errorDescription ?? "\(failure)")
             }
         }
         logger.info("Installed extension \(manifest.id) \(manifest.version)", category: "extensions")
@@ -374,7 +373,43 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
 
     public func performDockItemAction(for item: DockItem, extensionID: String, kind: String) {
         guard let a = active[extensionID] else { return }
-        a.instance.performDockItemAction(kind: kind, context: DockItemContext(itemID: item.id, extensionContext: a.context))
+        // `handleTap`'s default calls `performDockItemAction` for dock items.
+        a.instance.handleTap(kind: kind, context: InteractionContext(itemID: item.id, widget: nil, extensionContext: a.context))
+    }
+
+    // MARK: Taps and drops (HarborExtension.handleTap / handleDrop)
+
+    /// The extension, kind and widget instance behind a dock item, if an extension provides it.
+    private func interactionTarget(_ item: DockItem) -> (active: Active, entry: Entry, kind: String, widget: WidgetInstance?)? {
+        let id: String, kind: String, widget: WidgetInstance?
+        switch item.content {
+        case .widget(let w): id = w.extensionID; kind = w.kind; widget = w
+        case .extensionItem(let ref): id = ref.extensionID; kind = ref.kind; widget = nil
+        default: return nil
+        }
+        guard let a = active[id], let entry = entries[id] else { return nil }
+        return (a, entry, kind, widget)
+    }
+
+    /// A widget or extension dock item was activated (click on the tile, Return, VoiceOver).
+    public func handleTap(for item: DockItem) {
+        guard let t = interactionTarget(item) else { return }
+        t.active.instance.handleTap(kind: t.kind, context: InteractionContext(itemID: item.id, widget: t.widget, extensionContext: t.active.context))
+    }
+
+    /// Whether the dock should offer file drops on this item: the extension is running and its
+    /// manifest declares `"actions": {"onDrop": …}` (or a built-in overrides `acceptsDrop`).
+    public func acceptsDrop(for item: DockItem) -> Bool {
+        guard let t = interactionTarget(item) else { return false }
+        return t.entry.manifest.acceptsDrops || t.active.instance.acceptsDrop(kind: t.kind)
+    }
+
+    /// Files dropped on a widget or extension dock item. False if nothing took them.
+    @discardableResult
+    public func handleDrop(urls: [URL], for item: DockItem) -> Bool {
+        guard !urls.isEmpty, acceptsDrop(for: item), let t = interactionTarget(item) else { return false }
+        return t.active.instance.handleDrop(urls: urls, kind: t.kind,
+                                            context: InteractionContext(itemID: item.id, widget: t.widget, extensionContext: t.active.context))
     }
 
     /// The custom settings view an extension provides, if any.
@@ -706,13 +741,44 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
     private func updateWatching() {
         watcher?.stop()
         watcher = nil
+        if let observer = reloadRequestObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+            reloadRequestObserver = nil
+        }
         guard developerMode else { return }
+        // `harbor reload <id>` (HarborCLI) posts this; only honoured in developer mode, and only
+        // reloads (any process of the user can post a distributed notification).
+        reloadRequestObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(ExtensionReloadRequest.notificationName), object: nil, queue: .main
+        ) { [weak self] note in
+            guard let request = ExtensionReloadRequest(object: note.object as? String) else { return }
+            MainActor.assumeIsolated { self?.handleReloadRequest(request) }
+        }
         let w = FSEventsWatcher(paths: [extensionsDirectory.path], latency: 0.3) { [weak self] paths in
             Task { @MainActor in self?.filesChanged(paths) }
         }
         w.start()
         watcher = w
         logger.info("Developer mode: watching \(extensionsDirectory.path)", category: "extensions")
+    }
+
+    private func handleReloadRequest(_ request: ExtensionReloadRequest) {
+        Task { [weak self] in
+            guard let self else { return }
+            switch request {
+            case .all:
+                await self.discover()
+                for (id, e) in self.entries where !e.source.isBuiltin { await self.reload(id) }
+            case .extensionID(let id):
+                // A folder `harbor install` just copied isn't known yet: rescan first.
+                if self.entries[id] == nil { await self.discover() }
+                if self.entries[id] != nil {
+                    await self.reload(id)
+                } else {
+                    self.logger.warning("harbor reload: no extension with id \(id)", category: "extensions")
+                }
+            }
+        }
     }
 
     private func filesChanged(_ paths: [String]) {

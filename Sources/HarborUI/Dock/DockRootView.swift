@@ -342,7 +342,7 @@ public struct DockRootView: View {
             .popover(isPresented: stylePopoverBinding(for: entry), arrowEdge: popoverEdge) {
                 WidgetStylePopover(store: store, registry: registry, itemID: entry.id)
             }
-            .modifier(FileDropModifier(entry: entry, store: store, model: model))
+            .modifier(FileDropModifier(entry: entry, store: store, model: model, registry: registry))
             .focusable(model.keyboardActive && Self.isKeyboardFocusable(entry.item.content))
             .focused($focusedItem, equals: entry.id)
             .focusEffectDisabled()
@@ -657,7 +657,11 @@ public struct DockRootView: View {
         case .minimizedWindow(let window):
             model.close()
             store.restoreMinimizedWindow(window)
-        case .widget, .divider, .spacer:
+        case .widget:
+            // Reaches the extension's handleTap / harbor.onTap / manifest onTap when the
+            // widget's own view didn't take the click, and for Return / VoiceOver.
+            registry.handleTap(for: entry.item)
+        case .divider, .spacer:
             break
         }
     }
@@ -1053,11 +1057,13 @@ public struct DockRootView: View {
     }
 }
 
-/// Accepts files dropped on an app (open with), a folder (add apps) or Trash (move to Trash).
+/// Accepts files dropped on an app (open with), a folder (add apps), Trash (move to Trash),
+/// or a widget / extension item whose extension takes drops (`ExtensionRegistry.handleDrop`).
 private struct FileDropModifier: ViewModifier {
     let entry: DockEntry
     @ObservedObject var store: DockStore
     @ObservedObject var model: DockInteractionModel
+    let registry: ExtensionRegistry
 
     @ViewBuilder func body(content: Content) -> some View {
         switch entry.item.content {
@@ -1065,6 +1071,18 @@ private struct FileDropModifier: ViewModifier {
             content.onDrop(of: DockDropSupport.acceptedTypes, isTargeted: targeted) { providers in
                 DockDropSupport.loadURLs(from: providers) { urls in handle(urls) }
                 return true
+            }
+        case .widget, .extensionItem:
+            if !store.isEditing && registry.acceptsDrop(for: entry.item) {
+                content.onDrop(of: DockDropSupport.acceptedTypes, isTargeted: targeted) { providers in
+                    let item = entry.item
+                    DockDropSupport.loadURLs(from: providers) { urls in
+                        if !urls.isEmpty { registry.handleDrop(urls: urls, for: item) }
+                    }
+                    return true
+                }
+            } else {
+                content
             }
         default:
             content

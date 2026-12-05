@@ -40,6 +40,27 @@ struct ExtensionIcon: View {
     }
 }
 
+/// Icon-sized dock item of a script or web extension: the extension's icon tile with the
+/// item's symbol, filling whatever square the dock gives it.
+struct ExtensionDockItemIcon: View {
+    let manifest: ExtensionManifest
+    let item: DockItemContribution
+
+    var body: some View {
+        GeometryReader { geo in
+            ExtensionIcon(manifest: symbolManifest, size: min(geo.size.width, geo.size.height))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityLabel(Text(item.name))
+    }
+
+    private var symbolManifest: ExtensionManifest {
+        var m = manifest
+        if let symbol = item.symbolName { m.symbolName = symbol }
+        return m
+    }
+}
+
 private extension RGBAColor {
     func mixedColor(_ amount: Double, toward other: RGBAColor) -> Color { Color(rgba: mixed(with: other, amount: amount)) }
 }
