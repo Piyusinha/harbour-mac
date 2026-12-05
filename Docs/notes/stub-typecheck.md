@@ -211,3 +211,27 @@ Fixes:
 
 Left as is: `NSApp.activate(ignoringOtherApps:)` (deprecation warning only, see above — kept until
 `NSApp.activate()` is verified on a Mac to bring windows forward from the accessory state).
+
+## Final review Z2 (HarborWidgets, HarborPlatform)
+
+Read against the real macOS 14 / Xcode 26 SDK, not the stubs. Fix:
+
+1. `PermissionsService.request(.accessibility)` now passes the documented key string
+   `"AXTrustedCheckOptionPrompt"` instead of `kAXTrustedCheckOptionPrompt.takeUnretainedValue()`.
+   The constant is an unaudited global `var` (`Unmanaged<CFString>`), so it isn't concurrency-safe and
+   would break if an SDK audits it to `CFString`. The literal key compiles with either SDK shape.
+
+Checked, no change needed: Carbon hot keys (the `@convention(c)` global handler has no captures;
+`GetEventDispatcherTarget`, `EventHotKeyID`, `GetEventParameter` types), SMC (`SMCKeyData` layout,
+`IOConnectCallStructMethod`, `kIOMainPortDefault`), Mach (`host_processor_info`/`vm_deallocate`,
+`host_statistics64(HOST_VM_INFO64)`), `getifaddrs`/`if_data` with AF_LINK, IOPowerSources `Unmanaged`
+returns, NSWorkspace sleep/wake/screens/session notifications on `NSWorkspace.shared.notificationCenter`,
+distributed `com.apple.screenIsLocked`/`com.apple.Music.playerInfo`/`com.spotify.client.PlaybackStateChanged`,
+AX (`AXUIElementCopyMultipleAttributeValues`, AXValue casts after a type-id check, `_AXUIElementGetWindow`),
+ScreenCaptureKit (`pointPixelScale`, `SCScreenshotManager`, all macOS 14), `SMAppService`, EventKit
+(`requestFullAccessToEvents`, `.fullAccess`/`.writeOnly`), CoreLocation (`authorizationStatus` instance
+property), `AEDeterminePermissionToAutomateTarget`, ImageIO thumbnails, `NSAppleScript` on one serial
+queue, `Process`/`Pipe` draining, `DispatchSourceTimer` with leeway, `desktopImageURL(for:)` (main actor),
+`CGEventSource.secondsSinceLastEventType`, `TimelineSchedule` conformance, SwiftUI accessibility modifiers
+(all macOS ≤ 14). Remaining warning only: `NSApp.activate(ignoringOtherApps:)` in `GIFModel.choose()`
+(deprecated in 14; kept, because `activate()` is cooperative and may not bring the open panel forward).

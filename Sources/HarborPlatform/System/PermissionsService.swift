@@ -35,7 +35,10 @@ public final class PermissionsService: NSObject, PermissionsProviding {
     public func request(_ permission: SystemPermission) async -> PermissionState {
         switch permission {
         case .accessibility:
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            // The documented value of `kAXTrustedCheckOptionPrompt`. The constant is a non-audited
+            // global `var` (imported as `Unmanaged<CFString>`, not concurrency-safe); the literal key
+            // compiles the same whether or not an SDK audits it to `CFString`.
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
             return AXIsProcessTrustedWithOptions(options) ? .granted : .notDetermined
         case .screenRecording:
             return CGRequestScreenCaptureAccess() ? .granted : .denied
