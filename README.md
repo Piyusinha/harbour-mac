@@ -4,7 +4,7 @@
 
 # Harbor: a smarter Dock for macOS
 
-**A free macOS Dock replacement, built in the open** with Liquid Glass, live widgets that open on hover,
+**A free and open-source macOS Dock replacement** with Liquid Glass, live widgets that open on hover,
 a dock that shows the apps you actually use, and a home for your AI coding agents
 (**Claude Code** and **Codex**): see what they're doing and approve or answer them from the dock.
 
@@ -18,6 +18,7 @@ a dock that shows the apps you actually use, and a home for your AI coding agent
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/SwiftUI-AppKit-0A84FF)
 ![Tests](https://img.shields.io/badge/tests-493%20passing-34C759)
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 </div>
 
@@ -180,9 +181,19 @@ A Swift package with layered modules ([Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.m
 
 ---
 
+## License
+
+Harbor is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License v3.0](LICENSE). In short: you can use, study, change and share it,
+and anything you distribute that's built on Harbor must also be open source under the GPL.
+Code adapted from MIT-licensed projects keeps its notices: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
 <div align="center">
 
 **Keywords:** macOS dock replacement · custom dock for Mac · dock widgets · Liquid Glass dock ·
-Claude Code menu bar alternative · Codex usage · AI agent approvals · SwiftUI dock
+Claude Code menu bar alternative · Codex usage · AI agent approvals · SwiftUI dock · open-source Mac app
 
 </div>

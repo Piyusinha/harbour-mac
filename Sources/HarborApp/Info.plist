@@ -35,7 +35,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Harbor — a custom Dock for macOS.</string>
+	<string>Harbor, a custom Dock for macOS. Free software under the GNU GPL v3.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Harbor uses your approximate location for the Weather widget.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
