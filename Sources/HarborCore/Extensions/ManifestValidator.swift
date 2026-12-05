@@ -94,6 +94,39 @@ public struct ManifestValidator: Sendable {
         for f in m.settings where f.type == .secret && f.defaultValue != nil {
             issues.append(.init(.warning, "settings.\(f.key)", "secret settings shouldn't ship a default value"))
         }
+        issues += validateActions(m)
+        return issues
+    }
+
+    /// `actions.onTap` / `actions.onDrop`: commands for script extensions (program inside
+    /// the folder), `true` for web and native ones.
+    func validateActions(_ m: ExtensionManifest) -> [ManifestIssue] {
+        guard let actions = m.actions, m.runtime != .builtin else { return [] }
+        var issues: [ManifestIssue] = []
+        for (name, hook) in [("onTap", actions.onTap), ("onDrop", actions.onDrop)] {
+            guard let hook else { continue }
+            let field = "actions." + name
+            switch (m.runtime, hook) {
+            case (.script, .command(let line)):
+                do {
+                    let parsed = try ExtensionCommandLine.parseHook(line)
+                    if let files = availableFiles, !files.contains(parsed.program) {
+                        issues.append(.init(.error, field, "file '\(parsed.program)' not found in the extension folder"))
+                    }
+                } catch let e as ExtensionCommandLine.ParseError {
+                    issues.append(.init(.error, field, e.description))
+                } catch {
+                    issues.append(.init(.error, field, "\(error)"))
+                }
+            case (.script, .handled):
+                let example = (m.entry ?? "script.sh") + (name == "onTap" ? " --tap" : " --drop")
+                issues.append(.init(.error, field, "script extensions give a command, e.g. \"\(name)\": \"\(example)\""))
+            case (_, .command):
+                issues.append(.init(.error, field, "commands run only for script extensions; use true and handle the event in code"))
+            case (_, .handled):
+                break
+            }
+        }
         return issues
     }
 

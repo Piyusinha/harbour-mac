@@ -114,19 +114,23 @@ public struct ExtensionManifest: Codable, Hashable, Identifiable, Sendable {
     public var settings: [ConfigField]
     /// What the extension adds to the dock (gallery label). Optional; see `galleryKind`.
     public var kind: ExtensionKind?
+    /// Tap and drop hooks (`"actions": {"onTap": …, "onDrop": …}`); see `ExtensionActions`.
+    public var actions: ExtensionActions?
 
     public init(id: String, name: String, version: SemanticVersion, author: String? = nil, summary: String? = nil, homepage: String? = nil,
                 symbolName: String? = nil, runtime: ExtensionRuntime, entry: String? = nil, minimumHarborVersion: SemanticVersion? = nil,
-                permissions: [ExtensionPermission] = [], widgets: [WidgetContribution] = [], dockItems: [DockItemContribution] = [], settings: [ConfigField] = [], kind: ExtensionKind? = nil) {
+                permissions: [ExtensionPermission] = [], widgets: [WidgetContribution] = [], dockItems: [DockItemContribution] = [], settings: [ConfigField] = [], kind: ExtensionKind? = nil,
+                actions: ExtensionActions? = nil) {
         self.id = id; self.name = name; self.version = version; self.author = author; self.summary = summary
         self.homepage = homepage; self.symbolName = symbolName; self.runtime = runtime; self.entry = entry
         self.minimumHarborVersion = minimumHarborVersion; self.permissions = permissions
         self.widgets = widgets; self.dockItems = dockItems; self.settings = settings; self.kind = kind
+        self.actions = actions
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, version, author, summary = "description", homepage, symbolName = "icon", runtime, entry
-        case minimumHarborVersion = "minHarborVersion", permissions, widgets, dockItems, settings, kind
+        case minimumHarborVersion = "minHarborVersion", permissions, widgets, dockItems, settings, kind, actions
     }
 
     /// Short forms accepted when decoding (see Docs/EXTENSIONS.md, "Short form").
@@ -151,6 +155,7 @@ public struct ExtensionManifest: Codable, Hashable, Identifiable, Sendable {
         dockItems = try c.decodeIfPresent([DockItemContribution].self, forKey: .dockItems) ?? []
         settings = try c.decodeIfPresent([ConfigField].self, forKey: .settings) ?? []
         kind = try c.decodeIfPresent(ExtensionKind.self, forKey: .kind)
+        actions = try c.decodeIfPresent(ExtensionActions.self, forKey: .actions)
         if let list = try c.decodeIfPresent([WidgetContribution].self, forKey: .widgets) {
             widgets = list
         } else if let sizes = try short.decodeIfPresent([WidgetSize].self, forKey: .sizes) {

@@ -1,9 +1,14 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 
 /// Runs an extension script and returns its stdout.
 ///
 /// - Executable files run directly (shebang honoured); others run through `/bin/sh`.
-///   The script gets no arguments and a scrubbed environment (`ExtensionPolicy.scriptEnvironment`).
+///   Widget refreshes pass no arguments; tap/drop hooks pass theirs (`ScriptInvocation`)
+///   as an argument array, never through a shell. The environment is scrubbed
+///   (`ExtensionPolicy.scriptEnvironment`).
 /// - stdout and stderr are drained concurrently so a chatty script can't
 ///   deadlock on a full pipe; each is capped (`maxOutputBytes`, `maxErrorBytes`).
 ///   Past the cap the script is killed and the output kept so far is used.
@@ -11,13 +16,16 @@ import Foundation
 /// - Foundation starts the script in its own process group; Harbor signals the
 ///   whole group, so children (`sleep 999 &`, a backgrounded server) die with it
 ///   and can't keep the pipes, and the run, open.
-enum ScriptRunner {
-    enum Failure: LocalizedError {
+///
+/// Lives in HarborCore (Foundation only) so the `harbor` developer CLI runs scripts
+/// exactly like the app does.
+public enum ScriptRunner {
+    public enum Failure: LocalizedError {
         case launch(String)
         case timedOut(TimeInterval)
         case exit(Int32, String)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .launch(let why): return "Couldn't start the script: \(why)"
             case .timedOut(let t): return "The script took longer than \(Int(t)) s"
@@ -29,41 +37,48 @@ enum ScriptRunner {
     }
 
     /// What a successful run printed.
-    struct Output {
-        var stdout: Data
+    public struct Output: Sendable {
+        public var stdout: Data
         /// Shown in the developer log panel (a script may write diagnostics here and still succeed).
-        var stderr: Data
+        public var stderr: Data
         /// stdout or stderr hit its cap and the script was stopped.
-        var truncated = false
+        public var truncated = false
+        /// The exit status (0 = success; non-zero runs that printed something still return).
+        public var exitStatus: Int32 = 0
     }
 
-    static let maxOutputBytes = 256 * 1024
-    static let maxErrorBytes = 64 * 1024
+    public static let maxOutputBytes = 256 * 1024
+    public static let maxErrorBytes = 64 * 1024
 
-    static func run(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10) async throws -> Data {
-        try await runCapturing(script: script, workingDirectory: workingDirectory, environment: environment, timeout: timeout).stdout
+    public static func run(script: URL, arguments: [String] = [], workingDirectory: URL, environment: [String: String],
+                           timeout: TimeInterval = 10) async throws -> Data {
+        try await runCapturing(script: script, arguments: arguments, workingDirectory: workingDirectory, environment: environment, timeout: timeout).stdout
     }
 
-    static func runCapturing(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval = 10,
-                             maxOutputBytes: Int = ScriptRunner.maxOutputBytes, maxErrorBytes: Int = ScriptRunner.maxErrorBytes) async throws -> Output {
+    public static func runCapturing(script: URL, arguments: [String] = [], workingDirectory: URL, environment: [String: String],
+                                    timeout: TimeInterval = 10, maxOutputBytes: Int = ScriptRunner.maxOutputBytes,
+                                    maxErrorBytes: Int = ScriptRunner.maxErrorBytes) async throws -> Output {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Output, Error>) in
             DispatchQueue.global(qos: .utility).async {
                 continuation.resume(with: Result {
-                    try runSync(script: script, workingDirectory: workingDirectory, environment: environment, timeout: timeout,
-                                maxOutputBytes: maxOutputBytes, maxErrorBytes: maxErrorBytes)
+                    try runSync(script: script, arguments: arguments, workingDirectory: workingDirectory, environment: environment,
+                                timeout: timeout, maxOutputBytes: maxOutputBytes, maxErrorBytes: maxErrorBytes)
                 })
             }
         }
     }
 
-    private static func runSync(script: URL, workingDirectory: URL, environment: [String: String], timeout: TimeInterval,
-                                maxOutputBytes: Int, maxErrorBytes: Int) throws -> Output {
+    /// Blocking variant (for command-line tools); the app uses the async one.
+    public static func runSync(script: URL, arguments: [String] = [], workingDirectory: URL, environment: [String: String],
+                               timeout: TimeInterval = 10, maxOutputBytes: Int = ScriptRunner.maxOutputBytes,
+                               maxErrorBytes: Int = ScriptRunner.maxErrorBytes) throws -> Output {
         let process = Process()
         if FileManager.default.isExecutableFile(atPath: script.path) {
             process.executableURL = script
+            process.arguments = arguments
         } else {
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = [script.path]
+            process.arguments = [script.path] + arguments
         }
         process.currentDirectoryURL = workingDirectory
         process.environment = environment
@@ -112,7 +127,7 @@ enum ScriptRunner {
         } else if process.terminationStatus != 0 && outData.isEmpty {
             throw Failure.exit(process.terminationStatus, String(decoding: errData.prefix(4096), as: UTF8.self))
         }
-        return Output(stdout: outData, stderr: errData, truncated: outTruncated || errTruncated)
+        return Output(stdout: outData, stderr: errData, truncated: outTruncated || errTruncated, exitStatus: process.terminationStatus)
     }
 
     /// Reads until EOF, keeping at most `cap` bytes; calls `overflow` once when the

@@ -10,7 +10,8 @@ import Foundation
 ///     "items": [{"title": "repo", "value": "12", "symbol": "book", "progress": 0.2}]}`
 /// - **SwiftBar-style text**: header lines, then `---`, then body lines. Each line
 ///   may carry `| key=value` parameters (`sfimage`, `color`, `href`, `progress`,
-///   `value`, `badge`). The first header line is the title, the second the subtitle.
+///   `value`, `badge`, and SwiftBar's `bash`/`shell` + `param1…N` + `refresh` actions).
+///   The first header line is the title, the second the subtitle.
 ///   Body lines become `items`; nested `--` lines are flattened. (Format popularised by
 ///   BitBar/SwiftBar, MIT — this is an independent implementation.)
 ///
@@ -26,8 +27,12 @@ public struct ScriptWidgetOutput: Hashable, Codable, Sendable {
         public var color: RGBAColor?
         public var progress: Double?
         public var href: String?
-        public init(title: String, value: String? = nil, symbol: String? = nil, color: RGBAColor? = nil, progress: Double? = nil, href: String? = nil) {
+        /// Runs when this line is tapped (SwiftBar `bash=`; see `ScriptOutputAction`).
+        public var action: ScriptOutputAction?
+        public init(title: String, value: String? = nil, symbol: String? = nil, color: RGBAColor? = nil, progress: Double? = nil, href: String? = nil,
+                    action: ScriptOutputAction? = nil) {
             self.title = title; self.value = value; self.symbol = symbol; self.color = color; self.progress = progress; self.href = href
+            self.action = action
         }
     }
 
@@ -47,13 +52,15 @@ public struct ScriptWidgetOutput: Hashable, Codable, Sendable {
     public var error: String?
     /// Status pills to set (or clear) above app icons in the dock.
     public var statuses: [ScriptStatusUpdate]
+    /// Runs when the widget is tapped (SwiftBar `bash=` on the first line, or JSON `"bash"`).
+    public var action: ScriptOutputAction?
 
     public init(title: String = "", subtitle: String? = nil, value: String? = nil, progress: Double? = nil, symbol: String? = nil,
                 color: RGBAColor? = nil, badge: String? = nil, href: String? = nil, items: [Item] = [], empty: String? = nil, error: String? = nil,
-                statuses: [ScriptStatusUpdate] = []) {
+                statuses: [ScriptStatusUpdate] = [], action: ScriptOutputAction? = nil) {
         self.title = title; self.subtitle = subtitle; self.value = value; self.progress = progress; self.symbol = symbol
         self.color = color; self.badge = badge; self.href = href; self.items = items; self.empty = empty; self.error = error
-        self.statuses = statuses
+        self.statuses = statuses; self.action = action
     }
 
     /// True when there is nothing meaningful to draw.
@@ -153,6 +160,7 @@ public enum ScriptOutputParser {
         out.empty = string(v["empty"])
         out.error = string(v["error"])
         out.statuses = ScriptStatusUpdate.parseList(v["status"] ?? v["statuses"])
+        out.action = ScriptOutputAction.fromJSON(v)
         out.items = (v["items"]?.arrayValue ?? []).prefix(50).compactMap { item -> ScriptWidgetOutput.Item? in
             if let s = item.stringValue { return .init(title: s) }
             guard item.objectValue != nil else { return nil }
@@ -161,7 +169,8 @@ public enum ScriptOutputParser {
                          symbol: string(item["symbol"]) ?? string(item["sfimage"]),
                          color: string(item["color"]).flatMap { RGBAColor(hex: $0) },
                          progress: number(item["progress"]).map { $0.clamped(to: 0...1) },
-                         href: string(item["href"]))
+                         href: string(item["href"]),
+                         action: ScriptOutputAction.fromJSON(item))
         }
         return out
     }
@@ -210,11 +219,13 @@ public enum ScriptOutputParser {
             out.value = first.1["value"]
             out.badge = first.1["badge"]
             out.progress = first.1["progress"].flatMap(parseNumber).map { $0.clamped(to: 0...1) }
+            out.action = ScriptOutputAction.fromParams(first.1)
         }
         if header.count > 1 { out.subtitle = header[1].0 }
         out.items = body.prefix(50).map { title, p in
             .init(title: title, value: p["value"], symbol: p["sfimage"] ?? p["symbol"], color: p["color"].flatMap { RGBAColor(hex: $0) },
-                  progress: p["progress"].flatMap(parseNumber).map { $0.clamped(to: 0...1) }, href: p["href"])
+                  progress: p["progress"].flatMap(parseNumber).map { $0.clamped(to: 0...1) }, href: p["href"],
+                  action: ScriptOutputAction.fromParams(p))
         }
         return out
     }
