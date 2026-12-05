@@ -4,13 +4,17 @@ A custom, deeply customizable Dock for macOS, built with SwiftUI and AppKit in A
 macOS 26 "Liquid Glass" design language. Apps, live widgets inside the dock, Dock Spaces,
 presets, an edit mode with a widget gallery, and a plug-in system for new widgets and tools.
 
-> **Status (morning of 2026-12-05): first complete draft, never compiled on a Mac.**
-> The code was written overnight in a Linux cloud container. `HarborCore` (the domain logic)
-> compiles and its **345 unit tests pass** on Linux with Swift 6.0.3. Every other file
-> (AppKit, SwiftUI, ScreenCaptureKit, EventKit, WebKit) has been **syntax-checked**, reviewed by
-> hand in two passes (about 40 fixes), and **type-checked against hand-written SDK stand-ins**
-> (`scripts/stub-typecheck.sh`; the stubs are from memory, so this is not a macOS build).
-> Expect a round of compile fixes on the first macOS build.
+> **Status (morning of 2026-12-05): complete first version, never compiled on a Mac.**
+> Written overnight in a Linux cloud container. `HarborCore` (the domain logic) compiles and its
+> **420 unit tests pass** on Linux with Swift 6.0.3. The whole app (AppKit, SwiftUI,
+> ScreenCaptureKit, EventKit, WebKit) **type-checks against hand-written SDK stand-ins**
+> (`scripts/stub-typecheck.sh`), and was reviewed for compile errors, runtime bugs, design
+> fidelity, performance, security and accessibility. The stand-ins are written from memory, so
+> this is not a macOS build: expect a short round of compile fixes first.
+>
+> Where to look: [Docs/TESTING.md](Docs/TESTING.md) (morning test plan),
+> [Docs/CODE_REVIEW.md](Docs/CODE_REVIEW.md), [Docs/notes/](Docs/notes) (decisions, sources and
+> risks per area).
 
 ## Build and run
 
