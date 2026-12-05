@@ -1073,16 +1073,17 @@ private struct FileDropModifier: ViewModifier {
                 return true
             }
         case .widget, .extensionItem:
-            if !store.isEditing && registry.acceptsDrop(for: entry.item) {
-                content.onDrop(of: DockDropSupport.acceptedTypes, isTargeted: targeted) { providers in
-                    let item = entry.item
-                    DockDropSupport.loadURLs(from: providers) { urls in
-                        if !urls.isEmpty { registry.handleDrop(urls: urls, for: item) }
-                    }
-                    return true
+            // Always the same modifier (no if/else): switching branches would change the tile's
+            // view identity, rebuilding the widget (reloading a web widget, resetting its state)
+            // every time edit mode toggles. Not accepting = no drag types.
+            let accepts = !store.isEditing && registry.acceptsDrop(for: entry.item)
+            content.onDrop(of: accepts ? DockDropSupport.acceptedTypes : [], isTargeted: targeted) { providers in
+                guard accepts else { return false }
+                let item = entry.item
+                DockDropSupport.loadURLs(from: providers) { urls in
+                    if !urls.isEmpty { registry.handleDrop(urls: urls, for: item) }
                 }
-            } else {
-                content
+                return true
             }
         default:
             content
