@@ -21,6 +21,8 @@ public enum ExtensionPermission: Hashable, Codable, Sendable, CustomStringConver
     case localSocket(name: String)
     case accessibility
     case screenRecording
+    /// Record from the microphone and turn speech into text on this Mac.
+    case microphone
 
     /// Stable string key, stored in `ExtensionUserState.grantedPermissions`.
     public var key: String {
@@ -39,6 +41,7 @@ public enum ExtensionPermission: Hashable, Codable, Sendable, CustomStringConver
         case .localSocket(let n): return "localSocket:" + n
         case .accessibility: return "accessibility"
         case .screenRecording: return "screenRecording"
+        case .microphone: return "microphone"
         }
     }
 
@@ -53,7 +56,7 @@ public enum ExtensionPermission: Hashable, Codable, Sendable, CustomStringConver
         switch self {
         case .systemStats, .notifications, .mediaControl: return .low
         case .network, .calendar, .reminders, .location, .clipboard, .localSocket, .automation: return .medium
-        case .runScript, .fileRead, .accessibility, .screenRecording: return .high
+        case .runScript, .fileRead, .accessibility, .screenRecording, .microphone: return .high
         }
     }
 
@@ -73,6 +76,7 @@ public enum ExtensionPermission: Hashable, Codable, Sendable, CustomStringConver
         case .localSocket(let n): return "Receive local events on socket \"\(n)\""
         case .accessibility: return "Use Accessibility to see and move windows"
         case .screenRecording: return "Capture window images"
+        case .microphone: return "Use the microphone and speech recognition"
         }
     }
 
@@ -92,6 +96,7 @@ public enum ExtensionPermission: Hashable, Codable, Sendable, CustomStringConver
         case .localSocket: return "point.3.connected.trianglepath.dotted"
         case .accessibility: return "accessibility"
         case .screenRecording: return "rectangle.dashed.badge.record"
+        case .microphone: return "mic"
         }
     }
 
@@ -137,6 +142,7 @@ public enum ExtensionPermission: Hashable, Codable, Sendable, CustomStringConver
         case "runScript": self = .runScript
         case "accessibility": self = .accessibility
         case "screenRecording": self = .screenRecording
+        case "microphone": self = .microphone
         default: return nil
         }
     }

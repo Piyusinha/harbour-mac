@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -40,9 +40,13 @@
 	<string>Harbor uses your approximate location for the Weather widget.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Harbor uses your approximate location for the Weather widget.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictation listens only after you press its shortcut, and turns your speech into text on this Mac.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Harbor captures window thumbnails to show window previews when you hover over an app.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Dictation turns what you say into text on this Mac. Nothing is sent to a server.</string>
 </dict>
 </plist>

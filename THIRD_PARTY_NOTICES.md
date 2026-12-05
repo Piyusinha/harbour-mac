@@ -1,8 +1,8 @@
 # Third-party notices
 
 Harbor is licensed under the GNU General Public License v3.0 (see [LICENSE](LICENSE)).
-It includes code adapted from the following MIT-licensed projects. Their notices are
-reproduced here as their licenses require.
+It includes code adapted from the projects below. Their notices are reproduced here as
+their licenses require.
 
 ---
 
@@ -91,6 +91,28 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+
+## Speak
+
+<https://github.com/mugoosse/speak>. Microphone capture, the dictation shortcut (event tap,
+modifier chords), clipboard paste, sound cues and the macOS 26 speech engine, adapted for
+Harbor's Dictation extension (`Sources/HarborDictationPlugin/` and
+`Sources/HarborCore/Features/Dictation/DictationShortcut.swift`). Each adapted file names
+its origin and says what Harbor changed (modified 2026-12-06).
+
+```
+Copyright (C) 2026 Maxime Goossens.
+
+Speak is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License as published by the Free Software Foundation, version 3.
+```
+
+The full licence text is in [LICENSES/AGPL-3.0.txt](LICENSES/AGPL-3.0.txt). Harbor's own code
+stays under the GPL-3.0; section 13 of each licence allows the two to be combined, and the
+AGPL's network clause (section 13 of the AGPL) applies to the combined work. Harbor's
+complete source, including these files, is published at
+<https://github.com/Piyusinha/harbour-mac>.
 
 ---
 

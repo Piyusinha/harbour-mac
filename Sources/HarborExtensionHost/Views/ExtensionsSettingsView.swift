@@ -85,7 +85,8 @@ public struct ExtensionsSettingsView: View {
     }
 
     @ViewBuilder private var installedSections: some View {
-        let builtins = registry.records.filter { $0.source.isBuiltin && matches($0.manifest) }
+        // Opt-in built-ins (Agents, Dictation) appear here only once you've added them from Discover.
+        let builtins = registry.records.filter { $0.source.isBuiltin && (!$0.isOptionalBuiltin || $0.isEnabled) && matches($0.manifest) }
         let installed = registry.records.filter { !$0.source.isBuiltin && matches($0.manifest) }
         Section("Built in") {
             ForEach(builtins) { row($0) }
@@ -213,6 +214,22 @@ public struct ExtensionsSettingsView: View {
             }
             .listRowInsets(EdgeInsets())
         }
+        let fromHarbor = registry.records.filter { $0.isOptionalBuiltin && !$0.isEnabled && matches($0.manifest) }
+        if !fromHarbor.isEmpty {
+            Section {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                    ForEach(fromHarbor) { r in
+                        GalleryCard(manifest: r.manifest, buttonTitle: "Get", isProminent: true, isEnabled: true) { add(r) }
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("From Harbor")
+            } footer: {
+                Text("Made by Harbor and ready to use, nothing to download. Added extensions appear under Installed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
         Section("Popular") {
             let examples = registry.examples.filter { $0.manifest.map(matches) ?? false }
             if examples.isEmpty {
@@ -226,6 +243,12 @@ public struct ExtensionsSettingsView: View {
                 .padding(.vertical, 4)
             }
         }
+    }
+
+    /// Adds an opt-in built-in: asks for its permissions first if it needs any.
+    private func add(_ r: ExtensionRecord) {
+        if r.missingPermissions.isEmpty { Task { await registry.setEnabled(r.id, true) } }
+        else { permissionRequest = .init(kind: .enable(r)) }
     }
 
     private func galleryCard(_ ex: DiscoveredExtension, manifest m: ExtensionManifest) -> some View {
@@ -441,6 +464,14 @@ struct ExtensionDetailView: View {
                         Button("Show in Finder") { registry.revealInFinder(record.id) }
                         Spacer()
                         Button("Uninstall…", role: .destructive) { confirmUninstall = true }
+                    } else if record.isOptionalBuiltin && record.isEnabled {
+                        Spacer()
+                        // Opt-in built-ins can't be deleted, only removed back to Discover.
+                        Button("Remove", role: .destructive) {
+                            Task { await registry.setEnabled(record.id, false) }
+                            onBack()
+                        }
+                        .help("Turns it off and moves it back to Discover. Its settings are kept.")
                     }
                 }
             }

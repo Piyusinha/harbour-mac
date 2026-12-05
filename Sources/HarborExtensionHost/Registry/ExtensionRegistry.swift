@@ -383,6 +383,12 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         return item.displayName
     }
 
+    /// The view a widget's extension draws on the dock's edge above its tile, if any.
+    public func tileTopper(for item: DockItem) -> AnyView? {
+        guard let t = interactionTarget(item), t.widget != nil else { return nil }
+        return t.active.instance.makeTileTopper(kind: t.kind, context: DockItemContext(itemID: item.id, extensionContext: t.active.context))
+    }
+
     /// The hover card an extension dock item or widget shows, if it has one.
     public func hoverCard(for item: DockItem) -> AnyView? {
         guard let t = interactionTarget(item) else { return nil }
@@ -495,6 +501,28 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         hostDelegate?.extensionSetStatus(status, bundleID: bundleID)
     }
 
+    public func setTransientWidget(kind: String?, size: WidgetSize, extensionID: String) {
+        guard let kind else {
+            if transientWidgets.removeValue(forKey: extensionID) != nil { hostDelegate?.extensionSetTransientWidget(nil, extensionID: extensionID) }
+            return
+        }
+        // Only a widget the extension declares, and only while it is running (or starting:
+        // `activate` may already have something to show).
+        guard active[extensionID] != nil || activating.contains(extensionID), let manifest = entries[extensionID]?.manifest,
+              let contribution = manifest.widget(kind: kind) else {
+            logger.warning("Ignored transient widget \(kind) from \(extensionID): not a running extension's widget", category: "extensions")
+            return
+        }
+        let instance = WidgetInstance(extensionID: extensionID, kind: kind, size: contribution.nearestSupportedSize(to: size))
+        let item = DockItem(id: UUID.deterministic(from: "transient-widget:" + extensionID), content: .widget(instance), isPinned: false)
+        guard transientWidgets[extensionID] != item else { return }
+        transientWidgets[extensionID] = item
+        hostDelegate?.extensionSetTransientWidget(item, extensionID: extensionID)
+    }
+
+    /// The widget each extension is showing for a while (`setTransientWidget`).
+    private var transientWidgets: [String: DockItem] = [:]
+
     /// App decorations (badge, progress, status) each extension has set, so they
     /// can be cleared when the extension stops.
     private struct Decorations { var badges = Set<String>(); var progress = Set<String>(); var statuses = Set<String>() }
@@ -511,6 +539,10 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         for b in d.badges { hostDelegate?.extensionSetBadge(nil, bundleID: b) }
         for b in d.progress { hostDelegate?.extensionSetProgress(nil, bundleID: b) }
         for b in d.statuses { hostDelegate?.extensionSetStatus(nil, bundleID: b) }
+    }
+
+    private func clearTransientWidget(of extensionID: String) {
+        if transientWidgets.removeValue(forKey: extensionID) != nil { hostDelegate?.extensionSetTransientWidget(nil, extensionID: extensionID) }
     }
 
     public func postNotification(title: String, body: String, extensionID: String) {
@@ -592,6 +624,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
             logger.error("Failed to activate \(id): \(error)", category: "extensions")
             diagnostics.append(id, level: .error, source: .logger, message: "Couldn't start: \(message)")
             recordFailure(id, kind: .activation, message: message)
+            clearTransientWidget(of: id)
         }
         reloadGeneration[id, default: 0] += 1
         refreshRecords()
@@ -601,6 +634,7 @@ public final class ExtensionRegistry: ObservableObject, ExtensionHost {
         guard let a = active.removeValue(forKey: id) else { return }
         a.instance.deactivate()
         clearDecorations(of: id)
+        clearTransientWidget(of: id)
         reloadGeneration[id, default: 0] += 1
         logger.info("Deactivated \(id)", category: "extensions")
     }

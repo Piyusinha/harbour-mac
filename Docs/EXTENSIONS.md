@@ -169,6 +169,7 @@ any other extension.
 | Location | `"location"` | `context.services.weather` |
 | Calendar | `"calendar"` | `context.services.calendar` |
 | Accessibility | `"accessibility"` | `context.services.appControl` |
+| Microphone | `"microphone"` | declared for transparency (record and recognise speech); Harbor's own macOS microphone prompt still applies |
 | Notifications | `"notifications"` | `context.notify(title:body:)` |
 | Local socket | `{"localSocket": "name"}` | receive events from tools on this Mac |
 | Others | `"reminders"`, `"clipboard"`, `{"fileRead": ["~/Notes"]}`, `{"automation": "com.apple.Music"}`, `"screenRecording"` | declared for transparency; enforce in your own code |
@@ -300,7 +301,11 @@ struct MyView: View {
 interaction hooks `handleTap(kind:context:)`, `handleDrop(urls:kind:context:) -> Bool` and `acceptsDrop(kind:)`
 (see *Taps and drops*).
 `ExtensionContext` gives you `storage` (persisted key-value), `supportDirectory`, `settings` +
-`observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress`/`setStatus` for app icons, `reloadWidgets()`.
+`observeSettings`, `services`, `logger`, `notify`, `setBadge`/`setProgress`/`setStatus` for app icons, `reloadWidgets()`,
+and `showTransientWidget(kind:size:)` / `hideTransientWidget()`: one of your widgets leads the dock's widget group
+for as long as it matters (Dictation while it listens), without a place in the user's layout. It isn't saved, isn't
+shown in edit mode or when the Space already has that widget, keeps an auto-hiding dock shown, and goes away when
+your extension stops. A Medium or Large widget rests Small and opens on hover.
 `setStatus(AppStatus(text: "Exporting · 42 %", tone: .accent), forAppBundleID: "com.apple.FinalCut")`
 shows a pill above the icon (`AppStatus(text: "", tone: .success, symbolName: "checkmark")` draws a corner
 chip; `nil` clears). Web pages use `harbor.setStatus(…)` and scripts print a `status` object (see above).
@@ -407,9 +412,25 @@ What Harbor enforces, and what it can't:
 - **Settings import.** Importing a settings backup keeps extension settings but drops permission grants: each
   extension asks again.
 
-## Claude Code status (optional built-in)
+## Optional built-ins
 
-`Claude Code Status` (`harbor.claude-status`) is off by default. Turning it on asks for
+Some extensions ship inside Harbor but are off until you add them: they are listed in Settings › Extensions ›
+**Discover › From Harbor** with a **Get** button (which shows the permission sheet), move to **Installed** once added,
+and go back to Discover with **Remove** on their detail page (their settings are kept). In code:
+`registry.register(builtin:enabledByDefault: false)`.
+
+### Dictation (`harbor.dictation`)
+
+Press the shortcut (default fn + left ⇧; also Right ⌥, Right ⌘, ⌃ + ⌥ or ⌥ + Space), talk, press it again: the text
+is copied and pasted (⌘V) into the focused app. Esc cancels. Permissions: microphone and accessibility (the shortcut
+is a `CGEventTap`, because fn never reaches `NSEvent` on Apple silicon). Speech is recognised on the Mac:
+`SpeechTranscriber` on macOS 26+, `SFSpeechRecognizer` with `requiresOnDeviceRecognition` on macOS 14/15. The
+`recording` widget (S, L) is shown with `showTransientWidget` while listening, writing and for 1.5 s after pasting;
+you can also add it to keep a push-to-talk button. Adapted from Speak (AGPL-3.0), see THIRD_PARTY_NOTICES.md.
+
+### Claude Code status (`harbor.claude-status`)
+
+`Agents` (`harbor.claude-status`) is off by default. Adding it asks for
 "Receive local events on socket “claude”" and notifications. Harbor then listens on
 `~/Library/Application Support/Harbor/claude.sock` (created 0600, peers must be the same user, at most
 8 connections at once, 256 KB per connection, 50 events a second; anything else is dropped).

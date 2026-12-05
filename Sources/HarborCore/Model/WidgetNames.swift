@@ -5,7 +5,7 @@ import Foundation
 /// has the manifest's names and prefers those where it can.
 public enum WidgetNames {
     /// Built-in plug-ins that aren't `BuiltinWidget`s.
-    static let known: [String: String] = ["harbor.claude-status/sessions": "Agents"]
+    static let known: [String: String] = ["harbor.claude-status/sessions": "Agents", "harbor.dictation/recording": "Dictation"]
 
     public static func name(extensionID: String, kind: String) -> String {
         if extensionID == BuiltinWidget.extensionID, let w = BuiltinWidget(rawValue: kind) { return w.displayName }

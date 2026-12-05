@@ -29,6 +29,9 @@ public struct ExtensionRecord: Identifiable, Hashable {
     public var userState: ExtensionUserState
     /// Built-ins that ship enabled get their declared permissions implicitly.
     public var isTrustedBuiltin: Bool = false
+    /// Compiled into Harbor but opt-in (Agents, Dictation): offered in Discover
+    /// until you add it, and listed under Installed once you have.
+    public var isOptionalBuiltin: Bool { source.isBuiltin && !isTrustedBuiltin }
     /// Folder extension paused for this Safe Mode session (its own state is untouched).
     public var isPausedBySafeMode: Bool = false
     /// Harbor turned it off after repeated failures ("Stopped responding 3×").
@@ -71,11 +74,14 @@ public protocol ExtensionHostDelegate: AnyObject {
     func extensionSetBadge(_ badge: String?, bundleID: String)
     func extensionSetProgress(_ progress: Double?, bundleID: String)
     func extensionSetStatus(_ status: AppStatus?, bundleID: String)
+    /// A widget an extension shows for a while at the front of the widget group; nil removes it.
+    func extensionSetTransientWidget(_ item: DockItem?, extensionID: String)
 }
 
 extension ExtensionHostDelegate {
     /// Default for delegates written before status pills existed: ignore.
     public func extensionSetStatus(_ status: AppStatus?, bundleID: String) {}
+    public func extensionSetTransientWidget(_ item: DockItem?, extensionID: String) {}
 }
 
 public enum ExtensionRegistryError: LocalizedError, Equatable {

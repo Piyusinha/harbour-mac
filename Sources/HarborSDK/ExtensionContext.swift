@@ -29,11 +29,16 @@ public protocol ExtensionHost: AnyObject {
     func openURL(_ url: URL)
     /// Shows a live status pill above an app's dock icon; nil clears it.
     func setStatus(_ status: AppStatus?, forAppBundleID: String, extensionID: String)
+    /// Shows one of the extension's widgets at the front of the dock's widget
+    /// group until it is cleared (nil kind). Not saved in the layout.
+    func setTransientWidget(kind: String?, size: WidgetSize, extensionID: String)
 }
 
 extension ExtensionHost {
     /// Default for hosts written before status pills existed: ignore.
     public func setStatus(_ status: AppStatus?, forAppBundleID: String, extensionID: String) {}
+    /// Default for hosts without transient widgets: ignore.
+    public func setTransientWidget(kind: String?, size: WidgetSize, extensionID: String) {}
 }
 
 /// Everything an extension receives when activated.
@@ -75,6 +80,15 @@ public final class ExtensionContext {
     /// timer, a build result); nil clears it. See `AppStatus`.
     public func setStatus(_ status: AppStatus?, forAppBundleID b: String) { host?.setStatus(status, forAppBundleID: b, extensionID: id) }
     public func notify(title: String, body: String) { host?.postNotification(title: title, body: body, extensionID: id) }
+    /// Puts one of your widgets at the front of the dock's widget group for as
+    /// long as it matters (Dictation while it listens). It needs no place in the
+    /// user's layout, isn't saved, and goes away with `hideTransientWidget()` or
+    /// when the extension is turned off. A Medium or Large widget rests Small and
+    /// opens on hover like the others. The kind must be one of your widgets.
+    public func showTransientWidget(kind: String, size: WidgetSize = .small) {
+        host?.setTransientWidget(kind: kind, size: size, extensionID: id)
+    }
+    public func hideTransientWidget() { host?.setTransientWidget(kind: nil, size: .small, extensionID: id) }
     public func open(_ url: URL) { host?.openURL(url) }
 
     /// Called by the host when the user edits settings.
