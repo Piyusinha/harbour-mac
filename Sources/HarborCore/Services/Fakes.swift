@@ -162,7 +162,8 @@ public final class FakeWindowService: WindowProviding {
         closed.append(window.windowID)
         windowsByPID[window.processID]?.removeAll { $0.windowID == window.windowID }
     }
-    public func thumbnail(for window: WindowInfo, maxSize: CGSize) async -> Data? { thumbnailData }
+    public var capturesWindowImages = true
+    public func thumbnail(for window: WindowInfo, maxSize: CGSize) async -> Data? { capturesWindowImages ? thumbnailData : nil }
 }
 
 public final class FakeDisplayService: DisplayProviding {

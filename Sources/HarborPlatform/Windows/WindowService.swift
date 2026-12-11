@@ -39,6 +39,23 @@ public final class WindowService: WindowProviding {
         startSnapshotting()
     }
 
+    /// Off: no ScreenCaptureKit captures at all (no background snapshots, no
+    /// thumbnails) and the cached images are dropped, so macOS stops showing
+    /// Harbor as recording the screen.
+    public var capturesWindowImages = true {
+        didSet {
+            guard capturesWindowImages != oldValue else { return }
+            if capturesWindowImages {
+                startSnapshotting()
+            } else {
+                stopSnapshotting()
+                snapshots.removeAll()
+                thumbnails.removeAll()
+            }
+            windowLog.notice("window image capture \(self.capturesWindowImages ? "on" : "off")")
+        }
+    }
+
     deinit {
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         snapshotTimer?.invalidate()
@@ -160,6 +177,7 @@ public final class WindowService: WindowProviding {
     /// (once Stage Manager has finished moving it on stage) and every few
     /// seconds while it stays in front, so every window has a recent image.
     private func startSnapshotting() {
+        guard activationObserver == nil else { return }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -176,6 +194,15 @@ public final class WindowService: WindowProviding {
         snapshotTimer = timer
     }
 
+    private func stopSnapshotting() {
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
+        snapshotTimer?.invalidate()
+        snapshotTimer = nil
+        snapshotTask?.cancel()
+        snapshotTask = nil
+    }
+
     private func snapshotSoon(pid: Int32, delay: TimeInterval) {
         guard snapshotTask == nil || delay > 0 else { return }   // a periodic pass is still running
         snapshotTask?.cancel()
@@ -188,6 +215,7 @@ public final class WindowService: WindowProviding {
     }
 
     private func snapshotWindows(pid: Int32) async {
+        guard capturesWindowImages else { return }
         guard CGPreflightScreenCaptureAccess() else { windowLog.notice("snapshot skipped: no Screen Recording access"); return }
         guard let content = await shareableContent() else { windowLog.notice("snapshot skipped: window list unavailable"); return }
         let windows = content.windows.filter {
@@ -218,6 +246,7 @@ public final class WindowService: WindowProviding {
     // MARK: Thumbnails
 
     public func thumbnail(for window: WindowInfo, maxSize: CGSize) async -> Data? {
+        guard capturesWindowImages else { return nil }
         if let cached = thumbnails.value(for: window.windowID) { return cached }
         guard CGPreflightScreenCaptureAccess() else { return nil }
         // Not on stage (Stage Manager strip, another Space, minimised): the last snapshot.

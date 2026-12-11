@@ -107,8 +107,11 @@ public protocol WindowProviding: AnyObject {
     func focus(_ window: WindowInfo)
     func minimize(_ window: WindowInfo)
     func close(_ window: WindowInfo)
-    /// PNG data of the window, scaled to fit `maxSize`.
+    /// PNG data of the window, scaled to fit `maxSize`. Nil while captures are off.
     func thumbnail(for window: WindowInfo, maxSize: CGSize) async -> Data?
+    /// Whether window images may be captured at all (Settings › Behaviour ›
+    /// "Capture window images"). Off stops background snapshots and thumbnails.
+    var capturesWindowImages: Bool { get set }
 }
 
 /// Connected displays. macOS: `ScreenDisplayService`.

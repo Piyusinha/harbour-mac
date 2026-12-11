@@ -74,10 +74,14 @@ struct BehaviourSettingsPane: View {
                 if store.behaviour.windowPreviewsOnHover {
                     delaySlider("Hover delay", \.previewHoverDelay, range: 0.1...1.5)
                 }
+                Toggle(isOn: store.bindBehaviour(\.captureWindowImages)) {
+                    Text("Capture window images")
+                    Text("Off: Harbor never records your screen, and macOS stops showing it as sharing your screen. Previews show window titles and app icons instead of pictures.")
+                }
             } header: {
                 Text("Windows")
             } footer: {
-                Text("Previews need Screen Recording and Accessibility access (see Permissions).")
+                Text("Window pictures need Screen Recording access; previews need Accessibility (see Permissions).")
             }
 
             Section {

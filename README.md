@@ -17,7 +17,7 @@ a dock that shows the apps you actually use, a home for your AI coding agents
 ![Notarized](https://img.shields.io/badge/notarized-Apple-34C759?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 ![SwiftUI + AppKit](https://img.shields.io/badge/SwiftUI-AppKit-0A84FF)
-![Tests](https://img.shields.io/badge/tests-503%20passing-34C759)
+![Tests](https://img.shields.io/badge/tests-506%20passing-34C759)
 ![On-device speech](https://img.shields.io/badge/dictation-on--device-FF3B30?logo=apple)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
@@ -48,7 +48,7 @@ Mac, keeps it tidy, and adds widgets and your coding agents to the same glass sl
 
 ## Download and install
 
-1. Download **Harbor-1.1.0.dmg** from the [latest release](https://github.com/Piyusinha/harbour-mac/releases/latest).
+1. Download **Harbor-1.1.1.dmg** from the [latest release](https://github.com/Piyusinha/harbour-mac/releases/latest).
 2. Open it and drag **Harbor** to **Applications**.
 3. Open Harbor. A short setup lets you pick a look, grant permissions and hide the macOS Dock.
 
@@ -168,7 +168,7 @@ git clone https://github.com/Piyusinha/harbour-mac && cd harbour-mac
 OPEN=1 scripts/build-app.sh                       # → dist/Harbor.app
 INSTALL=1 OPEN=1 scripts/build-app.sh             # install to /Applications and launch
 SIGN_IDENTITY="Apple Development: You (TEAMID)" OPEN=1 scripts/build-app.sh   # keeps permissions across rebuilds
-swift test                                        # 503 unit tests
+swift test                                        # 506 unit tests
 
 # Release: universal, Developer ID–signed app in a styled, signed DMG (optionally notarized)
 SIGN_IDENTITY="Developer ID Application: You (TEAMID)" NOTARY_PROFILE=… scripts/make-dmg.sh

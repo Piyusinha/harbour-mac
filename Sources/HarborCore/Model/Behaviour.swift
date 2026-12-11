@@ -36,6 +36,10 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
     public var multiDisplay: MultiDisplayMode
     public var launchAtLogin: Bool
     public var windowPreviewsOnHover: Bool
+    /// Harbor may capture images of windows (ScreenCaptureKit) for previews.
+    /// Off: no screen capture at all, so macOS's screen-recording indicator goes
+    /// away; previews show titles and app icons instead of pictures.
+    public var captureWindowImages: Bool
     public var previewHoverDelay: Double
     public var clickAction: ClickAction
     public var bounceOnLaunch: Bool
@@ -62,7 +66,7 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
 
     public init(position: DockPosition = .bottom, hideSystemDock: Bool = true, autoHide: AutoHideMode = .fullScreenOnly,
                 revealDelay: Double = 0.15, hideDelay: Double = 0.6, multiDisplay: MultiDisplayMode = .mainOnly,
-                launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, previewHoverDelay: Double = 0.45,
+                launchAtLogin: Bool = false, windowPreviewsOnHover: Bool = true, captureWindowImages: Bool = true, previewHoverDelay: Double = 0.45,
                 clickAction: ClickAction = .activate, bounceOnLaunch: Bool = true, bounceOnAttention: Bool = true,
                 showInAllSpaces: Bool = true, keepAboveFullScreen: Bool = false, reduceMotion: Bool = false, edgeOffset: Double = 8,
                 minimizeIntoIcon: Bool = true, globalHotKeys: Bool = true, widgetRowOnHover: Bool = true,
@@ -70,6 +74,7 @@ public struct DockBehaviour: Codable, Hashable, Sendable {
         self.position = position; self.hideSystemDock = hideSystemDock; self.autoHide = autoHide
         self.revealDelay = revealDelay; self.hideDelay = hideDelay; self.multiDisplay = multiDisplay
         self.launchAtLogin = launchAtLogin; self.windowPreviewsOnHover = windowPreviewsOnHover
+        self.captureWindowImages = captureWindowImages
         self.previewHoverDelay = previewHoverDelay; self.clickAction = clickAction
         self.bounceOnLaunch = bounceOnLaunch; self.bounceOnAttention = bounceOnAttention
         self.showInAllSpaces = showInAllSpaces; self.keepAboveFullScreen = keepAboveFullScreen
@@ -97,6 +102,7 @@ extension DockBehaviour {
         multiDisplay = try c.decodeIfPresent(MultiDisplayMode.self, forKey: .multiDisplay) ?? d.multiDisplay
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         windowPreviewsOnHover = try c.decodeIfPresent(Bool.self, forKey: .windowPreviewsOnHover) ?? d.windowPreviewsOnHover
+        captureWindowImages = try c.decodeIfPresent(Bool.self, forKey: .captureWindowImages) ?? d.captureWindowImages
         previewHoverDelay = try c.decodeIfPresent(Double.self, forKey: .previewHoverDelay) ?? d.previewHoverDelay
         clickAction = try c.decodeIfPresent(ClickAction.self, forKey: .clickAction) ?? d.clickAction
         bounceOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .bounceOnLaunch) ?? d.bounceOnLaunch

@@ -75,6 +75,7 @@ public final class DockStore: ObservableObject {
             settings = HarborSettings.makeDefault()
             lastError = "Your settings could not be read, so Harbor started with defaults."
         }
+        services.windows.capturesWindowImages = settings.behaviour.captureWindowImages
         loadUsage()
         bindServices()
         refreshSuggestions()
@@ -339,6 +340,7 @@ public final class DockStore: ObservableObject {
         body(&settings.behaviour)
         let after = settings.behaviour
         scheduleSave()
+        if before.captureWindowImages != after.captureWindowImages { services.windows.capturesWindowImages = after.captureWindowImages }
         if before.hideSystemDock != after.hideSystemDock {
             do {
                 try services.systemDock.setSystemDockHidden(after.hideSystemDock)
